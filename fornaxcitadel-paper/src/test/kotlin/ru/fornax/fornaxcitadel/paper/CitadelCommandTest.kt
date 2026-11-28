@@ -10,6 +10,8 @@ import ru.fornax.fornaxcitadel.core.citadel.CitadelDefinition
 import ru.fornax.fornaxcitadel.core.citadel.CitadelKind
 import ru.fornax.fornaxcitadel.core.citadel.CitadelOwner
 import ru.fornax.fornaxcitadel.core.util.Key
+import ru.fornax.fornaxcitadel.modules.dismantle.DismantleAction
+import org.bukkit.entity.Player
 import ru.fornax.fornaxcitadel.paper.config.PaperMessages
 import ru.fornax.fornaxcitadel.paper.modules.dismantle.DismantleSettings
 import ru.fornax.fornaxcitadel.paper.modules.placement.PaperCitadelTypes
@@ -23,7 +25,7 @@ import kotlin.test.assertTrue
 class CitadelCommandTest {
     @Test
     fun `admin commands reject unauthorized callers before target lookup or save`() {
-        val fixture = PaperTestFixture(permissions = true)
+        val fixture = PaperTestFixture()
         fixture.installer.target = fixture.block()
         var saves = 0
         val commands = fixture.command { saves++ }
@@ -38,7 +40,7 @@ class CitadelCommandTest {
 
     @Test
     fun `admin target placement and removal go through core and leave the block intact`() {
-        val fixture = PaperTestFixture(permissions = true)
+        val fixture = PaperTestFixture()
         fixture.installer.permissions.add("fornaxcitadel.admin")
         fixture.installer.target = fixture.block()
         val commands = fixture.command()
@@ -57,7 +59,7 @@ class CitadelCommandTest {
 
     @Test
     fun `addon type without item or level is visible to commands and dismantles without a refund`() {
-        PaperTestFixture(permissions = true).use { f ->
+        PaperTestFixture().use { f ->
             val messages = PaperMessages.read(YamlConfiguration().apply {
                 set("commands.give.missing-item", "No item for {type}")
             })
@@ -82,12 +84,12 @@ class CitadelCommandTest {
 
     @Test
     fun `an ordinary owner can dismantle through the command and receives configured chat feedback`() {
-        PaperTestFixture(permissions = true, dismantleSettings = DismantleSettings(0.0)).use { fixture ->
+        val messages = PaperMessages.read(YamlConfiguration().apply {
+            set("commands.dismantle.success", "Dismantled")
+        })
+        PaperTestFixture(dismantleSettings = DismantleSettings(0.0), messages = messages).use { fixture ->
             fixture.place()
             fixture.installer.target = fixture.block()
-            val messages = PaperMessages.read(YamlConfiguration().apply {
-                set("commands.dismantle.success", "Dismantled")
-            })
             val commands = fixture.command(messages = messages)
             assertFalse("fornaxcitadel.admin" in fixture.installer.permissions)
             assertEquals(listOf("dismantle"), commands.onTabComplete(
@@ -105,37 +107,55 @@ class CitadelCommandTest {
     }
 
     @Test
-    fun `administrator status bypasses neither dismantle ownership nor its command permission`() {
-        PaperTestFixture(permissions = true).use { fixture ->
+    fun `administrator can dismantle another player's block without the operation node`() {
+        val messages = PaperMessages.read(YamlConfiguration().apply {
+            set("commands.dismantle.success", "Dismantled")
+            set("commands.no-permission", "No permission")
+        })
+        PaperTestFixture(messages = messages).use { fixture ->
             fixture.place()
             fixture.stranger.target = fixture.block()
-            fixture.stranger.permissions.add("fornaxcitadel.admin")
-            val messages = PaperMessages.read(YamlConfiguration().apply {
-                set("commands.dismantle.denied", "Dismantle denied")
-                set("commands.no-permission", "No permission")
-            })
-            val commands = fixture.command(messages = messages)
-
-            commands.onCommand(fixture.stranger.player, TestCommand, "citadel", arrayOf("dismantle"))
-
-            assertNotNull(fixture.manager.findCitadel(fixture.worldId, 1, 64, 2))
-            assertEquals(Material.STONE, fixture.block().type)
-            assertEquals(listOf("Dismantle denied"), fixture.stranger.chatMessages.plainText())
-            val targetLookups = fixture.stranger.targetLookups
             fixture.stranger.permissions.remove("fornaxcitadel.dismantle")
-            assertTrue(commands.onTabComplete(
-                fixture.stranger.player, TestCommand, "citadel", arrayOf("dis")).isEmpty())
+            val commands = fixture.command(messages = messages)
+            commands.onCommand(fixture.stranger.player, TestCommand, "citadel", arrayOf("dismantle"))
+            assertNotNull(fixture.citadels.findProtecting(fixture.position))
+            assertEquals(1, fixture.stranger.targetLookups)
+            assertEquals(listOf("No permission"), fixture.stranger.chatMessages.plainText())
 
+            fixture.stranger.permissions.add("fornaxcitadel.admin")
+            assertEquals(listOf("dismantle"), commands.onTabComplete(
+                fixture.stranger.player, TestCommand, "citadel", arrayOf("dis")))
             commands.onCommand(fixture.stranger.player, TestCommand, "citadel", arrayOf("dismantle"))
 
-            assertEquals(targetLookups, fixture.stranger.targetLookups)
-            assertEquals(listOf("Dismantle denied", "No permission"), fixture.stranger.chatMessages.plainText())
+            assertNull(fixture.citadels.findProtecting(fixture.position))
+            assertEquals(Material.STONE, fixture.block().type)
+            assertEquals(listOf("No permission", "Dismantled"), fixture.stranger.chatMessages.plainText())
+        }
+    }
+
+    @Test
+    fun `command reports abstention and a missing executor once`() {
+        val messages = PaperMessages.read(YamlConfiguration().apply {
+            set("commands.no-permission", "No grant")
+            set("commands.no-executor", "Missing executor")
+        })
+        PaperTestFixture(messages = messages).use { fixture ->
+            fixture.place()
+            fixture.stranger.target = fixture.block()
+            val command = fixture.command(messages = messages)
+
+            command.onCommand(fixture.stranger.player, TestCommand, "citadel", arrayOf("dismantle"))
+            fixture.actions.unregisterExecutor(Player::class.java, DismantleAction::class.java)
+            command.onCommand(fixture.stranger.player, TestCommand, "citadel", arrayOf("dismantle"))
+
+            assertEquals(listOf("No grant", "Missing executor"), fixture.stranger.messages.plainText())
+            assertNotNull(fixture.citadels.findProtecting(fixture.position))
         }
     }
 
     @Test
     fun `missing target and invalid give quantity do not mutate state`() {
-        val fixture = PaperTestFixture(permissions = true)
+        val fixture = PaperTestFixture()
         fixture.installer.permissions.add("fornaxcitadel.admin")
         val commands = fixture.command()
 
@@ -149,7 +169,7 @@ class CitadelCommandTest {
 
     @Test
     fun `custom help and usage remain in chat for ordinary players and administrators`() {
-        PaperTestFixture(permissions = true).use { fixture ->
+        PaperTestFixture().use { fixture ->
             val messages = PaperMessages.read(YamlConfiguration().apply {
                 set("commands.help.info", "Inspect help")
                 set("commands.help.acid", "Acid help")
@@ -186,7 +206,7 @@ class CitadelCommandTest {
 
     @Test
     fun `custom info and give messages substitute values and retain numeric formatting`() {
-        PaperTestFixture(permissions = true).use { fixture ->
+        PaperTestFixture().use { fixture ->
             fixture.installer.permissions.addAll(listOf("fornaxcitadel.admin", "fornaxcitadel.info"))
             fixture.installer.target = fixture.block()
             fixture.place()
@@ -217,7 +237,7 @@ class CitadelCommandTest {
             "MINIMESSAGE" to "<yellow>Unknown {type}</yellow>",
             "LEGACY" to "&eUnknown {type}"
         )) {
-            PaperTestFixture(permissions = true).use { fixture ->
+            PaperTestFixture().use { fixture ->
                 fixture.installer.permissions.add("fornaxcitadel.admin")
                 fixture.installer.target = fixture.block()
                 val messages = PaperMessages.read(YamlConfiguration().apply {

@@ -5,13 +5,10 @@ import org.bukkit.Material
 import org.bukkit.block.BlockState
 import org.bukkit.entity.Entity as BukkitEntity
 import org.bukkit.entity.EntityType
-import ru.fornax.fornaxcitadel.core.systems.action.ActionSource
-import ru.fornax.fornaxcitadel.core.util.Key
 import java.util.UUID
 
 /** An immutable explosion snapshot. No live entities, blocks or mutable locations are retained. */
-sealed interface ExplosionSource : ActionSource {
-    override val key: Key get() = KEY
+sealed interface ExplosionSource {
     val position: ExplosionPosition
     val power: Float
 
@@ -33,8 +30,6 @@ sealed interface ExplosionSource : ActionSource {
     }
 
     companion object {
-        @JvmField val KEY = Key("paper", "explosion")
-
         @JvmStatic
         fun fromEntity(entity: BukkitEntity, center: Location, power: Float): Entity =
             Entity(ExplosionPosition.from(center), power, entity.uniqueId, entity.type)

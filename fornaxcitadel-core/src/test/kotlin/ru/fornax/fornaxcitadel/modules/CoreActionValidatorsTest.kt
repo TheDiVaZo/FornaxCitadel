@@ -1,9 +1,7 @@
 package ru.fornax.fornaxcitadel.modules
 
 import ru.fornax.fornaxcitadel.addon.CoreGameplay
-import ru.fornax.fornaxcitadel.core.facade.ActionManager
 import ru.fornax.fornaxcitadel.core.facade.CitadelFacade
-import ru.fornax.fornaxcitadel.core.facade.ActionFacade
 import ru.fornax.fornaxcitadel.core.citadel.CitadelDefinition
 import ru.fornax.fornaxcitadel.core.citadel.CitadelKind
 import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
@@ -15,13 +13,11 @@ import ru.fornax.fornaxcitadel.core.resolver.CitadelResolver
 import ru.fornax.fornaxcitadel.core.storage.ChunkCord
 import ru.fornax.fornaxcitadel.core.storage.CitadelStorage
 import ru.fornax.fornaxcitadel.core.storage.WXZCord
-import ru.fornax.fornaxcitadel.core.systems.action.ActionContext
-import ru.fornax.fornaxcitadel.core.systems.action.Action
-import ru.fornax.fornaxcitadel.core.systems.action.ActionHandler
-import ru.fornax.fornaxcitadel.core.systems.action.ActionMeta
-import ru.fornax.fornaxcitadel.core.systems.action.ActionResult
-import ru.fornax.fornaxcitadel.core.systems.action.ActionValidator
-import ru.fornax.fornaxcitadel.core.systems.action.ActionValidator.Result
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.Action
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler.Result
+import ru.fornax.fornaxcitadel.core.facade.ActionFacade
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.Dispatcher.DispatchResult
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.SystemSource
 import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.modules.health.DamageAction
 import ru.fornax.fornaxcitadel.modules.health.DamageModifier
@@ -36,24 +32,22 @@ import kotlin.test.assertTrue
 
 class CoreActionValidatorsTest {
     @Test
-    fun `invalid core actions never reach a processor despite an earlier approval`() {
+    fun `core executors reject invalid targets after authorization`() {
         val fixture = Fixture(approve = true)
-        fixture.recordSuccessfulActions()
         for (position in listOf(POSITION.copy(y = -65), POSITION.copy(x = 524288), UNLOADED)) {
-            for (action in targetActions(position) + PlaceAction(ActionContext.SYSTEM, position, TYPE)) {
-                assertFalse(fixture.actions.isAllowed(action))
-                assertEquals(ActionResult.DENIED, fixture.actions.execute(action))
+            for (action in targetActions(position) + PlaceAction(position, TYPE)) {
+                assertEquals(DispatchResult.Failed.EXECUTOR_FAILED, fixture.execute(action))
             }
         }
         for (action in targetActions(POSITION)) {
-            assertEquals(ActionResult.DENIED, fixture.actions.execute(action))
+            assertEquals(DispatchResult.Failed.EXECUTOR_FAILED, fixture.execute(action))
         }
-        assertEquals(ActionResult.DENIED, fixture.actions.execute(
-            PlaceAction(ActionContext.SYSTEM, POSITION, Key("test", "unknown"))
+        assertEquals(DispatchResult.Failed.EXECUTOR_FAILED, fixture.execute(
+            PlaceAction(POSITION, Key("test", "unknown"))
         ))
         fixture.create()
-        assertEquals(ActionResult.DENIED, fixture.actions.execute(
-            PlaceAction(ActionContext.SYSTEM, POSITION, TYPE)
+        assertEquals(DispatchResult.Failed.EXECUTOR_FAILED, fixture.execute(
+            PlaceAction(POSITION, TYPE)
         ))
         assertTrue(fixture.completed.isEmpty())
     }
@@ -61,14 +55,13 @@ class CoreActionValidatorsTest {
     @Test
     fun `placement also requires a loaded and unoccupied responsible position`() {
         val fixture = Fixture(approve = true)
-        fixture.recordSuccessfulActions()
         fixture.responsible = UNLOADED
-        val action = PlaceAction(ActionContext.SYSTEM, POSITION, TYPE)
-        assertEquals(ActionResult.DENIED, fixture.actions.execute(action))
+        val action = PlaceAction(POSITION, TYPE)
+        assertEquals(DispatchResult.Failed.EXECUTOR_FAILED, fixture.execute(action))
 
         fixture.responsible = SECOND
         fixture.create(SECOND)
-        assertEquals(ActionResult.DENIED, fixture.actions.execute(action))
+        assertEquals(DispatchResult.Failed.EXECUTOR_FAILED, fixture.execute(action))
         assertTrue(fixture.completed.isEmpty())
     }
 
@@ -76,25 +69,13 @@ class CoreActionValidatorsTest {
     fun `valid prerequisites remain neutral and do not authorize protected actions`() {
         val fixture = Fixture()
         fixture.create()
-        fixture.recordSuccessfulActions()
         for (action in targetActions(POSITION)) {
-            assertFalse(fixture.actions.isAllowed(action))
-            assertEquals(ActionResult.DENIED, fixture.actions.execute(action))
+            assertEquals(DispatchResult.Failed.ABSTAIN, fixture.execute(action))
         }
         assertTrue(fixture.completed.isEmpty())
-        val place = PlaceAction(ActionContext.SYSTEM, SECOND, TYPE)
-        assertTrue(fixture.actions.isAllowed(place))
-        assertEquals(ActionResult.SUCCESS, fixture.actions.execute(place))
+        val place = PlaceAction(SECOND, TYPE)
+        assertEquals(DispatchResult.Ok, fixture.execute(place))
         assertEquals(listOf<Action>(place), fixture.completed)
-        val unrelated = Action(Key("test", "unrelated"), WORLD, Int.MAX_VALUE, Int.MIN_VALUE, 0)
-        val anotherPlace = PlaceAction(ActionContext.SYSTEM, POSITION.copy(x = 3), TYPE)
-        for (intent in targetActions(POSITION) + listOf(anotherPlace, unrelated)) {
-            // A neutral result follows both metadata settings. An explicit approval or rejection cannot.
-            for (allowsNeutral in listOf(false, true)) {
-                fixture.actions.registerActionMeta(intent.type, ActionMeta(allowsNeutral))
-                assertEquals(allowsNeutral, fixture.actions.isAllowed(intent))
-            }
-        }
     }
 
     @Test
@@ -107,43 +88,55 @@ class CoreActionValidatorsTest {
             0.0
         })
 
-        val damage = DamageAction(ActionContext.SYSTEM, POSITION, 1.0)
-        val destroy = DamageAction(ActionContext.SYSTEM, POSITION, 0.0, DamageAction.Mode.DESTROY)
-        assertFalse(fixture.actions.isAllowed(damage))
-        assertFalse(fixture.actions.isAllowed(destroy))
+        val damage = DamageAction(POSITION, 1.0)
+        val destroy = DamageAction(POSITION, 0.0, DamageAction.Mode.DESTROY)
+        assertEquals(DispatchResult.Failed.ABSTAIN, fixture.execute(damage))
+        assertEquals(DispatchResult.Failed.ABSTAIN, fixture.execute(destroy))
         fixture.approve()
-        assertTrue(fixture.actions.isAllowed(damage))
-        assertEquals(ActionResult.SUCCESS, fixture.actions.execute(damage))
+        assertEquals(DispatchResult.Ok, fixture.execute(damage))
         assertFalse(target.isCurrent)
         assertEquals(1, calculations)
         val replacement = fixture.create(withHealth = false)
-        assertEquals(ActionResult.SUCCESS, fixture.actions.execute(destroy))
+        assertEquals(DispatchResult.Ok, fixture.execute(destroy))
         assertFalse(replacement.isCurrent)
         assertEquals(1, calculations)
     }
 
     @Test
-    fun `queued actions validate availability when drained instead of when posted`() {
+    fun `each dispatch validates current target availability`() {
         val fixture = Fixture(approve = true)
         fixture.create()
-        fixture.recordSuccessfulActions()
-        fixture.actions.post(RemoveAction(ActionContext.SYSTEM, POSITION))
         val chunk = fixture.storage.chunk
         fixture.storage.chunk = null
-
-        assertEquals(1, fixture.actions.drainPosted())
+        assertEquals(DispatchResult.Failed.EXECUTOR_FAILED, fixture.execute(RemoveAction(POSITION)))
         assertTrue(fixture.completed.isEmpty())
 
         fixture.storage.chunk = chunk
-        val damage = DamageAction(ActionContext.SYSTEM, SECOND, 1.0)
-        fixture.actions.post(damage)
+        val damage = DamageAction(SECOND, 1.0)
+        assertEquals(DispatchResult.Failed.EXECUTOR_FAILED, fixture.execute(damage))
         fixture.create(SECOND)
-
-        assertEquals(1, fixture.actions.drainPosted())
+        assertEquals(DispatchResult.Ok, fixture.execute(damage))
         assertEquals(listOf<Action>(damage), fixture.completed)
     }
 
-    private class Fixture(approve: Boolean = false) {
+    @Test
+    fun `physical placement checks the responsible position before an initializer runs`() {
+        val evaluated = mutableListOf<CitadelPosition>()
+        val fixture = Fixture { position ->
+            evaluated.add(position)
+            false
+        }
+        fixture.responsible = SECOND
+        val key = Key("test", "physical")
+        fixture.addon.registerDefinition(CitadelDefinition(key, listOf(placementInitializer {
+            error("An unsupported block cannot be initialized")
+        })))
+        assertEquals(DispatchResult.Failed.EXECUTOR_FAILED, fixture.execute(PlaceAction(POSITION, key)))
+        assertEquals(listOf(SECOND), evaluated)
+        assertTrue(fixture.completed.isEmpty())
+    }
+
+    private class Fixture(approve: Boolean = false, canReinforce: (CitadelPosition) -> Boolean = { true }) {
         val storage = MemoryStorage()
         val manager = ComponentManager(storage, TypeManager())
         var responsible = POSITION
@@ -153,14 +146,17 @@ class CoreActionValidatorsTest {
 
             override fun getProtectionCandidates(position: CitadelPosition) = sequenceOf(position)
         }
-        val actions = ActionManager()
         val citadels = CitadelFacade(manager, resolver)
         val addon: CoreGameplay
         val completed = mutableListOf<Action>()
+        private val actions = ActionFacade { _, action -> completed.add(action) }
+
+        fun execute(action: Action) = actions.execute(SystemSource::class.java, SystemSource, action)
 
         init {
             if (approve) approve()
-            addon = CoreGameplay(citadels, ActionFacade(actions))
+            addon = CoreGameplay(citadels, canReinforce)
+            addon.registerSystemActions(actions)
             addon.registerDefinition(CitadelDefinition(TYPE, emptyList()))
         }
 
@@ -169,20 +165,12 @@ class CoreActionValidatorsTest {
                 addComponent(CitadelKind::class.java, CitadelKind(TYPE))
                 if (withHealth) addComponent(ru.fornax.fornaxcitadel.modules.health.Health::class.java, ru.fornax.fornaxcitadel.modules.health.Health(20.0))
             }
-            assertEquals(ActionResult.SUCCESS, manager.createCitadel(draft))
+            assertTrue(manager.createCitadel(draft))
             return assertNotNull(manager.findCitadel(position.world, position.x, position.y, position.z))
         }
 
-        fun approve(): ActionValidator<Action> = object : ActionValidator<Action> {
-            override val actionClass = Action::class.java
-            override fun validate(action: Action) = Result.Success
-        }.also(actions::registerValidator)
-
-        fun recordSuccessfulActions() {
-            actions.registerHandler(object : ActionHandler<Action> {
-                override val actionClass = Action::class.java
-                override fun handle(action: Action) { completed.add(action) }
-            })
+        fun approve() {
+            actions.registerHandler(SystemSource::class.java, Key("test", "approve"), Action::class.java) { _, _ -> Result.GRANT }
         }
     }
 
@@ -205,9 +193,9 @@ class CoreActionValidatorsTest {
         val TYPE = Key("test", "reinforced")
 
         fun targetActions(position: CitadelPosition): List<Action> = listOf(
-            DamageAction(ActionContext.SYSTEM, position, 1.0),
-            DamageAction(ActionContext.SYSTEM, position, 0.0, DamageAction.Mode.DESTROY),
-            RemoveAction(ActionContext.SYSTEM, position)
+            DamageAction(position, 1.0),
+            DamageAction(position, 0.0, DamageAction.Mode.DESTROY),
+            RemoveAction(position)
         )
     }
 }

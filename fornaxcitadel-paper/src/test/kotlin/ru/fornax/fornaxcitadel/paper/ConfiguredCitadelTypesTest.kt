@@ -14,7 +14,6 @@ import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.inventory.ItemStack
 import ru.fornax.fornaxcitadel.core.citadel.CitadelKind
 import ru.fornax.fornaxcitadel.core.storage.WXZCord
-import ru.fornax.fornaxcitadel.core.systems.action.ActionResult
 import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.modules.health.DamageAction
 import ru.fornax.fornaxcitadel.modules.health.Health
@@ -39,7 +38,7 @@ class ConfiguredCitadelTypesTest {
     fun `every default type resolves its level through item command and action placement`() {
         for ((name, settings) in CitadelTypesSettings.DEFAULT_TYPES) {
             for (source in listOf("item", "command", "action")) {
-                PaperTestFixture(permissions = true, citadelSettings = CitadelTypesSettings()).use { fixture ->
+                PaperTestFixture(citadelSettings = CitadelTypesSettings()).use { fixture ->
                     fixture.installer.permissions.add("fornaxcitadel.admin")
                     val type = Key("fornaxcitadel", name)
                     when (source) {
@@ -64,14 +63,14 @@ class ConfiguredCitadelTypesTest {
     @Test
     fun `current levels apply to restored and newly placed citadels`() {
         val settings = CitadelTypesSettings()
-        val snapshot = PaperTestFixture(permissions = true, citadelSettings = settings).use { fixture ->
+        val snapshot = PaperTestFixture(citadelSettings = settings).use { fixture ->
             fixture.place()
             fixture.manager.unloadChunk(fixture.worldId, 0, 0).join()
             assertNotNull(fixture.backend.loadChunk(WXZCord(fixture.worldId, 0, 0)).join())
         }
         val changed = CitadelTypesSettings(settings.types +
             ("reinforced" to settings.types.getValue("reinforced").copy(lvl = 7)))
-        PaperTestFixture(load = false, permissions = true, citadelSettings = changed).use { fixture ->
+        PaperTestFixture(load = false, citadelSettings = changed).use { fixture ->
             fixture.backend.saveChunk(snapshot).join()
             fixture.loadChunk(0, 0)
             val restored = assertNotNull(fixture.citadels.findProtecting(fixture.position))
@@ -79,8 +78,7 @@ class ConfiguredCitadelTypesTest {
             val type = Key("fornaxcitadel", "reinforced")
             val positions = listOf(fixture.position.copy(x = 3), fixture.position.copy(x = 4))
             val placed = positions.map { position ->
-                assertEquals(ActionResult.SUCCESS, fixture.actions.execute(
-                    PlaceAction(fixture.context(fixture.installer), position, type)))
+                assertTrue(fixture.actions.runAction(fixture.installer.player, PlaceAction(position, type)).isSuccess)
                 assertNotNull(fixture.citadels.findProtecting(position))
             }
             placed.forEach { assertEquals(7, fixture.citadelTypes.level(it)) }
@@ -97,7 +95,7 @@ class ConfiguredCitadelTypesTest {
 
     @Test
     fun `info reads a maturing citadel without changing health or dirtying storage`() {
-        PaperTestFixture(permissions = true, citadelSettings = CUSTOM_TYPES).use { fixture ->
+        PaperTestFixture(citadelSettings = CUSTOM_TYPES).use { fixture ->
             fixture.installer.permissions.add("fornaxcitadel.info")
             fixture.installer.target = fixture.block()
             fixture.place(Key("fornaxcitadel", "growing_wall"))
@@ -122,15 +120,13 @@ class ConfiguredCitadelTypesTest {
 
     @Test
     fun `custom identifiers register fixed health and optional maturation independently`() {
-        val fixture = PaperTestFixture(permissions = true, citadelSettings = CUSTOM_TYPES)
+        val fixture = PaperTestFixture(citadelSettings = CUSTOM_TYPES)
         assertEquals(CUSTOM_TYPES.types.keys.toList(), fixture.citadelTypes.keys.map { it.key })
         assertNull(fixture.citadelTypes.find(Key("fornaxcitadel", "reinforced"))?.key)
         val handles = listOf("clay_guard", "titanium", "growing_wall").mapIndexed { index, name ->
             val key = Key("fornaxcitadel", name)
             val position = fixture.position.copy(x = index)
-            assertEquals(ActionResult.SUCCESS, fixture.actions.execute(
-                PlaceAction(fixture.context(fixture.installer), position, key)
-            ))
+            assertTrue(fixture.actions.runAction(fixture.installer.player, PlaceAction(position, key)).isSuccess)
             assertNotNull(fixture.manager.findCitadel(position.world, position.x, position.y, position.z))
         }
 
@@ -154,7 +150,7 @@ class ConfiguredCitadelTypesTest {
 
     @Test
     fun `configured vanilla materials select independent citadel definitions`() {
-        val fixture = PaperTestFixture(permissions = true, citadelSettings = CUSTOM_TYPES)
+        val fixture = PaperTestFixture(citadelSettings = CUSTOM_TYPES)
         fixture.installer.held = TestItemStack(Material.AMETHYST_SHARD, 2)
         dispatch(fixture.placementListener, fixture.interact(), fixture.plugin)
         assertNull(fixture.manager.findCitadel(fixture.worldId, 1, 64, 2))
@@ -174,7 +170,7 @@ class ConfiguredCitadelTypesTest {
 
     @Test
     fun `commands completions and info use the configured catalog without builtin identifiers`() {
-        val fixture = PaperTestFixture(permissions = true, citadelSettings = CUSTOM_TYPES)
+        val fixture = PaperTestFixture(citadelSettings = CUSTOM_TYPES)
         fixture.installer.permissions.addAll(listOf("fornaxcitadel.admin", "fornaxcitadel.info"))
         fixture.installer.target = fixture.block()
         val commands = fixture.command()
@@ -200,13 +196,11 @@ class ConfiguredCitadelTypesTest {
 
     @Test
     fun `a custom unbreakable identifier requires admin installation and retains its damage policy`() {
-        val fixture = PaperTestFixture(permissions = true, citadelSettings = CUSTOM_TYPES)
+        val fixture = PaperTestFixture(citadelSettings = CUSTOM_TYPES)
         val sanctuary = Key("fornaxcitadel", "sanctuary")
         assertTrue(fixture.coreGameplay.health.isInvulnerable(sanctuary))
         assertFalse(fixture.coreGameplay.health.isInvulnerable(Key("fornaxcitadel", "clay_guard")))
-        assertEquals(ActionResult.DENIED, fixture.actions.execute(
-            PlaceAction(fixture.context(fixture.installer), fixture.position, sanctuary)
-        ))
+        assertFalse(fixture.actions.runAction(fixture.installer.player, PlaceAction(fixture.position, sanctuary)).isSuccess)
         fixture.installer.held = fixture.reinforcementStack(sanctuary)
         dispatch(fixture.placementListener, fixture.interact(), fixture.plugin)
         assertNull(fixture.manager.findCitadel(fixture.worldId, 1, 64, 2))
@@ -221,9 +215,7 @@ class ConfiguredCitadelTypesTest {
         val breaking = BlockBreakEvent(fixture.block(), fixture.stranger.player)
         dispatch(fixture.breakingListener, breaking, fixture.plugin)
         assertTrue(breaking.isCancelled)
-        assertEquals(ActionResult.DENIED, fixture.actions.execute(
-            DamageAction(fixture.context(fixture.stranger), fixture.position, Double.MAX_VALUE)
-        ))
+        assertFalse(fixture.actions.runAction(fixture.stranger.player, DamageAction(fixture.position, Double.MAX_VALUE)).isSuccess)
         assertTrue(placed.isCurrent)
         assertEquals(0, fixture.vanillaBlockChanges)
     }
@@ -240,7 +232,7 @@ class ConfiguredCitadelTypesTest {
                       max: 37.0
             """.trimIndent())
         }
-        val fixture = PaperTestFixture(permissions = true, citadelSettings = PaperSettingsReader.read(config).citadelTypes)
+        val fixture = PaperTestFixture(citadelSettings = PaperSettingsReader.read(config).citadelTypes)
         val definition = Key("fornaxcitadel", "diamond_wall")
         assertEquals(Key("minecraft", "diamond"), fixture.citadelTypes.itemKey(definition))
         fixture.installer.held = TestItemStack(Material.AMETHYST_SHARD, 2)
@@ -269,7 +261,7 @@ class ConfiguredCitadelTypesTest {
                       max: 29.0
             """.trimIndent())
         }
-        val fixture = PaperTestFixture(permissions = true, citadelSettings = PaperSettingsReader.read(config).citadelTypes)
+        val fixture = PaperTestFixture(citadelSettings = PaperSettingsReader.read(config).citadelTypes)
         val definition = Key("fornaxcitadel", "steel_guard")
         val itemKey = Key("thirdparty", "steel_plate")
         val material = TestMaterialAdapter(itemKey)
@@ -297,7 +289,7 @@ class ConfiguredCitadelTypesTest {
                         CitadelTypeSettings(itemKey, 1, health = HealthDefinition(29.0))
             )
         )
-        val fixture = PaperTestFixture(permissions = true, citadelSettings = settings)
+        val fixture = PaperTestFixture(citadelSettings = settings)
         fixture.installer.permissions.add("fornaxcitadel.admin")
         val requestedKeys = mutableListOf<Key>()
         val requestedAmounts = mutableListOf<Int>()
@@ -340,7 +332,7 @@ class ConfiguredCitadelTypesTest {
                     health: {max: 29.0}
             """.trimIndent())
         }
-        val fixture = PaperTestFixture(permissions = true, citadelSettings = PaperSettingsReader.read(config).citadelTypes)
+        val fixture = PaperTestFixture(citadelSettings = PaperSettingsReader.read(config).citadelTypes)
         fixture.installer.permissions.add("fornaxcitadel.admin")
         val commands = fixture.command()
         val args = arrayOf("give", "steel_guard", "stranger", "3")

@@ -4,8 +4,7 @@ import org.bukkit.GameMode
 import org.bukkit.entity.Player
 import ru.fornax.fornaxcitadel.core.facade.CitadelHandle
 import ru.fornax.fornaxcitadel.core.facade.ReadableHandle
-import ru.fornax.fornaxcitadel.core.systems.action.ActionContext
-import ru.fornax.fornaxcitadel.core.systems.action.ActionResult
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.SystemSource
 import ru.fornax.fornaxcitadel.modules.health.DamageAction
 import ru.fornax.fornaxcitadel.modules.health.Maturing
 import ru.fornax.fornaxcitadel.paper.modules.breaking.damage.PlayerDamageModifier
@@ -131,8 +130,7 @@ class PlayerDamageModifierTest {
 
             val damage = fixture.playerDamage.getDamage(target, fixture.stranger.player)
             assertEquals(0.33, damage)
-            assertEquals(ActionResult.SUCCESS, fixture.actions.execute(
-                DamageAction(ActionContext.SYSTEM, target.position, damage)))
+            assertTrue(fixture.actions.runAction(SystemSource, DamageAction(target.position, damage)).isSuccess)
             assertEquals(38.68, fixture.health(), 1e-12)
         }
     }

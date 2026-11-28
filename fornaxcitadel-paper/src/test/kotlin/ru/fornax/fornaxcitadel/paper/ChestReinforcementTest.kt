@@ -1,5 +1,6 @@
 package ru.fornax.fornaxcitadel.paper
 
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler.Result as Vote
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.ExplosionResult
@@ -20,8 +21,6 @@ import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.inventory.EquipmentSlot
 import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
 import ru.fornax.fornaxcitadel.core.resolver.CitadelResolutionUnavailableException
-import ru.fornax.fornaxcitadel.core.systems.action.ActionResult
-import ru.fornax.fornaxcitadel.core.systems.action.ActionValidator
 import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.modules.health.DamageAction
 import ru.fornax.fornaxcitadel.modules.health.Health
@@ -31,7 +30,7 @@ import ru.fornax.fornaxcitadel.paper.config.PaperMessages
 import ru.fornax.fornaxcitadel.paper.modules.placement.BlockListType
 import ru.fornax.fornaxcitadel.paper.modules.placement.PaperCitadelTypes
 import ru.fornax.fornaxcitadel.paper.modules.placement.PlacementSettings
-import ru.fornax.fornaxcitadel.paper.modules.placement.ReinforceableBlockValidator
+import ru.fornax.fornaxcitadel.paper.modules.placement.isReinforceable
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -151,8 +150,7 @@ class ChestReinforcementTest {
                 for (part in listOf(left, right)) {
                     assertEquals(legacy.runtimeId,
                         assertNotNull(fixture.citadels.findProtecting(part.testPosition())).runtimeId)
-                    assertEquals(ActionResult.DENIED, fixture.actions.execute(PlaceAction(
-                        fixture.context(fixture.installer), part.testPosition(), PaperCitadelTypes.REINFORCED)))
+                    assertFalse(fixture.actions.runAction(fixture.installer.player, PlaceAction(part.testPosition(), PaperCitadelTypes.REINFORCED)).isSuccess)
                 }
                 val other = fixture.placeExact(if (legacyLeft) right else left)
                 assertEquals(legacy.runtimeId,
@@ -185,33 +183,26 @@ class ChestReinforcementTest {
     }
 
     @Test
-    fun `raw and queued damage and removal reach the opposite half without changing action coordinates`() {
+    fun `repeated damage and removal reach the opposite half without changing action coordinates`() {
         for (selectLeft in listOf(false, true)) {
             fixture().use { fixture ->
                 val (left, right) = fixture.doubleChest()
                 val selected = (if (selectLeft) left else right).testPosition()
                 val source = (if (selectLeft) right else left).testPosition()
                 val observed = mutableListOf<CitadelPosition>()
-                fixture.actions.registerValidator(object : ActionValidator<DamageAction> {
-                    override val actionClass = DamageAction::class.java
-                    override fun validate(action: DamageAction): ActionValidator.Result {
-                        observed.add(action.position)
-                        return ActionValidator.Result.Neutral
-                    }
-                })
-                assertEquals(ActionResult.SUCCESS, fixture.actions.execute(PlaceAction(
-                    fixture.context(fixture.installer), selected, PaperCitadelTypes.REINFORCED)))
+                fixture.actions.rule(DamageAction::class.java) { _, action ->
+                    observed.add(action.position)
+                    Vote.ABSTAIN
+                }
+                assertTrue(fixture.actions.runAction(fixture.installer.player, PlaceAction(selected, PaperCitadelTypes.REINFORCED)).isSuccess)
                 val handle = assertNotNull(fixture.citadels.findProtecting(source))
                 assertEquals(selected, handle.position)
-                assertEquals(ActionResult.SUCCESS, fixture.actions.execute(DamageAction(
-                    fixture.context(fixture.stranger), source, 8.0)))
-                fixture.actions.post(DamageAction(fixture.context(fixture.stranger), source, 7.0))
-                assertEquals(1, fixture.actions.drainPosted())
+                assertTrue(fixture.actions.runAction(fixture.stranger.player, DamageAction(source, 8.0)).isSuccess)
+                fixture.actions.runAction(fixture.stranger.player, DamageAction(source, 7.0))
                 assertEquals(listOf(source, source), observed)
                 assertEquals(85.0, handle.getComponent(Health::class.java)?.health)
                 fixture.installer.permissions.add("fornaxcitadel.admin")
-                assertEquals(ActionResult.SUCCESS, fixture.actions.execute(RemoveAction(
-                    fixture.context(fixture.installer), source)))
+                assertTrue(fixture.actions.runAction(fixture.installer.player, RemoveAction(source)).isSuccess)
                 assertFalse(handle.isCurrent)
             }
         }
@@ -253,13 +244,10 @@ class ChestReinforcementTest {
                 val other = if (selectLeft) right else left
                 val handle = fixture.placeExact(selected)
                 var hits = 0
-                fixture.actions.registerValidator(object : ActionValidator<DamageAction> {
-                    override val actionClass = DamageAction::class.java
-                    override fun validate(action: DamageAction): ActionValidator.Result {
-                        hits++
-                        return ActionValidator.Result.Neutral
-                    }
-                })
+                fixture.actions.rule(DamageAction::class.java) { _, _ ->
+                    hits++
+                    Vote.ABSTAIN
+                }
                 val entity = paperProxy<Entity>("exploding entity") { method, _ ->
                     when (method.name) {
                         "getUniqueId" -> UUID(30, 40)
@@ -291,8 +279,7 @@ class ChestReinforcementTest {
             val breaking = BlockBreakEvent(right, fixture.stranger.player)
             dispatch(fixture.breakingListener, breaking, fixture.plugin)
             assertTrue(breaking.isCancelled)
-            assertEquals(ActionResult.DENIED, fixture.actions.execute(PlaceAction(
-                fixture.context(fixture.installer), right.testPosition(), PaperCitadelTypes.REINFORCED)))
+            assertFalse(fixture.actions.runAction(fixture.installer.player, PlaceAction(right.testPosition(), PaperCitadelTypes.REINFORCED)).isSuccess)
             assertFalse(fixture.manager.isChunkLoaded(fixture.worldId, 1, 0))
             assertFalse(1 to 0 in fixture.loadedWorldChunks)
             fixture.loadedWorldChunks.add(1 to 0)
@@ -302,8 +289,7 @@ class ChestReinforcementTest {
             }
             fixture.loadChunk(1, 0)
             assertEquals(right.testPosition(), fixture.materialPlacement.getResponsiblePosition(right.testPosition()))
-            assertEquals(ActionResult.SUCCESS, fixture.actions.execute(PlaceAction(
-                fixture.context(fixture.installer), right.testPosition(), PaperCitadelTypes.REINFORCED)))
+            assertTrue(fixture.actions.runAction(fixture.installer.player, PlaceAction(right.testPosition(), PaperCitadelTypes.REINFORCED)).isSuccess)
             assertNotNull(fixture.citadels.findExact(right.testPosition()))
             assertNull(fixture.citadels.findExact(left.testPosition()))
         }
@@ -311,26 +297,23 @@ class ChestReinforcementTest {
 
     @Test
     fun `chest rules preserve the default whitelist and leave shelves and pistons independent`() {
-        PaperTestFixture(permissions = true).use { fixture ->
+        PaperTestFixture().use { fixture ->
             for (material in listOf(Material.CHEST, Material.TRAPPED_CHEST) + copperChestMaterials) {
                 val (_, right) = fixture.doubleChest(leftMaterial = material)
-                assertEquals(ActionResult.DENIED, fixture.actions.execute(PlaceAction(
-                    fixture.context(fixture.installer), right.testPosition(), PaperCitadelTypes.REINFORCED)))
+                assertFalse(fixture.actions.runAction(fixture.installer.player, PlaceAction(right.testPosition(), PaperCitadelTypes.REINFORCED)).isSuccess)
             }
             val defaultRule = fixture.materialPlacement.getRule(Key("minecraft", "stone"))
             for (material in Material.entries.filter { !it.isLegacy && it.name.endsWith("_SHELF") } +
                 listOf(Material.PISTON, Material.STICKY_PISTON, Material.PISTON_HEAD, Material.MOVING_PISTON)) {
                 assertSame(defaultRule, fixture.materialPlacement.getRule(Key("minecraft", material.name.lowercase())))
             }
-            val validator = ReinforceableBlockValidator(fixture.server)
             for (piston in listOf(Material.PISTON, Material.STICKY_PISTON, Material.PISTON_HEAD, Material.MOVING_PISTON)) {
-                assertFalse(validator.isAllowed(piston))
+                assertFalse(piston.isReinforceable())
             }
         }
     }
 
-    private fun fixture() = PaperTestFixture(permissions = true,
-        placementSettings = PlacementSettings(BlockListType.BLACKLIST, emptySet()))
+    private fun fixture() = PaperTestFixture(placementSettings = PlacementSettings(BlockListType.BLACKLIST, emptySet()))
 
     private object TestCommand : Command("citadel") {
         override fun execute(sender: CommandSender, commandLabel: String, args: Array<out String>): Boolean =

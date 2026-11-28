@@ -1,5 +1,8 @@
 package ru.fornax.fornaxcitadel.paper
 
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler.Result as Vote
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Material
@@ -15,9 +18,8 @@ import ru.fornax.fornaxcitadel.core.citadel.CitadelKind
 import ru.fornax.fornaxcitadel.core.citadel.CitadelOwner
 import ru.fornax.fornaxcitadel.core.storage.ChunkCordSnapshot
 import ru.fornax.fornaxcitadel.core.storage.WXZCord
-import ru.fornax.fornaxcitadel.core.systems.action.ActionResult
-import ru.fornax.fornaxcitadel.core.systems.action.ActionValidator
 import ru.fornax.fornaxcitadel.core.util.Key
+import ru.fornax.fornaxcitadel.modules.acid.AcidAction
 import ru.fornax.fornaxcitadel.modules.dismantle.DismantleAction
 import ru.fornax.fornaxcitadel.modules.health.DamageAction
 import ru.fornax.fornaxcitadel.modules.health.Health
@@ -50,7 +52,7 @@ class LiveCitadelSettingsTest {
             assertTrue(info(f).any { it.contains("100.0 / 100.0") })
 
             f.installer.held = TestItemStack(Material.DIAMOND, 2)
-            assertEquals(ActionResult.DENIED, f.actions.execute(RepairAction(f.context(f.installer), f.position)))
+            assertFalse(f.actions.runAction(f.installer.player, RepairAction(f.position)).isSuccess)
             val event = PlayerInteractEvent(f.installer.player, Action.RIGHT_CLICK_BLOCK, f.installer.held,
                 f.block(), BlockFace.UP, EquipmentSlot.HAND)
             val blockUse = event.useInteractedBlock()
@@ -63,7 +65,7 @@ class LiveCitadelSettingsTest {
             f.manager.saveAll().join()
             assertEquals(saves, f.backend.saves)
 
-            assertEquals(ActionResult.SUCCESS, damage(f, 10.0))
+            assertTrue(damage(f, 10.0))
             assertEquals(90.0, target.getComponent(Health::class.java)?.health)
             assertEquals(owner, target.getComponent(CitadelOwner::class.java)?.playerId)
             assertEquals(started, target.getComponent(Maturing::class.java)?.startedAtMillis)
@@ -83,19 +85,15 @@ class LiveCitadelSettingsTest {
             val target = assertNotNull(f.citadels.findProtecting(f.position))
             val saves = f.backend.saves
             f.stranger.permissions.remove("fornaxcitadel.damage")
-            assertEquals(ActionResult.DENIED, damage(f, 10.0))
+            assertFalse(damage(f, 10.0))
             f.stranger.permissions.add("fornaxcitadel.damage")
-            val reject = object : ActionValidator<DamageAction> {
-                override val actionClass = DamageAction::class.java
-                override fun validate(action: DamageAction) = ActionValidator.Result.Rejected
-            }
-            f.actions.registerValidator(reject)
-            assertEquals(ActionResult.DENIED, damage(f, 10.0))
-            f.actions.unregisterValidator(reject)
-            assertEquals(ActionResult.DENIED, damage(f, 0.0))
+            val reject = f.actions.rule(DamageAction::class.java) { _, _ -> Vote.DENY }
+            assertFalse(damage(f, 10.0))
+            reject.close()
+            assertFalse(damage(f, 0.0))
             val zero = DamageModifier { _, _, _ -> 0.0 }
             f.coreGameplay.health.registerModifier(zero)
-            assertEquals(ActionResult.DENIED, damage(f, 10.0))
+            assertFalse(damage(f, 10.0))
             f.coreGameplay.health.unregisterModifier(zero)
             f.coreGameplay.health.registerModifier { _, _, _ -> error("Calculation failed") }
             assertFailsWith<IllegalStateException> { damage(f, 10.0) }
@@ -122,17 +120,13 @@ class LiveCitadelSettingsTest {
             f.manager.saveAll().join()
             assertEquals(saves, f.backend.saves)
 
-            val reject = object : ActionValidator<DamageAction> {
-                override val actionClass = DamageAction::class.java
-                override fun validate(action: DamageAction) = ActionValidator.Result.Rejected
-            }
-            f.actions.registerValidator(reject)
-            assertEquals(ActionResult.DENIED, damage(f, 1.0))
+            val reject = f.actions.rule(DamageAction::class.java) { _, _ -> Vote.DENY }
+            assertFalse(damage(f, 1.0))
             assertEquals(80.0, f.health())
-            f.actions.unregisterValidator(reject)
-            assertEquals(ActionResult.DENIED, damage(f, 0.0))
+            reject.close()
+            assertFalse(damage(f, 0.0))
             assertEquals(80.0, f.health())
-            assertEquals(ActionResult.SUCCESS, damage(f, 1.0))
+            assertTrue(damage(f, 1.0))
             assertEquals(49.0, f.health())
             assertTrue(info(f).any { it.contains("49.0 / 50.0") })
         }
@@ -142,13 +136,13 @@ class LiveCitadelSettingsTest {
     fun `increased maximum does not heal and repair requires the new configured item`() {
         restored(saved(), changed(200.0)).use { f ->
             assertEquals(80.0, f.health())
-            val repair = RepairAction(f.context(f.installer), f.position)
+            val repair = RepairAction(f.position)
             f.installer.held = TestItemStack(Material.IRON_INGOT, 2)
-            assertEquals(ActionResult.DENIED, f.actions.execute(repair))
+            assertFalse(f.actions.runAction(f.installer.player, repair).isSuccess)
             assertEquals(80.0, f.health())
             assertEquals(2, f.installer.held.amount)
             f.installer.held = TestItemStack(Material.DIAMOND, 2)
-            assertEquals(ActionResult.SUCCESS, f.actions.execute(repair))
+            assertTrue(f.actions.runAction(f.installer.player, repair).isSuccess)
             assertEquals(200.0, f.health())
             assertEquals(1, f.installer.held.amount)
         }
@@ -157,7 +151,7 @@ class LiveCitadelSettingsTest {
     @Test
     fun `dismantle treats overmaximum HP as full and refunds the new material`() {
         restored(saved(), changed(50.0)).use { f ->
-            assertEquals(ActionResult.SUCCESS, f.actions.execute(DismantleAction(f.context(f.installer), f.position)))
+            assertTrue(f.actions.runAction(f.installer.player, DismantleAction(f.position)).isSuccess)
             assertEquals(Material.DIAMOND, f.droppedItems.single().second.type)
             assertEquals(1, f.droppedItems.single().second.amount)
         }
@@ -166,7 +160,7 @@ class LiveCitadelSettingsTest {
     @Test
     fun `acid never refunds configured reinforcement items after restart`() {
         restored(saved(neighbor = true), changed(50.0), acid = true).use { f ->
-            assertEquals(ActionResult.SUCCESS, f.acidService!!.activate(f.installer.player, f.block()))
+            assertTrue(f.actions.runAction(f.installer.player, AcidAction(f.position)).isSuccess)
             assertNull(f.citadels.findProtecting(f.position.copy(y = f.position.y + 1)))
             assertEquals(listOf(Material.GOLD_BLOCK, Material.COBBLESTONE), f.droppedItems.map { it.second.type })
             assertTrue(f.droppedItems.all { it.second.amount == 1 })
@@ -182,10 +176,10 @@ class LiveCitadelSettingsTest {
             assertNull(f.citadelTypes.level(target))
             assertEquals(80.0, f.health())
             assertTrue(info(f).any { it.contains("80.0") && !it.contains("/") })
-            assertEquals(ActionResult.SUCCESS, damage(f, 1.0))
+            assertTrue(damage(f, 1.0))
             assertEquals(79.0, f.health())
-            assertEquals(ActionResult.DENIED, f.actions.execute(RepairAction(f.context(f.installer), f.position)))
-            assertEquals(ActionResult.SUCCESS, f.actions.execute(DismantleAction(f.context(f.installer), f.position)))
+            assertFalse(f.actions.runAction(f.installer.player, RepairAction(f.position)).isSuccess)
+            assertTrue(f.actions.runAction(f.installer.player, DismantleAction(f.position)).isSuccess)
             assertTrue(f.droppedItems.isEmpty())
         }
     }
@@ -194,12 +188,12 @@ class LiveCitadelSettingsTest {
     fun `absent maximum prevents repair and uses configured damaged refund chance`() {
         restored(saved(), changed(50.0)).use { f ->
             f.coreGameplay.health.unregisterDefinition(PaperCitadelTypes.REINFORCED)
-            assertEquals(ActionResult.SUCCESS, damage(f, 1.0))
+            assertTrue(damage(f, 1.0))
             assertEquals(79.0, f.health())
             f.installer.held = TestItemStack(Material.DIAMOND, 2)
-            assertEquals(ActionResult.DENIED, f.actions.execute(RepairAction(f.context(f.installer), f.position)))
+            assertFalse(f.actions.runAction(f.installer.player, RepairAction(f.position)).isSuccess)
             assertEquals(2, f.installer.held.amount)
-            assertEquals(ActionResult.SUCCESS, f.actions.execute(DismantleAction(f.context(f.installer), f.position)))
+            assertTrue(f.actions.runAction(f.installer.player, DismantleAction(f.position)).isSuccess)
             assertTrue(f.droppedItems.isEmpty())
         }
     }
@@ -209,7 +203,7 @@ class LiveCitadelSettingsTest {
         val ordinary = Key("addon", "ordinary")
         val protected = Key("addon", "protected")
         for (sourceType in listOf(ordinary, PaperCitadelTypes.REINFORCED)) {
-            PaperTestFixture(permissions = true, acidSettings = AcidSettings()).use { f ->
+            PaperTestFixture(acidSettings = AcidSettings()).use { f ->
                 val health = f.coreGameplay.healthFacade
                 for ((key, profile) in mapOf(ordinary to HealthDefinition(10.0), protected to HealthDefinition(null, true))) {
                     health.registerDefinition(key, profile)
@@ -217,15 +211,15 @@ class LiveCitadelSettingsTest {
                 }
                 f.material(Material.NETHERITE_BLOCK)
                 f.place(sourceType)
-                fun placeAt(block: Block, key: Key) = f.actions.execute(PlaceAction(f.context(f.installer), block.testPosition(), key))
+                fun placeAt(block: Block, key: Key) = f.actions.runAction(f.installer.player, PlaceAction(block.testPosition(), key)).isSuccess
                 val ordinaryTarget = f.block().getRelative(BlockFace.UP)
                 val protectedTarget = f.block().getRelative(BlockFace.DOWN)
                 val leveledTarget = f.block().getRelative(BlockFace.NORTH)
-                assertEquals(ActionResult.SUCCESS, placeAt(ordinaryTarget, ordinary))
-                assertEquals(ActionResult.SUCCESS, placeAt(leveledTarget, PaperCitadelTypes.REINFORCED))
-                assertEquals(ActionResult.DENIED, placeAt(protectedTarget, protected))
+                assertTrue(placeAt(ordinaryTarget, ordinary))
+                assertTrue(placeAt(leveledTarget, PaperCitadelTypes.REINFORCED))
+                assertFalse(placeAt(protectedTarget, protected))
                 f.installer.permissions.add("fornaxcitadel.admin")
-                assertEquals(ActionResult.SUCCESS, placeAt(protectedTarget, protected))
+                assertTrue(placeAt(protectedTarget, protected))
                 f.installer.permissions.remove("fornaxcitadel.admin")
                 assertContains(info(f, protectedTarget), PaperMessages.defaults().plainText("commands.info.invulnerable"))
 
@@ -236,8 +230,8 @@ class LiveCitadelSettingsTest {
                 assertEquals(f.installer.id, inspected.owner)
                 assertEquals(3, inspected.availableTargets)
                 assertEquals(3, inspected.selectedTargets)
-                assertEquals(ActionResult.DENIED, acid.activate(f.stranger.player, f.block()))
-                assertEquals(ActionResult.SUCCESS, acid.activate(f.installer.player, f.block()))
+                assertFalse(f.actions.runAction(f.stranger.player, AcidAction(f.position)).isSuccess)
+                assertTrue(f.actions.runAction(f.installer.player, AcidAction(f.position)).isSuccess)
                 for (target in listOf(ordinaryTarget, protectedTarget, leveledTarget)) {
                     assertNull(f.citadels.findProtecting(target.testPosition()))
                     assertTrue(target.isEmpty)
@@ -249,20 +243,19 @@ class LiveCitadelSettingsTest {
     @Test
     fun `known and unknown definitions allow all source and target combinations`() {
         for (sourceKnown in listOf(false, true)) for (targetKnown in listOf(false, true)) {
-            PaperTestFixture(permissions = true, acidSettings = AcidSettings()).use { f ->
+            PaperTestFixture(acidSettings = AcidSettings()).use { f ->
                 f.material(Material.GOLD_BLOCK)
                 f.place()
                 val source = assertNotNull(f.citadels.findProtecting(f.position))
                 val adjacent = f.block().getRelative(BlockFace.UP)
-                assertEquals(ActionResult.SUCCESS, f.actions.execute(PlaceAction(
-                    f.context(f.installer), adjacent.testPosition(), PaperCitadelTypes.MATURING)))
+                assertTrue(f.actions.runAction(f.installer.player, PlaceAction(adjacent.testPosition(), PaperCitadelTypes.MATURING)).isSuccess)
                 val target = assertNotNull(f.citadels.findProtecting(adjacent.testPosition()))
                 if (!sourceKnown) source.editComponent(CitadelKind::class.java) { it.definitionKey = Key("test", "missing_source") }
                 if (!targetKnown) target.editComponent(CitadelKind::class.java) { it.definitionKey = Key("test", "missing_target") }
                 val info = assertIs<AcidResult.Information>(f.acidService!!.inspect(f.installer.player, f.block()))
                 assertEquals(if (sourceKnown) 2 else null, info.tier)
                 assertEquals(1, info.selectedTargets)
-                assertEquals(ActionResult.SUCCESS, f.acidService.activate(f.installer.player, f.block()))
+                assertTrue(f.actions.runAction(f.installer.player, AcidAction(f.position)).isSuccess)
                 assertFalse(target.isCurrent)
                 assertTrue(adjacent.isEmpty)
             }
@@ -274,11 +267,10 @@ class LiveCitadelSettingsTest {
             item = Key("minecraft", "diamond"), lvl = 7, health = HealthDefinition(maximum))))
 
     private fun saved(neighbor: Boolean = false): ChunkCordSnapshot =
-        PaperTestFixture(permissions = true, citadelSettings = original).use { f ->
+        PaperTestFixture(citadelSettings = original).use { f ->
             f.place()
             assertNotNull(f.citadels.findProtecting(f.position)).editComponent(Health::class.java) { it.health = 80.0 }
-            if (neighbor) assertEquals(ActionResult.SUCCESS, f.actions.execute(PlaceAction(
-                f.context(f.installer), f.position.copy(y = f.position.y + 1), PaperCitadelTypes.REINFORCED)))
+            if (neighbor) assertTrue(f.actions.runAction(f.installer.player, PlaceAction(f.position.copy(y = f.position.y + 1), PaperCitadelTypes.REINFORCED)).isSuccess)
             f.manager.unloadChunk(f.worldId, 0, 0).join()
             assertNotNull(f.backend.loadChunk(WXZCord(f.worldId, 0, 0)).join())
         }
@@ -286,7 +278,7 @@ class LiveCitadelSettingsTest {
     private fun savedWithoutHealth(): ChunkCordSnapshot {
         val prior = CitadelTypesSettings(original.types + ("reinforced" to original.types.getValue("reinforced")
             .copy(health = HealthDefinition(null, invulnerable = true), maturing = null)))
-        return PaperTestFixture(permissions = true, citadelSettings = prior).use { f ->
+        return PaperTestFixture(citadelSettings = prior).use { f ->
             f.installer.permissions.add("fornaxcitadel.admin")
             f.place()
             assertNull(f.citadels.findProtecting(f.position)?.getComponent(Health::class.java))
@@ -296,7 +288,7 @@ class LiveCitadelSettingsTest {
     }
 
     private fun restored(snapshot: ChunkCordSnapshot, settings: CitadelTypesSettings, acid: Boolean = false) =
-        PaperTestFixture(load = false, permissions = true, citadelSettings = settings,
+        PaperTestFixture(load = false, citadelSettings = settings,
             dismantleSettings = DismantleSettings(0.0),
             acidSettings = if (acid) AcidSettings() else null).apply {
             backend.saveChunk(snapshot).join()
@@ -305,7 +297,7 @@ class LiveCitadelSettingsTest {
         }
 
     private fun damage(f: PaperTestFixture, amount: Double) =
-        f.actions.execute(DamageAction(f.context(f.stranger), f.position, amount))
+        f.actions.runAction(f.stranger.player, DamageAction(f.position, amount)).isSuccess
 
     private fun info(f: PaperTestFixture, block: Block = f.block()): List<String> {
         f.installer.target = block

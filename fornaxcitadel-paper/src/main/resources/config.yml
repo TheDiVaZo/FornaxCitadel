@@ -24,10 +24,6 @@ acid:
       max-targets: 6
       maturation-multiplier: 4.0
 
-# Queue work is performed once per server tick on the main thread.
-actions:
-  max-per-tick: 1024
-
 # Copies dirty core data into loaded chunks' PDC. Minecraft saves PDC to disk
 # with the chunk; this interval is not a disk durability guarantee.
 storage:

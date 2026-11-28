@@ -1,17 +1,19 @@
 package ru.fornax.fornaxcitadel.modules.health
 
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.SystemSource
 import ru.fornax.fornaxcitadel.core.citadel.CitadelKind
 import ru.fornax.fornaxcitadel.core.facade.MaturationFacade
 import ru.fornax.fornaxcitadel.core.facade.ReadableHandle
 import ru.fornax.fornaxcitadel.core.serialization.ChunkCordSnapshotMapper
 import ru.fornax.fornaxcitadel.core.storage.ChunkCordSnapshot
-import ru.fornax.fornaxcitadel.core.systems.action.ActionContext
 import ru.fornax.fornaxcitadel.core.util.Key
 import java.time.Duration
 import java.util.logging.Handler
 import java.util.logging.Level
 import java.util.logging.LogRecord
 import java.util.logging.Logger
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlin.test.*
 
 class MaturationServiceTest {
@@ -94,7 +96,7 @@ class MaturationServiceTest {
             assertContains(error.message.orEmpty(), key.asString())
             assertSame(first, maturation.findDefinition(key))
             assertEquals(0.5, maturation.progress(citadel))
-            assertEquals(8.0, modifier.getDamage(ActionContext.SYSTEM, citadel, 5.0))
+            assertEquals(8.0, modifier.getDamage(SystemSource, citadel, 5.0))
         }
         assertFalse(fixture.chunk.isDirty)
     }
@@ -112,7 +114,7 @@ class MaturationServiceTest {
         service.registerDefinition(HealthFixture.TYPE, MaturationDefinition(Duration.ofSeconds(2), 5.0))
         fixture.chunk.resetDirty()
         assertEquals(0.5, service.progress(citadel))
-        assertEquals(10.0, modifier.getDamage(ActionContext.SYSTEM, citadel, 6.0))
+        assertEquals(10.0, modifier.getDamage(SystemSource, citadel, 6.0))
         assertEquals(1_000L, citadel.getComponent(Maturing::class.java)?.startedAtMillis)
         assertFalse(fixture.chunk.isDirty)
 
@@ -120,7 +122,7 @@ class MaturationServiceTest {
         service.registerDefinition(other, MaturationDefinition(Duration.ofSeconds(4), 2.0))
         citadel.editComponent(CitadelKind::class.java) { it.definitionKey = other }
         assertEquals(0.25, service.progress(citadel))
-        assertEquals(8.0, modifier.getDamage(ActionContext.SYSTEM, citadel, 5.0))
+        assertEquals(8.0, modifier.getDamage(SystemSource, citadel, 5.0))
     }
 
     @Test
@@ -138,7 +140,7 @@ class MaturationServiceTest {
         assertEquals(HealthFixture.TYPE, restored.getComponent(CitadelKind::class.java)?.definitionKey)
         assertEquals(1_000L, restored.getComponent(Maturing::class.java)?.startedAtMillis)
         assertEquals(0.25, service.progress(restored))
-        assertEquals(10.0, MaturingDamageModifier(service).getDamage(ActionContext.SYSTEM, restored, 4.0))
+        assertEquals(10.0, MaturingDamageModifier(service).getDamage(SystemSource, restored, 4.0))
         assertFalse(fixture.chunk.isDirty)
     }
 
@@ -174,7 +176,7 @@ class MaturationServiceTest {
         }
         val service = MaturationService(fixture.clock, logger)
         repeat(3) { assertTrue(service.isMature(fixture.citadel)) }
-        assertEquals(5.0, MaturingDamageModifier(service).getDamage(ActionContext.SYSTEM, fixture.citadel, 5.0))
+        assertEquals(5.0, MaturingDamageModifier(service).getDamage(SystemSource, fixture.citadel, 5.0))
         assertEquals(1, records.size)
         assertEquals(Level.WARNING, records.single().level)
         assertTrue(records.single().message.contains(HealthFixture.TYPE.toString()))

@@ -8,8 +8,7 @@ import ru.fornax.fornaxcitadel.core.citadel.ReadableCitadelKind;
 import ru.fornax.fornaxcitadel.core.facade.CitadelFacade;
 import ru.fornax.fornaxcitadel.core.facade.CitadelHandle;
 import ru.fornax.fornaxcitadel.core.facade.ReadableHandle;
-import ru.fornax.fornaxcitadel.core.systems.action.ActionContext;
-import ru.fornax.fornaxcitadel.core.systems.action.ActionResult;
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.SystemSource;
 import ru.fornax.fornaxcitadel.core.util.Key;
 
 import java.util.ArrayList;
@@ -20,9 +19,11 @@ import java.util.Objects;
 
 /**
  * Applies authorized, modified damage on the owning game thread. Use currentHealth for read-only HP queries.
- * Direct calls do not notify action handlers.
+ * The dispatcher publishes the action event after successful execution.
  */
 public final class HealthService {
+    public enum DamageResult { DAMAGED, REMOVED, FAILED }
+
     private final CitadelFacade citadels;
     private final Map<Key, HealthDefinition> definitions = new HashMap<>();
     private List<DamageModifier> modifiers = List.of();
@@ -111,26 +112,27 @@ public final class HealthService {
     }
 
     /**
-     * Applies already-authorized damage with the system context, including all common modifiers.
+     * Applies already-authorized damage with the system source, including all common modifiers.
      * External requests must pass through the action pipeline.
-     * Destruction cannot be cancelled by another validator after calculation succeeds.
      */
-    @NotNull
-    public ActionResult damage(@NotNull CitadelHandle citadel, double damage) {
-        return damage(citadel, damage, ActionContext.SYSTEM);
+    public boolean damage(@NotNull CitadelHandle citadel, double damage) {
+        return damage(citadel, damage, SystemSource.INSTANCE);
     }
 
     /** Calculates all modifiers before editing health; calculation failures leave storage untouched. */
-    @NotNull
-    public ActionResult damage(@NotNull CitadelHandle citadel, double damage, @NotNull ActionContext context) {
+    public boolean damage(@NotNull CitadelHandle citadel, double damage, @NotNull Object source) {
+        return damageResult(citadel, damage, source) != DamageResult.FAILED;
+    }
+
+    private DamageResult damageResult(@NotNull CitadelHandle citadel, double damage, @NotNull Object source) {
         Objects.requireNonNull(citadel, "citadel");
-        Objects.requireNonNull(context, "context");
+        Objects.requireNonNull(source, "source");
         if (!Double.isFinite(damage) || damage < 0.0) {
             throw new IllegalArgumentException("Damage must be finite and non-negative: " + damage);
         }
-        if (!citadels.isCurrent(citadel)) return ActionResult.DENIED;
+        if (!citadels.isCurrent(citadel)) return DamageResult.FAILED;
         HealthDefinition definition = definitionOf(citadel);
-        if (definition != null && definition.getInvulnerable()) return ActionResult.DENIED;
+        if (definition != null && definition.getInvulnerable()) return DamageResult.FAILED;
         ReadableHealth component = citadel.getComponent(Health.class);
         Double maximum = definition == null ? null : definition.getMaxHealth();
         Double initialHealth = component == null ? maximum : Double.valueOf(component.getHealth());
@@ -139,7 +141,7 @@ public final class HealthService {
         double modifiedDamage = damage;
         List<DamageModifier> currentModifiers = modifiers;
         for (DamageModifier modifier : currentModifiers) {
-            modifiedDamage = modifier.getDamage(context, citadel, modifiedDamage);
+            modifiedDamage = modifier.getDamage(source, citadel, modifiedDamage);
             if (!Double.isFinite(modifiedDamage) || modifiedDamage < 0.0) {
                 throw new IllegalStateException("Damage modifier " + modifier.getClass().getName()
                         + " returned invalid damage: " + modifiedDamage);
@@ -149,39 +151,43 @@ public final class HealthService {
         if (initialHealth == null || initialHealth == 0.0) {
             return removeCitadel(citadel);
         }
-        if (modifiedDamage == 0.0) return ActionResult.DENIED;
+        if (modifiedDamage == 0.0) return DamageResult.FAILED;
         double damageableHealth = maximum == null ? initialHealth : Math.min(initialHealth, maximum);
         double remainingHealth = Math.max(0.0, damageableHealth - modifiedDamage);
-        if (remainingHealth == initialHealth) return ActionResult.DENIED;
+        if (remainingHealth == initialHealth) return DamageResult.FAILED;
         if (component == null) {
             if (remainingHealth == 0.0) return removeCitadel(citadel);
             citadel.putComponent(Health.class, new Health(remainingHealth));
-            return ActionResult.SUCCESS;
+            return DamageResult.DAMAGED;
         }
         boolean edited = citadel.editComponent(Health.class, health -> {
             health.setHealth(remainingHealth);
             return Unit.INSTANCE;
         });
-        if (!edited) return ActionResult.DENIED;
+        if (!edited) return DamageResult.FAILED;
         if (remainingHealth == 0.0) {
             return removeCitadel(citadel);
         }
-        return ActionResult.SUCCESS;
+        return DamageResult.DAMAGED;
     }
 
-    /** Executes a validated action with an available target; validators must leave gameplay state unchanged. */
+    /** Applies an authorized action to its current, loaded target on the owning thread. */
+    public boolean onDamage(@NotNull Object source, @NotNull DamageAction action) {
+        return applyDamage(source, action) != DamageResult.FAILED;
+    }
+
     @NotNull
-    protected ActionResult onDamage(@NotNull DamageAction action) {
-        CitadelHandle citadel = Objects.requireNonNull(
-                citadels.findProtecting(action.getPosition()), "Validated damage target is unavailable");
+    public DamageResult applyDamage(@NotNull Object source, @NotNull DamageAction action) {
+        CitadelHandle citadel = citadels.findAvailableProtecting(action.getPosition());
+        if (citadel == null) return DamageResult.FAILED;
         if (action.getMode() == DamageAction.Mode.DESTROY) {
             return removeCitadel(citadel);
         }
-        return damage(citadel, action.getDamage(), action.getContext());
+        return damageResult(citadel, action.getDamage(), source);
     }
 
-    private ActionResult removeCitadel(CitadelHandle citadel) {
-        return citadels.removeCitadel(citadel) ? ActionResult.SUCCESS : ActionResult.DENIED;
+    private DamageResult removeCitadel(CitadelHandle citadel) {
+        return citadels.removeCitadel(citadel) ? DamageResult.REMOVED : DamageResult.FAILED;
     }
 
     @Nullable

@@ -1,9 +1,7 @@
 package ru.fornax.fornaxcitadel.modules
 
 import ru.fornax.fornaxcitadel.addon.CoreGameplay
-import ru.fornax.fornaxcitadel.core.facade.ActionManager
 import ru.fornax.fornaxcitadel.core.facade.CitadelFacade
-import ru.fornax.fornaxcitadel.core.facade.ActionFacade
 import ru.fornax.fornaxcitadel.core.resolver.ExactPositionResolver
 import ru.fornax.fornaxcitadel.core.citadel.CitadelDefinition
 import ru.fornax.fornaxcitadel.core.citadel.CitadelInitializer
@@ -22,13 +20,10 @@ import ru.fornax.fornaxcitadel.core.storage.CitadelSnapshot
 import ru.fornax.fornaxcitadel.core.storage.ComponentSnapshot
 import ru.fornax.fornaxcitadel.core.storage.DBStorage
 import ru.fornax.fornaxcitadel.core.storage.WXZCord
-import ru.fornax.fornaxcitadel.core.systems.action.ActionContext
-import ru.fornax.fornaxcitadel.core.systems.action.ActionHandler
-import ru.fornax.fornaxcitadel.core.systems.action.ActionMeta
-import ru.fornax.fornaxcitadel.core.systems.action.ActionProcessor
-import ru.fornax.fornaxcitadel.core.systems.action.ActionResult
-import ru.fornax.fornaxcitadel.core.systems.action.ActionValidator
-import ru.fornax.fornaxcitadel.core.systems.action.NamedActionSource
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler.Result
+import ru.fornax.fornaxcitadel.core.facade.ActionFacade
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.Dispatcher.DispatchResult
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.NamedSource
 import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.modules.dismantle.DismantleAction
 import ru.fornax.fornaxcitadel.modules.place.PlaceAction
@@ -55,17 +50,14 @@ class PlacementMetadataTest {
             var observerCalls = 0
             var observedOwner: UUID? = null
             var observedKind: Key? = null
-            fixture.actions.registerHandler(object : ActionHandler<PlaceAction> {
-                override val actionClass = PlaceAction::class.java
-                override fun handle(action: PlaceAction) {
-                    observerCalls++
-                    val handle = fixture.handle(action.position)
-                    observedOwner = handle.getComponent(CitadelOwner::class.java)?.playerId
-                    observedKind = handle.getComponent(CitadelKind::class.java)?.definitionKey
-                }
-            })
+            fixture.observePlacement = { action ->
+                observerCalls++
+                val handle = fixture.handle(action.position)
+                observedOwner = handle.getComponent(CitadelOwner::class.java)?.playerId
+                observedKind = handle.getComponent(CitadelKind::class.java)?.definitionKey
+            }
 
-            assertEquals(ActionResult.SUCCESS, fixture.place())
+            assertEquals(DispatchResult.Ok, fixture.place())
 
             val original = fixture.handle()
             assertEquals(1, initializerCalls)
@@ -93,18 +85,12 @@ class PlacementMetadataTest {
             }) else emptyList()
             Fixture(initializers).use { fixture ->
                 var notifications = 0
-                fixture.actions.registerHandler(object : ActionHandler<PlaceAction> {
-                    override val actionClass = PlaceAction::class.java
-                    override fun handle(action: PlaceAction) { notifications++ }
-                })
+                fixture.observePlacement = { notifications++ }
                 if (initializerFails) {
                     assertFailsWith<IllegalStateException> { fixture.place() }
                 } else {
-                    fixture.actions.registerValidator(object : ActionValidator<PlaceAction> {
-                        override val actionClass = PlaceAction::class.java
-                        override fun validate(action: PlaceAction) = ActionValidator.Result.Rejected
-                    })
-                    assertEquals(ActionResult.DENIED, fixture.place())
+                    fixture.actions.registerHandler(NamedSource::class.java, Key("test", "deny"), PlaceAction::class.java) { _, _ -> Result.DENY }
+                    assertEquals(DispatchResult.Failed.DENY, fixture.place())
                 }
 
                 assertNull(fixture.find())
@@ -118,13 +104,13 @@ class PlacementMetadataTest {
     @Test
     fun `occupied placement preserves the original owner and kind`() {
         Fixture().use { fixture ->
-            assertEquals(ActionResult.SUCCESS, fixture.place())
+            assertEquals(DispatchResult.Ok, fixture.place())
             val original = fixture.handle()
             fixture.save()
             fixture.chunk().resetDirty()
 
-            assertEquals(ActionResult.DENIED, fixture.place(
-                context = ActionContext(UUID(8L, 9L), SOURCE)
+            assertEquals(DispatchResult.Failed.EXECUTOR_FAILED, fixture.place(
+                source = SOURCE.copy(actorId = UUID(8L, 9L))
             ))
 
             assertTrue(original.isCurrent)
@@ -138,15 +124,15 @@ class PlacementMetadataTest {
     @Test
     fun `actor metadata is optional and stay absent after reload`() {
         Fixture().use { fixture ->
-            val cases = listOf(ActionContext.SYSTEM, CONTEXT)
-            for ((index, context) in cases.withIndex()) {
+            val cases = listOf(SOURCE.copy(actorId = null), SOURCE)
+            for ((index, source) in cases.withIndex()) {
                 val position = POSITION.copy(x = POSITION.x + index)
-                assertEquals(ActionResult.SUCCESS, fixture.place(context, position))
-                assertMetadata(fixture.handle(position), context.actorId)
+                assertEquals(DispatchResult.Ok, fixture.place(source, position))
+                assertMetadata(fixture.handle(position), source.actorId)
             }
             fixture.reload()
-            for ((index, context) in cases.withIndex()) {
-                assertMetadata(fixture.handle(POSITION.copy(x = POSITION.x + index)), context.actorId)
+            for ((index, source) in cases.withIndex()) {
+                assertMetadata(fixture.handle(POSITION.copy(x = POSITION.x + index)), source.actorId)
             }
             assertFalse(fixture.chunk().isDirty)
         }
@@ -173,29 +159,24 @@ class PlacementMetadataTest {
     @Test
     fun `dismantle requires approval and permits another validator to grant it after neutral`() {
         Fixture().use { fixture ->
-            assertEquals(ActionResult.SUCCESS, fixture.place())
+            assertEquals(DispatchResult.Ok, fixture.place())
             var executed = 0
-            fixture.actions.registerActionMeta(DismantleAction.KEY, ActionMeta.REQUIRE_APPROVAL)
-            fixture.actions.registerProcessor(object : ActionProcessor<DismantleAction>() {
-                override val actionClass = DismantleAction::class.java
-                override val actionKey = DismantleAction.KEY
-                override fun execute(action: DismantleAction): ActionResult {
-                    executed++
-                    return ActionResult.SUCCESS
-                }
-            })
-            val action = DismantleAction(CONTEXT, POSITION)
-            assertEquals(ActionResult.DENIED, fixture.actions.execute(action))
-            fixture.validateDismantle(ActionValidator.Result.Neutral)
-            assertEquals(ActionResult.DENIED, fixture.actions.execute(action))
+            fixture.actions.registerExecutor(NamedSource::class.java, DismantleAction::class.java) { _, _ ->
+                executed++
+                true
+            }
+            val action = DismantleAction(POSITION)
+            assertEquals(DispatchResult.Failed.ABSTAIN, fixture.actions.execute(NamedSource::class.java, SOURCE, action))
+            fixture.validateDismantle(Result.ABSTAIN)
+            assertEquals(DispatchResult.Failed.ABSTAIN, fixture.actions.execute(NamedSource::class.java, SOURCE, action))
             assertEquals(0, executed)
 
-            fixture.validateDismantle(ActionValidator.Result.Success)
-            assertEquals(ActionResult.SUCCESS, fixture.actions.execute(action))
+            fixture.validateDismantle(Result.GRANT)
+            assertEquals(DispatchResult.Ok, fixture.actions.execute(NamedSource::class.java, SOURCE, action))
             assertEquals(1, executed)
 
-            fixture.validateDismantle(ActionValidator.Result.Rejected)
-            assertEquals(ActionResult.DENIED, fixture.actions.execute(action))
+            fixture.validateDismantle(Result.DENY)
+            assertEquals(DispatchResult.Failed.DENY, fixture.actions.execute(NamedSource::class.java, SOURCE, action))
             assertEquals(1, executed)
         }
     }
@@ -216,17 +197,20 @@ class PlacementMetadataTest {
             MemoryBackend(snapshot), scheduler, ChunkCordSnapshotMapper(types), Executor(Runnable::run)
         )
         private val manager = ComponentManager(storage, types)
-        val actions = ActionManager()
+        var observePlacement: (PlaceAction) -> Unit = {}
+        val actions = ActionFacade { _, action -> if (action is PlaceAction) observePlacement(action) }
         val citadels = CitadelFacade(manager, ExactPositionResolver)
-        val addon = CoreGameplay(citadels, ActionFacade(actions))
+        val addon = CoreGameplay(citadels)
 
         init {
+            addon.registerActions(actions, NamedSource::class.java) { it.actorId }
+            actions.registerHandler(NamedSource::class.java, Key("test", "place"), PlaceAction::class.java) { _, _ -> Result.GRANT }
             addon.registerDefinition(CitadelDefinition(TYPE, initializers))
             manager.loadChunk(WORLD, 0, 0).join()
         }
 
-        fun place(context: ActionContext = CONTEXT, position: CitadelPosition = POSITION) =
-            actions.execute(PlaceAction(context, position, TYPE))
+        fun place(source: NamedSource = SOURCE, position: CitadelPosition = POSITION) =
+            actions.execute(NamedSource::class.java, source, PlaceAction(position, TYPE))
 
         fun find(position: CitadelPosition = POSITION) =
             manager.findCitadel(position.world, position.x, position.y, position.z)
@@ -241,11 +225,9 @@ class PlacementMetadataTest {
             manager.loadChunk(WORLD, 0, 0).join()
         }
 
-        fun validateDismantle(result: ActionValidator.Result) {
-            actions.registerValidator(object : ActionValidator<DismantleAction> {
-                override val actionClass = DismantleAction::class.java
-                override fun validate(action: DismantleAction) = result
-            })
+        fun validateDismantle(result: Result) {
+            val key = Key("test", result.name.lowercase())
+            actions.registerHandler(NamedSource::class.java, key, DismantleAction::class.java) { _, _ -> result }
         }
 
         override fun close() {
@@ -272,8 +254,7 @@ class PlacementMetadataTest {
         val CHUNK = WXZCord(WORLD, 0, 0)
         val POSITION = CitadelPosition(WORLD, 1, 64, 2)
         val PLAYER = UUID(3L, 4L)
-        val SOURCE = NamedActionSource(Key("test", "player"))
-        val CONTEXT = ActionContext(PLAYER, SOURCE)
+        val SOURCE = NamedSource(Key("test", "player"), PLAYER)
         val TYPE = Key("test", "reinforcement")
     }
 }

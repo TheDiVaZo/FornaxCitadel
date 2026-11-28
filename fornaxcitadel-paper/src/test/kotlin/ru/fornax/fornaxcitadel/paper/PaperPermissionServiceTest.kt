@@ -1,107 +1,56 @@
 package ru.fornax.fornaxcitadel.paper
 
-import org.bukkit.GameMode
-import org.bukkit.Material
-import ru.fornax.fornaxcitadel.core.systems.action.ActionContext
-import ru.fornax.fornaxcitadel.core.systems.action.ActionMeta
-import ru.fornax.fornaxcitadel.core.systems.action.Action
-import ru.fornax.fornaxcitadel.core.systems.action.ActionValidator
-import ru.fornax.fornaxcitadel.core.systems.action.NamedActionSource
-import ru.fornax.fornaxcitadel.core.util.Key
-import ru.fornax.fornaxcitadel.modules.dismantle.DismantleAction
-import ru.fornax.fornaxcitadel.modules.health.DamageAction
-import ru.fornax.fornaxcitadel.modules.place.PlaceAction
-import ru.fornax.fornaxcitadel.modules.remove.RemoveAction
-import ru.fornax.fornaxcitadel.paper.action.PlayerSource
-import ru.fornax.fornaxcitadel.paper.modules.explosion.ExplosionPosition
-import ru.fornax.fornaxcitadel.paper.modules.explosion.ExplosionSource
-import ru.fornax.fornaxcitadel.paper.modules.permission.PaperPermissionValidator
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler.Result as Vote
 import ru.fornax.fornaxcitadel.paper.modules.placement.PaperCitadelTypes
+import ru.fornax.fornaxcitadel.modules.place.PlaceAction
+import ru.fornax.fornaxcitadel.modules.dismantle.DismantleAction
+import ru.fornax.fornaxcitadel.modules.repair.RepairAction
+import ru.fornax.fornaxcitadel.modules.upgrade.UpgradeAction
 import kotlin.test.Test
-import kotlin.test.assertFalse
-import kotlin.test.assertSame
-import kotlin.test.assertTrue
+import kotlin.test.assertEquals
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.CitadelAction
+import ru.fornax.fornaxcitadel.modules.health.DamageAction
+import ru.fornax.fornaxcitadel.modules.remove.RemoveAction
+import ru.fornax.fornaxcitadel.paper.modules.permission.PaperPermissionValidator
 
 class PaperPermissionServiceTest {
     @Test
-    fun `non-player sources are ignored for every action even with actor attribution and an absent world`() {
-        PaperTestFixture(initializeSystems = false).use { fixture ->
-            val validator = PaperPermissionValidator(fixture.coreGameplay.healthFacade)
-            val source = ExplosionSource.Block(ExplosionPosition(fixture.worldId, 1.0, 64.0, 2.0),
-                4.0f, Material.TNT)
-            val contexts = listOf(ActionContext.SYSTEM, ActionContext(fixture.installer.id, source),
-                ActionContext(fixture.installer.id, NamedActionSource(Key("paper", "player"))))
-            fixture.installer.permissions.add("fornaxcitadel.admin")
-            fixture.worldAvailable = false
-            fixture.worldChunkLoaded = false
-
-            for (context in contexts) {
-                assertFalse(validator.canAdminister(context))
-                for (action in listOf(
-                    PlaceAction(context, fixture.position, PaperCitadelTypes.INVULNERABLE),
-                    RemoveAction(context, fixture.position),
-                    DismantleAction(context, fixture.position),
-                    DamageAction(context, fixture.position, 1.0),
-                    DamageAction(context, fixture.position, 0.0, DamageAction.Mode.DESTROY)
-                )) {
-                    assertSame(ActionValidator.Result.Neutral, validator.validate(action))
-                }
+    fun `each missing player node vetoes while admin satisfies the operation permissions`() = PaperTestFixture().use { f ->
+        val checks = PaperPermissionValidator(f.coreGameplay.healthFacade)
+        val cases = listOf(
+            PlaceAction(f.position, PaperCitadelTypes.REINFORCED) to setOf("place"),
+            DismantleAction(f.position) to setOf("dismantle"), DamageAction(f.position, 1.0) to setOf("damage"),
+            RepairAction(f.position) to setOf("repair"),
+            UpgradeAction(f.position, PaperCitadelTypes.MATURING) to setOf("repair", "place"),
+            RemoveAction(f.position) to setOf("admin")
+        )
+        for ((action, nodes) in cases) {
+            for (node in nodes) {
+                f.installer.permissions.clear()
+                f.installer.permissions.addAll((nodes - node).map { "fornaxcitadel." + it })
+                assertEquals(Vote.DENY, checks.handle(f.installer.player, action), action.key.toString())
             }
+            f.installer.permissions.clear()
+            f.installer.permissions.add("fornaxcitadel.admin")
+            kotlin.test.assertNotEquals(Vote.DENY, checks.handle(f.installer.player, action))
         }
     }
 
     @Test
-    fun `player permissions use the captured player instead of actor attribution or UUID lookup`() {
-        PaperTestFixture(initializeSystems = false).use { fixture ->
-            val validator = PaperPermissionValidator(fixture.coreGameplay.healthFacade)
-            fixture.installer.permissions.add("fornaxcitadel.admin")
-            val context = ActionContext(fixture.stranger.id, PlayerSource(fixture.installer.player))
-            val checks: List<Triple<Action, String, ActionValidator.Result>> = listOf(
-                Triple(PlaceAction(context, fixture.position, PaperCitadelTypes.REINFORCED),
-                    "fornaxcitadel.place", ActionValidator.Result.Success),
-                Triple(RemoveAction(context, fixture.position),
-                    "fornaxcitadel.admin", ActionValidator.Result.Success),
-                Triple(DismantleAction(context, fixture.position),
-                    "fornaxcitadel.dismantle", ActionValidator.Result.Neutral),
-                Triple(DamageAction(context, fixture.position, 1.0),
-                    "fornaxcitadel.damage", ActionValidator.Result.Neutral),
-                Triple(DamageAction(context, fixture.position, 0.0, DamageAction.Mode.DESTROY),
-                    "fornaxcitadel.damage", ActionValidator.Result.Neutral)
-            )
-            fixture.players.clear()
-
-            assertTrue(validator.canAdminister(context))
-            for ((action, permission, accepted) in checks) {
-                assertSame(accepted, validator.validate(action))
-                fixture.installer.permissions.remove(permission)
-                assertSame(ActionValidator.Result.Rejected, validator.validate(action))
-                fixture.installer.permissions.add(permission)
+    fun `territorial grants and vetoes compose with owner and mandatory permission`() {
+        for (scenario in 1..6) PaperTestFixture().use { f ->
+            val action: CitadelAction = when (scenario) {
+                1, 2 -> PlaceAction(f.position, PaperCitadelTypes.REINFORCED)
+                else -> DismantleAction(f.position).also { f.place() }
             }
-
-            // State checks belong to the common validator; this validator only answers permission questions.
-            fixture.installer.online = false
-            fixture.installer.gameMode = GameMode.SPECTATOR
-            fixture.worldAvailable = false
-            fixture.worldChunkLoaded = false
-            assertTrue(validator.canAdminister(context))
-            checks.forEach { (action, _, accepted) -> assertSame(accepted, validator.validate(action)) }
-        }
-    }
-
-    @Test
-    fun `permission validation stays active when placement listeners stop`() {
-        PaperTestFixture(permissions = true).use { fixture ->
-            val action = PlaceAction(fixture.context(fixture.installer), fixture.position, PaperCitadelTypes.REINFORCED)
-            fixture.actions.registerActionMeta(PlaceAction.KEY, ActionMeta(false))
-            fixture.installer.permissions.clear()
-            assertFalse(fixture.actions.isAllowed(action))
-
-            fixture.placementService.disable()
-            assertFalse(fixture.actions.isAllowed(action))
-            fixture.installer.permissions.add("fornaxcitadel.place")
-            assertTrue(fixture.actions.isAllowed(action))
-            fixture.placementService.enable()
-            assertTrue(fixture.actions.isAllowed(action))
+            val player = if (scenario in listOf(3, 4, 6)) f.stranger else f.installer
+            if (scenario == 6) player.permissions.remove("fornaxcitadel.dismantle")
+            f.actions.rule(CitadelAction::class.java) { _, _ -> when (scenario) {
+                2, 5 -> Vote.DENY
+                4, 6 -> Vote.GRANT
+                else -> Vote.ABSTAIN
+            } }
+            assertEquals(scenario == 1 || scenario == 4, f.actions.runAction(player.player, action).isSuccess, "scenario " + scenario)
         }
     }
 }

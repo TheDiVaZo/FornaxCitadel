@@ -14,14 +14,11 @@ import ru.fornax.fornaxcitadel.core.facade.HealthFacade
 import ru.fornax.fornaxcitadel.core.facade.ReadableCitadelFacade
 import ru.fornax.fornaxcitadel.core.lifecycle.LifecycleService
 import ru.fornax.fornaxcitadel.core.resolver.CitadelResolutionUnavailableException
-import ru.fornax.fornaxcitadel.core.systems.action.ActionContext
-import ru.fornax.fornaxcitadel.core.systems.action.ActionResult
 import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.modules.place.PlaceAction
 import ru.fornax.fornaxcitadel.modules.repair.RepairAction
 import ru.fornax.fornaxcitadel.modules.upgrade.UpgradeAction
 import ru.fornax.fornaxcitadel.paper.config.PaperMessages
-import ru.fornax.fornaxcitadel.paper.action.PlayerSource
 import ru.fornax.fornaxcitadel.paper.material.MaterialRegistry
 import ru.fornax.fornaxcitadel.paper.material.consumeOneFromMainHand
 import ru.fornax.fornaxcitadel.paper.modules.supportsCitadelData
@@ -41,12 +38,9 @@ class PaperPlacementService @JvmOverloads constructor(
     private val listener = PaperPlacementListener(this)
     private var enabled = false
 
-    init {
-        actions.registerValidator(ReinforceableBlockValidator(plugin.server, citadels))
-        actions.registerValidator(PlacementBlockListValidator(
-            plugin.server, materials, settings.listType, settings.blocks, citadels
-        ))
-    }
+    internal val blockList = PlacementBlockListValidator(
+        plugin.server, materials, settings.listType, settings.blocks, citadels
+    )
 
     override fun enable() {
         if (enabled) return
@@ -86,30 +80,30 @@ class PaperPlacementService @JvmOverloads constructor(
         if (block.type.isInteractable && !player.isSneaking) return
         val materialKey = resolveMaterialKey(event.item) ?: return
         val destination = definitions.findByItem(materialKey) ?: return
-        if (resolveMaterialKey(player.inventory.itemInMainHand) != materialKey) return
+        val held = player.inventory.itemInMainHand
+        if (resolveMaterialKey(held) != materialKey) return
         var messageGroup = "placement"
         try {
             val position = CitadelPosition(block.world.uid, block.x, block.y, block.z)
             val citadel = if (block.supportsCitadelData()) citadels.findProtecting(position) else null
             if (citadel != null) {
-                val context = ActionContext(player.uniqueId, PlayerSource(player, ITEM_SOURCE_KEY))
                 val action = if (definitions.itemKey(citadel) == materialKey) {
                     messageGroup = "repair"
                     val currentHealth = health.currentHealth(citadel)
                     val maximum = health.maxHealth(citadel)
                     if (currentHealth == null || maximum == null || currentHealth >= maximum) return
-                    RepairAction(context, position)
+                    RepairAction(position)
                 } else {
                     messageGroup = "upgrade"
-                    UpgradeAction(context, position, destination.key)
+                    UpgradeAction(position, destination.key)
                 }
                 denyUse(event)
-                val result = actions.execute(action)
-                messages.sendGameplay(player, if (result == ActionResult.SUCCESS) "$messageGroup.success" else "$messageGroup.denied")
+                val result = actions.execute(Player::class.java, player, action)
+                messages.reportUnhandled(player, result)
                 return
             }
             denyUse(event)
-            place(player, block, materialKey)
+            place(player, block, destination.key, held)
         } catch (_: CitadelResolutionUnavailableException) {
             denyUse(event)
             messages.sendGameplay(player, "$messageGroup.denied")
@@ -130,26 +124,32 @@ class PaperPlacementService @JvmOverloads constructor(
         val definitionKey = definitions.findByItem(materialKey)?.key ?: return
         val held = player.inventory.itemInMainHand
         if (resolveMaterialKey(held) != materialKey) return
+        place(player, block, definitionKey, held)
+    }
+
+    private fun place(player: Player, block: Block, definitionKey: Key, held: ItemStack) {
         if (!block.supportsCitadelData()) {
             messages.sendGameplay(player, "placement.invalid-block")
             return
         }
 
-        try {
-            val result = actions.execute(PlaceAction(
-                ActionContext(player.uniqueId, PlayerSource(player, ITEM_SOURCE_KEY)),
+        val result = try {
+            actions.execute(Player::class.java, player, PlaceAction(
                 CitadelPosition(block.world.uid, block.x, block.y, block.z),
                 definitionKey
             ))
-            if (result != ActionResult.SUCCESS) {
-                messages.sendGameplay(player, "placement.denied")
-                return
-            }
-            player.consumeOneFromMainHand(held)
-            messages.sendGameplay(player, "placement.success")
         } catch (exception: Exception) {
             plugin.logger.log(Level.SEVERE, "Could not place a citadel", exception)
             messages.sendGameplay(player, "placement.error")
+            return
+        }
+        messages.reportUnhandled(player, result)
+        if (result.isSuccess) {
+            try {
+                player.consumeOneFromMainHand(held)
+            } catch (failure: Exception) {
+                plugin.logger.log(Level.SEVERE, "Could not consume the item after placing its reinforcement", failure)
+            }
         }
     }
 
@@ -158,7 +158,4 @@ class PaperPlacementService @JvmOverloads constructor(
         return materials.getTypeOrNull(item)?.getKey()
     }
 
-    private companion object {
-        val ITEM_SOURCE_KEY = Key("paper", "reinforcement_item")
-    }
 }

@@ -3,8 +3,9 @@ package ru.fornax.fornaxcitadel.modules.health
 import ru.fornax.fornaxcitadel.core.citadel.CitadelKind
 import ru.fornax.fornaxcitadel.core.serialization.ChunkCordSnapshotMapper
 import ru.fornax.fornaxcitadel.core.storage.ChunkCordSnapshot
-import ru.fornax.fornaxcitadel.core.systems.action.ActionResult
 import ru.fornax.fornaxcitadel.core.util.Key
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
 import kotlin.test.*
 
 class HealthDefinitionTest {
@@ -24,11 +25,11 @@ class HealthDefinitionTest {
         assertTrue(f.health.isInvulnerable(citadel))
         assertNull(f.health.maxHealth(citadel))
         assertNull(f.health.currentHealth(citadel))
-        assertEquals(ActionResult.DENIED, f.service.damage(citadel, 0.0))
+        assertFalse(f.service.damage(citadel, 0.0))
         assertTrue(citadel.isCurrent)
         f.service.unregisterDefinition(HealthFixture.TYPE)
         assertFalse(f.health.isInvulnerable(HealthFixture.TYPE))
-        assertEquals(ActionResult.SUCCESS, f.service.damage(citadel, 1.0))
+        assertTrue(f.service.damage(citadel, 1.0))
         assertFalse(citadel.isCurrent)
     }
 
@@ -39,7 +40,7 @@ class HealthDefinitionTest {
         f.service.registerDefinition(HealthFixture.TYPE, HealthDefinition(80.0, invulnerable = true))
         f.service.registerModifier { _, _, _ -> error("Invulnerable targets must bypass modifiers") }
         f.chunk.resetDirty()
-        assertEquals(ActionResult.DENIED, f.service.damage(citadel, 120.0))
+        assertFalse(f.service.damage(citadel, 120.0))
         assertEquals(30.0, f.service.currentHealth(citadel))
         assertFalse(f.chunk.isDirty)
     }
@@ -65,10 +66,10 @@ class HealthDefinitionTest {
         assertEquals(50.0, f.health.maxHealth(restored))
         assertEquals(80.0, restored.getComponent(Health::class.java)?.health)
         assertFalse(f.chunk.isDirty)
-        assertEquals(ActionResult.DENIED, f.service.damage(restored, 0.0))
+        assertFalse(f.service.damage(restored, 0.0))
         assertEquals(80.0, restored.getComponent(Health::class.java)?.health)
         assertFalse(f.chunk.isDirty)
-        assertEquals(ActionResult.SUCCESS, f.service.damage(restored, 1.0))
+        assertTrue(f.service.damage(restored, 1.0))
         assertEquals(49.0, restored.getComponent(Health::class.java)?.health)
     }
 
@@ -80,7 +81,7 @@ class HealthDefinitionTest {
         val zero = DamageModifier { _, _, _ -> 0.0 }
         f.service.registerModifier(zero)
         f.chunk.resetDirty()
-        assertEquals(ActionResult.DENIED, f.service.damage(citadel, 1.0))
+        assertFalse(f.service.damage(citadel, 1.0))
         f.service.unregisterModifier(zero)
         val failure = DamageModifier { _, _, _ -> error("modifier failed") }
         f.service.registerModifier(failure)
@@ -89,7 +90,7 @@ class HealthDefinitionTest {
         assertEquals(80.0, citadel.getComponent(Health::class.java)?.health)
         assertFalse(f.chunk.isDirty)
         f.health.registerModifier { _, _, damage -> damage * 2.0 }
-        assertEquals(ActionResult.SUCCESS, f.service.damage(citadel, 1.0))
+        assertTrue(f.service.damage(citadel, 1.0))
         assertEquals(48.0, citadel.getComponent(Health::class.java)?.health)
     }
 
@@ -107,12 +108,12 @@ class HealthDefinitionTest {
         assertFalse(f.chunk.isDirty)
         assertTrue(f.service.unregisterDefinition(HealthFixture.TYPE))
         assertFalse(f.service.unregisterDefinition(HealthFixture.TYPE))
-        assertEquals(ActionResult.SUCCESS, f.service.damage(citadel, 1.0))
+        assertTrue(f.service.damage(citadel, 1.0))
         assertEquals(79.0, citadel.getComponent(Health::class.java)?.health)
         f.service.registerDefinition(HealthFixture.TYPE, HealthDefinition(1.0))
         citadel.removeComponent(CitadelKind::class.java)
         assertNull(f.service.maxHealth(citadel))
-        assertEquals(ActionResult.SUCCESS, f.service.damage(citadel, 1.0))
+        assertTrue(f.service.damage(citadel, 1.0))
         assertEquals(78.0, citadel.getComponent(Health::class.java)?.health)
     }
 

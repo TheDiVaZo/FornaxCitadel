@@ -3,7 +3,6 @@ package ru.fornax.fornaxcitadel.paper
 import org.bukkit.configuration.file.YamlConfiguration
 import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
 import ru.fornax.fornaxcitadel.core.citadel.CitadelKind
-import ru.fornax.fornaxcitadel.core.systems.action.ActionResult
 import ru.fornax.fornaxcitadel.modules.health.Health
 import ru.fornax.fornaxcitadel.modules.health.Maturing
 import ru.fornax.fornaxcitadel.modules.place.PlaceAction
@@ -29,9 +28,10 @@ class PaperConfigurationTest {
         settings.citadelTypes.register(fixture.coreGameplay)
         fixture.manager.loadChunk(fixture.worldId, 0, 0).join()
 
+        fixture.installer.permissions.add("fornaxcitadel.admin")
         val handles = fixture.citadelTypes.keys.mapIndexed { index, type ->
             val position = CitadelPosition(fixture.worldId, index, 64, 2)
-            assertEquals(ActionResult.SUCCESS, fixture.actions.execute(PlaceAction(fixture.context(fixture.installer), position, type)))
+            assertTrue(fixture.actions.runAction(fixture.installer.player, PlaceAction(position, type)).isSuccess)
             type.key to assertNotNull(fixture.manager.findCitadel(position.world, position.x, position.y, position.z))
         }.toMap()
 
@@ -75,7 +75,6 @@ class PaperConfigurationTest {
 
     @Test
     fun `invalid action and save intervals are rejected before startup`() {
-        assertFailsWith<IllegalArgumentException> { PaperSettings(postedActionLimit = 0) }
         assertFailsWith<IllegalArgumentException> { PaperSettings(saveIntervalTicks = 0) }
     }
 

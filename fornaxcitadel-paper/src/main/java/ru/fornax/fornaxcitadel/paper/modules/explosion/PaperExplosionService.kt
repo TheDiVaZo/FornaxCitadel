@@ -15,8 +15,6 @@ import ru.fornax.fornaxcitadel.core.facade.CitadelFacade
 import ru.fornax.fornaxcitadel.core.facade.ReadableHandle
 import ru.fornax.fornaxcitadel.core.resolver.CitadelResolutionUnavailableException
 import ru.fornax.fornaxcitadel.core.lifecycle.LifecycleService
-import ru.fornax.fornaxcitadel.core.systems.action.ActionContext
-import ru.fornax.fornaxcitadel.core.systems.action.ActionResult
 import ru.fornax.fornaxcitadel.modules.health.DamageAction
 import ru.fornax.fornaxcitadel.paper.modules.supportsCitadelData
 import java.util.UUID
@@ -34,10 +32,6 @@ class PaperExplosionService @JvmOverloads constructor(
     private val entityPowers = mutableMapOf<UUID, PrimedPower>()
     private val listener = PaperExplosionListener(this)
     private var enabled = false
-
-    init {
-        actions.registerValidator(ExplosionSourceValidator())
-    }
 
     override fun enable() {
         if (enabled) return
@@ -129,7 +123,6 @@ class PaperExplosionService @JvmOverloads constructor(
             plugin.logger.log(Level.SEVERE, "Could not resolve a citadel explosion source", exception)
             return
         }
-        val context = ActionContext(null, source)
         val destroyedBlocks = mutableListOf<Block>()
         for (target in targets.values) {
             val citadel = target.citadel
@@ -139,8 +132,8 @@ class PaperExplosionService @JvmOverloads constructor(
                 val targetPosition = ExplosionPosition(position.world,
                     position.x.toDouble(), position.y.toDouble(), position.z.toDouble())
                 val damage = calculateDamage(source.power, source.position, targetPosition)
-                val result = actions.execute(DamageAction(context, target.originalPosition, damage))
-                if (result == ActionResult.SUCCESS && !citadel.isCurrent) destroyedBlocks.addAll(target.blocks)
+                val result = actions.execute(ExplosionSource::class.java, source, DamageAction(target.originalPosition, damage))
+                if (result.isSuccess && !citadel.isCurrent) destroyedBlocks.addAll(target.blocks)
             } catch (exception: Exception) {
                 plugin.logger.log(Level.SEVERE, "Could not apply explosion damage at ${citadel.position}", exception)
             }

@@ -1,11 +1,8 @@
 package ru.fornax.fornaxcitadel.modules.health
 
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.NamedSource
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.SystemSource
 import ru.fornax.fornaxcitadel.core.facade.ReadableHandle
-import ru.fornax.fornaxcitadel.core.systems.action.ActionContext
-import ru.fornax.fornaxcitadel.core.systems.action.Action
-import ru.fornax.fornaxcitadel.core.systems.action.ActionHandler
-import ru.fornax.fornaxcitadel.core.systems.action.ActionResult
-import ru.fornax.fornaxcitadel.core.systems.action.NamedActionSource
 import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.modules.validateDamage
 import java.util.UUID
@@ -25,11 +22,11 @@ class HealthServiceTest {
         val fixture = HealthFixture(createInitial = false)
         val health = Health(10.0)
         val citadel = fixture.create(health = health)
-        fixture.actions.validateDamage(fixture.citadels, HealthFixture.TYPE)
+        fixture.actions.validateDamage(Any::class.java, fixture.citadels, HealthFixture.TYPE)
         fixture.chunk.resetDirty()
 
-        assertEquals(ActionResult.DENIED, fixture.actions.execute(
-            DamageAction(ActionContext.SYSTEM, citadel.position, 0.0, DamageAction.Mode.DESTROY)
+        assertFalse(fixture.execute(
+            DamageAction(citadel.position, 0.0, DamageAction.Mode.DESTROY)
         ))
         assertTrue(citadel.isCurrent)
         assertEquals(10.0, health.health)
@@ -39,14 +36,14 @@ class HealthServiceTest {
     @Test
     fun `authorized destruction bypasses numeric modifiers and ordinary damage validators`() {
         val fixture = HealthFixture(createInitial = false)
-        fixture.actions.validateDamage(fixture.citadels, mode = DamageAction.Mode.DESTROY)
+        fixture.actions.validateDamage(Any::class.java, fixture.citadels, mode = DamageAction.Mode.DESTROY)
         val health = Health(40.0)
         val citadel = fixture.create(health = health, startedAtMillis = 1_000L, initialDamageMultiplier = 4.0)
-        fixture.actions.validateDamage(fixture.citadels, HealthFixture.TYPE) { _, _ -> false }
+        fixture.actions.validateDamage(Any::class.java, fixture.citadels, HealthFixture.TYPE) { _, _ -> false }
         fixture.service.registerModifier(DamageModifier { _, _, _ -> error("DESTROY must bypass modifiers") })
 
-        assertEquals(ActionResult.SUCCESS, fixture.actions.execute(
-            DamageAction(ActionContext.SYSTEM, citadel.position, 0.0, DamageAction.Mode.DESTROY)
+        assertTrue(fixture.execute(
+            DamageAction(citadel.position, 0.0, DamageAction.Mode.DESTROY)
         ))
         assertFalse(citadel.isCurrent)
         assertEquals(40.0, health.health)
@@ -59,22 +56,22 @@ class HealthServiceTest {
         val directHealth = Health(40.0)
         val external = fixture.create(health = externalHealth, startedAtMillis = 1_000L, initialDamageMultiplier = 4.0)
         val direct = fixture.create(1, directHealth, startedAtMillis = 1_000L, initialDamageMultiplier = 4.0)
-        val context = ActionContext(UUID(10L, 20L), NamedActionSource(Key("otherplugin", "damage")))
-        val observed = mutableListOf<Pair<ActionContext, Double>>()
+        val context = NamedSource(Key("otherplugin", "damage"), UUID(10L, 20L))
+        val observed = mutableListOf<Pair<Any, Double>>()
         fixture.service.registerModifier(DamageModifier { actualContext, _, amount ->
             observed.add(actualContext to amount)
             amount
         })
-        fixture.actions.validateDamage(fixture.citadels, HealthFixture.TYPE)
+        fixture.actions.validateDamage(Any::class.java, fixture.citadels, HealthFixture.TYPE)
 
-        assertEquals(ActionResult.SUCCESS, fixture.actions.execute(DamageAction(context, external.position, 5.0)))
-        assertEquals(ActionResult.SUCCESS, fixture.service.damage(direct, 5.0))
+        assertTrue(fixture.execute(DamageAction(external.position, 5.0), context))
+        assertTrue(fixture.service.damage(direct, 5.0))
         assertEquals(32.0, externalHealth.health)
         assertEquals(32.0, directHealth.health)
 
-        assertEquals(listOf(context to 8.0, ActionContext.SYSTEM to 8.0), observed)
+        assertEquals(listOf(context to 8.0, SystemSource to 8.0), observed)
 
-        assertEquals(ActionResult.SUCCESS, fixture.service.damage(direct, 5.0, context))
+        assertTrue(fixture.service.damage(direct, 5.0, context))
         assertEquals(24.0, directHealth.health)
         assertEquals(context to 8.0, observed.last())
     }
@@ -98,7 +95,7 @@ class HealthServiceTest {
         fixture.service.registerModifier(multiply)
         fixture.service.registerModifier(add)
 
-        assertEquals(ActionResult.SUCCESS, fixture.service.damage(citadel, 3.0))
+        assertTrue(fixture.service.damage(citadel, 3.0))
         assertEquals(listOf(3.0, 5.0), amounts)
         assertEquals(85.0, health.health)
         assertTrue(fixture.chunk.isDirty)
@@ -115,22 +112,22 @@ class HealthServiceTest {
         fixture.service.registerModifier(add)
         fixture.service.registerModifier(multiply)
 
-        assertEquals(ActionResult.SUCCESS, fixture.service.damage(citadel, 3.0))
+        assertTrue(fixture.service.damage(citadel, 3.0))
         assertEquals(85.0, health.health)
         assertTrue(fixture.service.unregisterModifier(add))
         assertFalse(fixture.service.unregisterModifier(add))
-        assertEquals(ActionResult.SUCCESS, fixture.service.damage(citadel, 3.0))
+        assertTrue(fixture.service.damage(citadel, 3.0))
         assertEquals(76.0, health.health)
 
         fixture.service.registerModifier(add)
-        assertEquals(ActionResult.SUCCESS, fixture.service.damage(citadel, 3.0))
+        assertTrue(fixture.service.damage(citadel, 3.0))
         assertEquals(65.0, health.health)
     }
 
     @Test
     fun `unregistering compares instances rather than modifier equality`() {
         class EqualModifier(private val addition: Double) : DamageModifier {
-            override fun getDamage(context: ActionContext, citadel: ReadableHandle, currentDamage: Double): Double =
+            override fun getDamage(source: Any, citadel: ReadableHandle, currentDamage: Double): Double =
                 currentDamage + addition
 
             override fun equals(other: Any?): Boolean = other is EqualModifier
@@ -145,11 +142,11 @@ class HealthServiceTest {
         fixture.service.registerModifier(second)
 
         assertFalse(fixture.service.unregisterModifier(EqualModifier(99.0)))
-        assertEquals(ActionResult.SUCCESS, fixture.service.damage(citadel, 1.0))
+        assertTrue(fixture.service.damage(citadel, 1.0))
         assertEquals(87.0, health.health)
         assertTrue(fixture.service.unregisterModifier(first))
         assertFalse(fixture.service.unregisterModifier(first))
-        assertEquals(ActionResult.SUCCESS, fixture.service.damage(citadel, 1.0))
+        assertTrue(fixture.service.damage(citadel, 1.0))
         assertEquals(76.0, health.health)
     }
 
@@ -173,11 +170,11 @@ class HealthServiceTest {
         fixture.service.registerModifier(first)
         fixture.service.registerModifier(later)
 
-        assertEquals(ActionResult.SUCCESS, fixture.service.damage(citadel, 1.0))
+        assertTrue(fixture.service.damage(citadel, 1.0))
         assertEquals(listOf("first", "later"), calls)
         assertEquals(91.0, health.health)
 
-        assertEquals(ActionResult.SUCCESS, fixture.service.damage(citadel, 1.0))
+        assertTrue(fixture.service.damage(citadel, 1.0))
         assertEquals(listOf("first", "later"), calls)
         assertEquals(90.0, health.health)
     }
@@ -216,11 +213,11 @@ class HealthServiceTest {
         val fixture = HealthFixture(createInitial = false)
         val health = Health(20.0)
         val citadel = fixture.create(health = health)
-        fixture.actions.validateDamage(fixture.citadels, HealthFixture.TYPE) { _, _ -> false }
+        fixture.actions.validateDamage(Any::class.java, fixture.citadels, HealthFixture.TYPE) { _, _ -> false }
         fixture.service.registerModifier(DamageModifier { _, _, _ -> error("Denied actions must not calculate damage") })
         fixture.chunk.resetDirty()
 
-        assertEquals(ActionResult.DENIED, fixture.actions.execute(DamageAction(ActionContext.SYSTEM, citadel.position, 5.0)))
+        assertFalse(fixture.execute(DamageAction(citadel.position, 5.0)))
         assertEquals(20.0, health.health)
         assertFalse(fixture.chunk.isDirty)
     }
@@ -249,21 +246,18 @@ class HealthServiceTest {
         val component = Health(20.0)
         val citadel = fixture.create(health = component)
         var handled = 0
-        fixture.actions.registerHandler(object : ActionHandler<Action> {
-            override val actionClass = Action::class.java
-            override fun handle(action: Action) { handled++ }
-        })
+        fixture.onSuccess = { handled++ }
 
-        assertEquals(ActionResult.SUCCESS, fixture.service.damage(citadel, 5.0))
+        assertTrue(fixture.service.damage(citadel, 5.0))
         assertEquals(15.0, component.health)
-        assertEquals(ActionResult.SUCCESS, fixture.service.damage(citadel, 100.0))
+        assertTrue(fixture.service.damage(citadel, 100.0))
         assertEquals(0.0, component.health)
         assertFalse(citadel.isCurrent)
         assertNull(fixture.manager.findCitadel(citadel.world, citadel.x, citadel.y, citadel.z))
         assertEquals(0, handled)
         assertTrue(fixture.chunk.isEmpty)
         assertTrue(fixture.chunk.isDirty)
-        assertEquals(ActionResult.DENIED, fixture.service.damage(citadel, 1.0))
+        assertFalse(fixture.service.damage(citadel, 1.0))
         assertEquals(0, handled)
     }
 
@@ -275,10 +269,10 @@ class HealthServiceTest {
         val dead = fixture.create(1, Health(0.0))
         fixture.chunk.resetDirty()
 
-        assertEquals(ActionResult.DENIED, fixture.service.damage(living, 0.0))
+        assertFalse(fixture.service.damage(living, 0.0))
         assertEquals(10.0, livingHealth.health)
         assertFalse(fixture.chunk.isDirty)
-        assertEquals(ActionResult.SUCCESS, fixture.service.damage(dead, 0.0))
+        assertTrue(fixture.service.damage(dead, 0.0))
         assertTrue(living.isCurrent)
         assertFalse(dead.isCurrent)
     }
@@ -293,7 +287,7 @@ class HealthServiceTest {
 
         for (amount in listOf(-1.0, Double.NaN, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY)) {
             assertFailsWith<IllegalArgumentException> { fixture.service.damage(citadel, amount) }
-            assertFailsWith<IllegalArgumentException> { DamageAction(ActionContext.SYSTEM, citadel.position, amount) }
+            assertFailsWith<IllegalArgumentException> { DamageAction(citadel.position, amount) }
             assertEquals(10.0, component.health)
             assertFalse(fixture.chunk.isDirty)
         }
@@ -314,10 +308,10 @@ class HealthServiceTest {
         loadedChunk.resetDirty()
         otherFixture.chunk.resetDirty()
 
-        assertEquals(ActionResult.DENIED, fixture.service.damage(old, 5.0))
-        assertEquals(ActionResult.DENIED, fixture.service.damage(foreign, 5.0))
+        assertFalse(fixture.service.damage(old, 5.0))
+        assertFalse(fixture.service.damage(foreign, 5.0))
         fixture.storage.chunk = null
-        assertEquals(ActionResult.DENIED, fixture.service.damage(replacement, 5.0))
+        assertFalse(fixture.service.damage(replacement, 5.0))
         assertEquals(20.0, replacementHealth.health)
         assertEquals(20.0, foreignHealth.health)
         assertFalse(loadedChunk.isDirty)
@@ -332,10 +326,10 @@ class HealthServiceTest {
         val withHealth = fixture.create(1, component)
         fixture.chunk.resetDirty()
 
-        assertEquals(ActionResult.SUCCESS, fixture.service.damage(withoutHealth, 5.0))
+        assertTrue(fixture.service.damage(withoutHealth, 5.0))
         assertFalse(withoutHealth.isCurrent)
         assertTrue(fixture.chunk.isDirty)
-        assertEquals(ActionResult.SUCCESS, fixture.service.damage(withHealth, 5.0))
+        assertTrue(fixture.service.damage(withHealth, 5.0))
         assertEquals(5.0, component.health)
     }
 

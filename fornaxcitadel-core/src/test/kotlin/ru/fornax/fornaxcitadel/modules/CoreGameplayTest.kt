@@ -1,9 +1,11 @@
 package ru.fornax.fornaxcitadel.modules
 
-import ru.fornax.fornaxcitadel.addon.CoreGameplay
-import ru.fornax.fornaxcitadel.core.facade.ActionManager
-import ru.fornax.fornaxcitadel.core.facade.CitadelFacade
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.Action
 import ru.fornax.fornaxcitadel.core.facade.ActionFacade
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.NamedSource
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler.Result
+import ru.fornax.fornaxcitadel.addon.CoreGameplay
+import ru.fornax.fornaxcitadel.core.facade.CitadelFacade
 import ru.fornax.fornaxcitadel.core.resolver.ExactPositionResolver
 import ru.fornax.fornaxcitadel.core.citadel.CitadelDefinition
 import ru.fornax.fornaxcitadel.core.citadel.CitadelInitializer
@@ -18,14 +20,6 @@ import ru.fornax.fornaxcitadel.core.storage.ChunkBackendLifecycleCoordinator
 import ru.fornax.fornaxcitadel.core.storage.ChunkCordSnapshot
 import ru.fornax.fornaxcitadel.core.storage.DBStorage
 import ru.fornax.fornaxcitadel.core.storage.WXZCord
-import ru.fornax.fornaxcitadel.core.systems.action.ActionContext
-import ru.fornax.fornaxcitadel.core.systems.action.Action
-import ru.fornax.fornaxcitadel.core.systems.action.ActionHandler
-import ru.fornax.fornaxcitadel.core.systems.action.ActionProcessor
-import ru.fornax.fornaxcitadel.core.systems.action.ActionResult
-import ru.fornax.fornaxcitadel.core.systems.action.ActionSource
-import ru.fornax.fornaxcitadel.core.systems.action.ActionValidator
-import ru.fornax.fornaxcitadel.core.systems.action.NamedActionSource
 import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.modules.health.DamageAction
 import ru.fornax.fornaxcitadel.modules.health.DamageModifier
@@ -78,17 +72,16 @@ class CoreGameplayTest {
         var observedKind: Key? = null
         var observedHealth: Double? = null
         var observedStart: Long? = null
-        fixture.actions.registerHandler(object : ActionHandler<PlaceAction> {
-            override val actionClass = PlaceAction::class.java
-            override fun handle(action: PlaceAction) {
-                val handle = fixture.find(action.position) ?: return
+        fixture.onSuccess = { action ->
+            if (action is PlaceAction) {
+                val handle = fixture.handle(action.position)
                 observedKind = handle.getComponent(CitadelKind::class.java)?.definitionKey
                 observedHealth = handle.getComponent(Health::class.java)?.health
                 observedStart = handle.getComponent(Maturing::class.java)?.startedAtMillis
             }
-        })
+        }
 
-        assertEquals(ActionResult.SUCCESS, fixture.place())
+        assertTrue(fixture.place())
 
         assertEquals(DEFAULT_KIND, observedKind)
         assertEquals(100.0, observedHealth)
@@ -97,7 +90,7 @@ class CoreGameplayTest {
         val original = fixture.handle()
         fixture.chunk().resetDirty()
 
-        assertEquals(ActionResult.DENIED, fixture.place(context = STRANGER_CONTEXT))
+        assertFalse(fixture.place(source = STRANGER_SOURCE))
         assertTrue(original.isCurrent)
         assertEquals(100.0, fixture.health().health)
         assertEquals(clock.millis(), fixture.handle().getComponent(Maturing::class.java)?.startedAtMillis)
@@ -112,7 +105,7 @@ class CoreGameplayTest {
         fixture.load()
         fixture.reject(PlaceAction::class.java)
 
-        assertEquals(ActionResult.DENIED, fixture.place())
+        assertFalse(fixture.place())
 
         assertNull(fixture.find())
         assertTrue(fixture.chunk().isEmpty)
@@ -139,25 +132,25 @@ class CoreGameplayTest {
 
     @Test
     fun `custom removal validator dismantles immediately only after global validation allows the action`() {
-        val fixture = Fixture({ context, _ -> context.actorId == PLACER })
+        val fixture = Fixture({ source, _ -> source.actorId == PLACER })
         fixture.register(authorizeDamage = { _, _ -> false })
         fixture.load()
-        assertEquals(ActionResult.SUCCESS, fixture.place())
+        assertTrue(fixture.place())
 
-        assertEquals(ActionResult.SUCCESS, fixture.remove(PLACER_CONTEXT))
+        assertTrue(fixture.remove(PLACER_SOURCE))
 
         assertNull(fixture.find())
         assertEquals(listOf(POSITION), fixture.removals.map { it.position })
         assertEquals(listOf(false), fixture.removalSawExistingEntity)
 
-        val protected = Fixture({ context, _ -> context.actorId == PLACER })
+        val protected = Fixture({ source, _ -> source.actorId == PLACER })
         protected.register(authorizeDamage = { _, _ -> false })
         protected.load()
-        assertEquals(ActionResult.SUCCESS, protected.place())
+        assertTrue(protected.place())
         protected.chunk().resetDirty()
         protected.reject(RemoveAction::class.java)
 
-        assertEquals(ActionResult.DENIED, protected.remove(PLACER_CONTEXT))
+        assertFalse(protected.remove(PLACER_SOURCE))
         assertEquals(100.0, protected.health().health)
         assertFalse(protected.chunk().isDirty)
         assertTrue(protected.removals.isEmpty())
@@ -168,22 +161,19 @@ class CoreGameplayTest {
         val fixture = Fixture()
         fixture.register()
         fixture.load()
-        assertEquals(ActionResult.SUCCESS, fixture.place())
+        assertTrue(fixture.place())
         var removalValidationCalls = 0
-        fixture.actions.registerValidator(object : ActionValidator<RemoveAction> {
-            override val actionClass = RemoveAction::class.java
-            override fun validate(action: RemoveAction): ActionValidator.Result {
-                removalValidationCalls++
-                return ActionValidator.Result.Rejected
-            }
-        })
+        fixture.actions.registerHandler(NamedSource::class.java, Key("test", "remove_veto"), RemoveAction::class.java) { _, _ ->
+            removalValidationCalls++
+            Result.DENY
+        }
 
-        val hit = DamageAction(STRANGER_CONTEXT, POSITION, 25.0)
-        val lethalHit = DamageAction(STRANGER_CONTEXT, POSITION, 75.0)
-        assertEquals(ActionResult.SUCCESS, fixture.actions.execute(hit))
+        val hit = DamageAction(POSITION, 25.0)
+        val lethalHit = DamageAction(POSITION, 75.0)
+        assertTrue(fixture.execute(hit, STRANGER_SOURCE))
         assertEquals(75.0, fixture.health().health)
         assertTrue(fixture.removals.isEmpty())
-        assertEquals(ActionResult.SUCCESS, fixture.actions.execute(lethalHit))
+        assertTrue(fixture.execute(lethalHit, STRANGER_SOURCE))
 
         assertNull(fixture.find())
         assertEquals(0, removalValidationCalls)
@@ -191,23 +181,22 @@ class CoreGameplayTest {
         assertSame(lethalHit, fixture.damages.last())
         assertEquals(listOf(true, false), fixture.damageSawExistingEntity)
         assertTrue(fixture.removals.isEmpty())
-        assertEquals(ActionResult.DENIED, fixture.damage(STRANGER_CONTEXT, 1.0))
+        assertFalse(fixture.damage(STRANGER_SOURCE, 1.0))
         assertEquals(2, fixture.damages.size)
     }
 
     @Test
-    fun `invulnerable type rejects damage from players and specialized sources even with health`() {
+    fun `invulnerable type rejects damage from attributed and anonymous sources even with health`() {
         val fixture = Fixture()
         fixture.register(authorizeDamage = { _, _ -> false })
         fixture.load()
-        assertEquals(ActionResult.SUCCESS, fixture.place())
+        assertTrue(fixture.place())
         fixture.chunk().resetDirty()
 
-        assertEquals(ActionResult.DENIED, fixture.damage(PLACER_CONTEXT, 1_000.0))
-        assertEquals(ActionResult.DENIED, fixture.damage(STRANGER_CONTEXT, 1_000.0))
-        assertEquals(
-            ActionResult.DENIED,
-            fixture.actions.execute(SpecializedDamage(ActionContext.SYSTEM, POSITION, 1_000.0))
+        assertFalse(fixture.damage(PLACER_SOURCE, 1_000.0))
+        assertFalse(fixture.damage(STRANGER_SOURCE, 1_000.0))
+        assertFalse(
+            fixture.execute(DamageAction(POSITION, 1_000.0), NamedSource(PLAYER_SOURCE))
         )
 
         assertEquals(100.0, fixture.health().health)
@@ -220,13 +209,12 @@ class CoreGameplayTest {
         val fixture = Fixture()
         fixture.register(maxHealth = null, authorizeDamage = { _, _ -> false })
         fixture.load()
-        assertEquals(ActionResult.SUCCESS, fixture.place())
+        assertTrue(fixture.place())
 
         assertNull(fixture.handle().getComponent(Health::class.java))
-        assertEquals(ActionResult.DENIED, fixture.damage(PLACER_CONTEXT, 100.0))
-        assertEquals(
-            ActionResult.DENIED,
-            fixture.actions.execute(SpecializedDamage(ActionContext.SYSTEM, POSITION, 100.0))
+        assertFalse(fixture.damage(PLACER_SOURCE, 100.0))
+        assertFalse(
+            fixture.execute(DamageAction(POSITION, 100.0), NamedSource(PLAYER_SOURCE))
         )
         assertNotNull(fixture.find())
         assertTrue(fixture.removals.isEmpty())
@@ -238,12 +226,12 @@ class CoreGameplayTest {
             val fixture = Fixture()
             fixture.register(maxHealth = if (withHealth) 100.0 else null)
             fixture.load()
-            assertEquals(ActionResult.SUCCESS, fixture.place())
+            assertTrue(fixture.place())
             val original = fixture.handle()
             fixture.chunk().resetDirty()
 
-            for (context in listOf(PLACER_CONTEXT, ActionContext.SYSTEM)) {
-                assertEquals(ActionResult.DENIED, fixture.destroy(context))
+            for (source in listOf(PLACER_SOURCE, STRANGER_SOURCE)) {
+                assertFalse(fixture.destroy(source))
             }
 
             assertTrue(original.isCurrent)
@@ -257,8 +245,8 @@ class CoreGameplayTest {
     fun `authorized destruction removes protected healthy and healthless citadels without damage modifiers`() {
         for (withHealth in listOf(false, true)) {
             var modifierCalls = 0
-            val fixture = Fixture(authorizeDestruction = { context, citadel ->
-                context.actorId == PLACER && citadel.position == POSITION
+            val fixture = Fixture(authorizeDestruction = { source, citadel ->
+                source.actorId == PLACER && citadel.position == POSITION
             })
             fixture.addon.health.registerModifier(DamageModifier { _, _, _ ->
                 modifierCalls++
@@ -266,7 +254,7 @@ class CoreGameplayTest {
             })
             fixture.register(maxHealth = if (withHealth) 100.0 else null, authorizeDamage = { _, _ -> false })
             fixture.load()
-            assertEquals(ActionResult.SUCCESS, fixture.place())
+            assertTrue(fixture.place())
             if (withHealth) assertTrue(fixture.handle().editComponent(Health::class.java) { it.health = 73.0 })
             fixture.manager.saveAll().join()
             val original = fixture.handle()
@@ -275,9 +263,9 @@ class CoreGameplayTest {
             // Explicit destruction stays in the damage pipeline; administrative validators do not apply.
             fixture.reject(RemoveAction::class.java)
 
-            assertEquals(ActionResult.DENIED, fixture.destroy(STRANGER_CONTEXT))
+            assertFalse(fixture.destroy(STRANGER_SOURCE))
             assertFalse(fixture.chunk().isDirty)
-            assertEquals(ActionResult.SUCCESS, fixture.destroy(PLACER_CONTEXT))
+            assertTrue(fixture.destroy(PLACER_SOURCE))
 
             assertEquals(0, modifierCalls)
             if (withHealth) assertEquals(73.0, assertNotNull(originalHealth).health)
@@ -289,7 +277,7 @@ class CoreGameplayTest {
             assertEquals(DamageAction.Mode.DESTROY, fixture.damages.single().mode)
             assertTrue(fixture.removals.isEmpty())
             assertEquals(listOf(false), fixture.damageSawExistingEntity)
-            assertEquals(ActionResult.DENIED, fixture.destroy(PLACER_CONTEXT))
+            assertFalse(fixture.destroy(PLACER_SOURCE))
             assertEquals(1, fixture.damages.size)
 
             fixture.manager.unloadChunk(WORLD, 0, 0).join()
@@ -307,11 +295,11 @@ class CoreGameplayTest {
             val fixture = Fixture(authorizeDestruction = { _, _ -> true })
             fixture.register(authorizeDamage = { _, _ -> false })
             fixture.load()
-            assertEquals(ActionResult.SUCCESS, fixture.place())
+            assertTrue(fixture.place())
             fixture.chunk().resetDirty()
             fixture.reject(rejectedType)
 
-            assertEquals(ActionResult.DENIED, fixture.destroy(PLACER_CONTEXT))
+            assertFalse(fixture.destroy(PLACER_SOURCE))
 
             assertEquals(100.0, fixture.health().health)
             assertFalse(fixture.chunk().isDirty)
@@ -320,50 +308,20 @@ class CoreGameplayTest {
     }
 
     @Test
-    fun `queued destruction uses authorization at execution and validates once`() {
-        var authorized = true
-        var validationCalls = 0
-        val fixture = Fixture(authorizeDestruction = { _, _ ->
-            validationCalls++
-            authorized
-        })
-        fixture.register()
-        fixture.load()
-        assertEquals(ActionResult.SUCCESS, fixture.place())
-        fixture.chunk().resetDirty()
-        fixture.actions.post(DamageAction(PLACER_CONTEXT, POSITION, 0.0, DamageAction.Mode.DESTROY))
-        assertEquals(0, validationCalls)
-        authorized = false
-
-        assertEquals(1, fixture.actions.drainPosted())
-
-        assertEquals(1, validationCalls)
-        assertEquals(100.0, fixture.health().health)
-        assertFalse(fixture.chunk().isDirty)
-        assertTrue(fixture.removals.isEmpty())
-        authorized = true
-        assertEquals(ActionResult.SUCCESS, fixture.destroy(PLACER_CONTEXT))
-        assertEquals(2, validationCalls)
-        assertEquals(POSITION, fixture.damages.single().position)
-        assertEquals(DamageAction.Mode.DESTROY, fixture.damages.single().mode)
-        assertTrue(fixture.removals.isEmpty())
-    }
-
-    @Test
     fun `destruction denies missing and unloaded targets without loading chunks`() {
         var validationCalls = 0
         val fixture = Fixture(authorizeDestruction = { _, _ -> validationCalls++; true })
         fixture.register()
 
-        assertEquals(ActionResult.DENIED, fixture.destroy(PLACER_CONTEXT))
+        assertFalse(fixture.destroy(PLACER_SOURCE))
         assertFalse(fixture.manager.isChunkLoaded(WORLD, 0, 0))
         fixture.load()
-        assertEquals(ActionResult.DENIED, fixture.destroy(PLACER_CONTEXT))
+        assertFalse(fixture.destroy(PLACER_SOURCE))
         assertFalse(fixture.chunk().isDirty)
-        assertEquals(ActionResult.SUCCESS, fixture.place())
+        assertTrue(fixture.place())
         fixture.manager.unloadChunk(WORLD, 0, 0).join()
 
-        assertEquals(ActionResult.DENIED, fixture.destroy(PLACER_CONTEXT))
+        assertFalse(fixture.destroy(PLACER_SOURCE))
 
         assertFalse(fixture.manager.isChunkLoaded(WORLD, 0, 0))
         assertEquals(0, validationCalls)
@@ -373,21 +331,21 @@ class CoreGameplayTest {
     }
 
     @Test
-    fun `legacy damage constructors retain ordinary damage and never use destruction authorization`() {
+    fun `damage constructors retain ordinary damage and never use destruction authorization`() {
         val fixture = Fixture(authorizeDestruction = { _, _ ->
             error("Ordinary damage must not use destruction authorization")
         })
         fixture.register()
         fixture.load()
-        assertEquals(ActionResult.SUCCESS, fixture.place())
+        assertTrue(fixture.place())
         val actions = listOf(
-            DamageAction(PLACER_CONTEXT, POSITION, 10.0),
+            DamageAction(POSITION, 10.0),
             DamageAction(WORLD, POSITION.x, POSITION.y, POSITION.z, 10.0)
         )
 
         for (action in actions) {
             assertEquals(DamageAction.Mode.DAMAGE, action.mode)
-            assertEquals(ActionResult.SUCCESS, fixture.actions.execute(action))
+            assertTrue(fixture.execute(action))
         }
 
         assertEquals(80.0, fixture.health().health)
@@ -397,77 +355,25 @@ class CoreGameplayTest {
     @Test
     fun `type validators and common validators apply to every damage action`() {
         val fixture = Fixture()
-        fixture.register(authorizeDamage = { context, citadel ->
-            context.actorId == PLACER && citadel.position == POSITION
+        fixture.register(authorizeDamage = { source, citadel ->
+            source.actorId == PLACER && citadel.position == POSITION
         })
         fixture.load()
-        assertEquals(ActionResult.SUCCESS, fixture.place())
+        assertTrue(fixture.place())
         fixture.chunk().resetDirty()
 
-        assertEquals(ActionResult.DENIED, fixture.damage(STRANGER_CONTEXT, 10.0))
-        assertEquals(ActionResult.DENIED, fixture.actions.execute(
-            SpecializedDamage(ActionContext.SYSTEM, POSITION, 10.0)
-        ))
+        assertFalse(fixture.damage(STRANGER_SOURCE, 10.0))
         assertEquals(100.0, fixture.health().health)
         assertFalse(fixture.chunk().isDirty)
 
-        assertEquals(ActionResult.SUCCESS, fixture.actions.execute(
-            SpecializedDamage(PLACER_CONTEXT, POSITION, 10.0)
-        ))
+        assertTrue(fixture.damage(PLACER_SOURCE, 10.0))
         assertEquals(90.0, fixture.health().health)
         fixture.chunk().resetDirty()
         fixture.reject(DamageAction::class.java)
 
-        assertEquals(ActionResult.DENIED, fixture.damage(PLACER_CONTEXT, 10.0))
-        assertEquals(ActionResult.DENIED, fixture.actions.execute(
-            SpecializedDamage(PLACER_CONTEXT, POSITION, 10.0)
-        ))
+        assertFalse(fixture.damage(PLACER_SOURCE, 10.0))
         assertEquals(90.0, fixture.health().health)
         assertFalse(fixture.chunk().isDirty)
-    }
-
-    @Test
-    fun `posted damage retains its actor and typed source for authorization and other validators`() {
-        val fixture = Fixture()
-        val source = ProjectileSource(UUID(9L, 10L), 4.0)
-        val context = ActionContext(PLACER, source)
-        val authorizationContexts = mutableListOf<ActionContext>()
-        fixture.register(authorizeDamage = { candidate, citadel ->
-            authorizationContexts.add(candidate)
-            val projectile = candidate.source as? ProjectileSource
-            candidate.actorId == PLACER && projectile != null && projectile.projectileId == source.projectileId &&
-                projectile.power == 4.0 && citadel.position == POSITION
-        })
-        fixture.load()
-        assertEquals(ActionResult.SUCCESS, fixture.place())
-        val validatedContexts = mutableListOf<ActionContext>()
-        fixture.actions.registerValidator(object : ActionValidator<DamageAction> {
-            override val actionClass = DamageAction::class.java
-            override fun validate(action: DamageAction): ActionValidator.Result {
-                validatedContexts.add(action.context)
-                return ActionValidator.Result.Neutral
-            }
-        })
-        fixture.actions.post(DamageAction(context, POSITION, 10.0))
-        fixture.actions.post(DamageAction(ActionContext(PLACER, NamedActionSource(source.key)), POSITION, 10.0))
-
-        assertEquals(100.0, fixture.health().health)
-        assertTrue(authorizationContexts.isEmpty())
-        assertEquals(1, fixture.actions.drainPosted(1))
-        assertEquals(90.0, fixture.health().health)
-        // Authorization sees the original context once during validation.
-        assertEquals(1, authorizationContexts.size)
-        authorizationContexts.forEach { assertSame(context, it) }
-        assertSame(source, validatedContexts.single().source)
-        assertEquals(PLACER, validatedContexts.single().actorId)
-        fixture.chunk().resetDirty()
-
-        // Reusing a key cannot supply the typed information required by the validator.
-        assertEquals(1, fixture.actions.drainPosted())
-        assertEquals(90.0, fixture.health().health)
-        assertFalse(fixture.chunk().isDirty)
-        assertEquals(2, authorizationContexts.size)
-        assertEquals(1, validatedContexts.size)
     }
 
     @Test
@@ -476,10 +382,10 @@ class CoreGameplayTest {
         fixture.addon.health.registerDefinition(DEFAULT_KIND, HealthDefinition(100.0))
         fixture.addon.registerDefinition(CitadelDefinition(DEFAULT_KIND, listOf(HealthInitializer(fixture.addon.healthFacade))))
         fixture.load()
-        assertEquals(ActionResult.SUCCESS, fixture.place())
+        assertTrue(fixture.place())
         fixture.chunk().resetDirty()
 
-        assertEquals(ActionResult.DENIED, fixture.damage(PLACER_CONTEXT, 100.0))
+        assertFalse(fixture.damage(PLACER_SOURCE, 100.0))
         assertEquals(100.0, fixture.health().health)
         assertFalse(fixture.chunk().isDirty)
         assertTrue(fixture.removals.isEmpty())
@@ -490,16 +396,15 @@ class CoreGameplayTest {
         val fixture = Fixture()
         fixture.register()
 
-        assertEquals(ActionResult.DENIED, fixture.place())
-        assertEquals(ActionResult.DENIED, fixture.damage(STRANGER_CONTEXT, 1.0))
+        assertFalse(fixture.place())
+        assertFalse(fixture.damage(STRANGER_SOURCE, 1.0))
         fixture.load()
-        assertEquals(ActionResult.DENIED, fixture.damage(STRANGER_CONTEXT, 1.0))
-        assertEquals(ActionResult.DENIED, fixture.place(key = Key("test", "missing")))
-        assertEquals(ActionResult.SUCCESS, fixture.place())
-        assertEquals(ActionResult.DENIED, fixture.place())
-        assertEquals(
-            ActionResult.DENIED,
-            fixture.actions.execute(Action(Key("test", "unhandled"), WORLD, 1, 64, 2))
+        assertFalse(fixture.damage(STRANGER_SOURCE, 1.0))
+        assertFalse(fixture.place(key = Key("test", "missing")))
+        assertTrue(fixture.place())
+        assertFalse(fixture.place())
+        assertFalse(
+            fixture.execute(object : Action { override val key = Key("test", "unhandled") })
         )
     }
 
@@ -511,15 +416,15 @@ class CoreGameplayTest {
         fixture.register(MATURING_KIND, initializers = listOf(MaturingInitializer(clock)))
         fixture.addon.maturation.registerDefinition(MATURING_KIND, MaturationDefinition(Duration.ofSeconds(1), 5.0))
         fixture.load()
-        assertEquals(ActionResult.SUCCESS, fixture.place())
-        assertEquals(ActionResult.SUCCESS, fixture.place(SECOND_POSITION, MATURING_KIND))
+        assertTrue(fixture.place())
+        assertTrue(fixture.place(SECOND_POSITION, MATURING_KIND))
         fixture.chunk().resetDirty()
 
 
         assertEquals(100.0, fixture.health(SECOND_POSITION).health)
         assertFalse(fixture.chunk().isDirty)
-        assertEquals(ActionResult.SUCCESS, fixture.damage(STRANGER_CONTEXT, 5.0))
-        assertEquals(ActionResult.SUCCESS, fixture.damage(STRANGER_CONTEXT, 10.0, SECOND_POSITION))
+        assertTrue(fixture.damage(STRANGER_SOURCE, 5.0))
+        assertTrue(fixture.damage(STRANGER_SOURCE, 10.0, SECOND_POSITION))
         assertEquals(20.0, fixture.health().health)
         assertEquals(50.0, fixture.health(SECOND_POSITION).health)
 
@@ -528,24 +433,23 @@ class CoreGameplayTest {
         assertEquals(50.0, fixture.health(SECOND_POSITION).health)
 
         assertFalse(fixture.chunk().isDirty)
-        assertEquals(ActionResult.SUCCESS, fixture.damage(STRANGER_CONTEXT, 10.0, SECOND_POSITION))
+        assertTrue(fixture.damage(STRANGER_SOURCE, 10.0, SECOND_POSITION))
         assertEquals(40.0, fixture.health(SECOND_POSITION).health)
     }
 
     @Test
     fun `administrative removal requires explicit authorization and source names grant no privilege`() {
-        val fixture = Fixture({ context, _ -> context.actorId == ADMIN })
+        val fixture = Fixture({ source, _ -> source.actorId == ADMIN })
         fixture.register()
         fixture.load()
-        assertEquals(ActionResult.SUCCESS, fixture.place())
-        val forgedSource = ActionContext(STRANGER, NamedActionSource(Key("test", "admin")))
+        assertTrue(fixture.place())
+        val forgedSource = NamedSource(Key("test", "admin"), STRANGER)
 
-        assertEquals(ActionResult.DENIED, fixture.actions.execute(RemoveAction(forgedSource, POSITION)))
-        assertEquals(ActionResult.DENIED, fixture.actions.execute(RemoveAction(PLACER_CONTEXT, POSITION)))
+        assertFalse(fixture.remove(forgedSource))
+        assertFalse(fixture.remove(PLACER_SOURCE))
         assertNotNull(fixture.find())
-        assertEquals(
-            ActionResult.SUCCESS,
-            fixture.actions.execute(RemoveAction(ActionContext(ADMIN, PLAYER_SOURCE), POSITION))
+        assertTrue(
+            fixture.remove(NamedSource(PLAYER_SOURCE, ADMIN))
         )
 
         assertNull(fixture.find())
@@ -557,9 +461,9 @@ class CoreGameplayTest {
         val fixture = Fixture()
         fixture.register()
         fixture.load()
-        assertEquals(ActionResult.SUCCESS, fixture.place())
+        assertTrue(fixture.place())
 
-        assertEquals(ActionResult.DENIED, fixture.actions.execute(RemoveAction(ActionContext.SYSTEM, POSITION)))
+        assertFalse(fixture.remove(NamedSource(PLAYER_SOURCE)))
         assertNotNull(fixture.find())
     }
 
@@ -569,160 +473,19 @@ class CoreGameplayTest {
         fixture.register()
         fixture.load()
 
-        assertEquals(ActionResult.SUCCESS, fixture.addon.place.place(PlaceAction(PLACER_CONTEXT, POSITION, DEFAULT_KIND)))
-        assertEquals(ActionResult.SUCCESS, fixture.addon.place.place(PlaceAction(PLACER_CONTEXT, SECOND_POSITION, DEFAULT_KIND)))
+        assertTrue(fixture.addon.place.place(PlaceAction(POSITION, DEFAULT_KIND), PLACER))
+        assertTrue(fixture.addon.place.place(PlaceAction(SECOND_POSITION, DEFAULT_KIND), PLACER))
         val first = fixture.handle()
         val second = fixture.handle(SECOND_POSITION)
-        assertEquals(ActionResult.SUCCESS, fixture.addon.health.damage(first, 25.0))
+        assertTrue(fixture.addon.health.damage(first, 25.0))
         assertEquals(75.0, fixture.health().health)
-        assertEquals(ActionResult.SUCCESS, fixture.addon.remove.remove(first))
+        assertTrue(fixture.addon.remove.remove(first))
         assertEquals(1, fixture.addon.remove.removeAll(listOf(first, second)))
 
         assertFalse(first.isCurrent)
         assertFalse(second.isCurrent)
         assertTrue(fixture.chunk().isEmpty)
         assertTrue(fixture.completed.isEmpty())
-    }
-
-    @Test
-    fun `handler failures do not undo committed actions or skip subsequent handlers`() {
-        val fixture = Fixture({ context, _ -> context.actorId == PLACER })
-        fixture.register()
-        fixture.load()
-        var laterPlaced = 0
-        var laterRemoved = 0
-        fixture.actions.registerHandler(object : ActionHandler<Action> {
-            override val actionClass = Action::class.java
-            override fun handle(action: Action) = error("Broken action handler")
-        })
-        fixture.actions.registerHandler(object : ActionHandler<Action> {
-            override val actionClass = Action::class.java
-            override fun handle(action: Action) {
-                when (action) {
-                    is PlaceAction -> laterPlaced++
-                    is RemoveAction -> laterRemoved++
-                }
-            }
-        })
-
-        assertEquals(ActionResult.SUCCESS, fixture.place())
-        assertNotNull(fixture.find())
-        assertEquals(ActionResult.SUCCESS, fixture.remove(PLACER_CONTEXT))
-
-        assertNull(fixture.find())
-        assertEquals(1, laterPlaced)
-        assertEquals(1, laterRemoved)
-    }
-
-    @Test
-    fun `handlers can post removal but cannot execute or drain before other handlers finish`() {
-        val fixture = Fixture({ context, _ -> context.actorId == PLACER })
-        fixture.register()
-        fixture.load()
-        var nestedExecutionFailure: IllegalStateException? = null
-        var nestedDrainFailure: IllegalStateException? = null
-        var laterObserverSawEntity = false
-        fixture.actions.registerHandler(object : ActionHandler<PlaceAction> {
-            override val actionClass = PlaceAction::class.java
-            override fun handle(action: PlaceAction) {
-                val position = action.position
-                try {
-                    fixture.actions.execute(RemoveAction(PLACER_CONTEXT, position))
-                } catch (failure: IllegalStateException) {
-                    nestedExecutionFailure = failure
-                }
-                try {
-                    fixture.actions.drainPosted()
-                } catch (failure: IllegalStateException) {
-                    nestedDrainFailure = failure
-                }
-                fixture.actions.post(RemoveAction(PLACER_CONTEXT, position))
-            }
-        })
-        fixture.actions.registerHandler(object : ActionHandler<PlaceAction> {
-            override val actionClass = PlaceAction::class.java
-            override fun handle(action: PlaceAction) {
-                laterObserverSawEntity = fixture.find(action.position) != null
-            }
-        })
-
-        assertEquals(ActionResult.SUCCESS, fixture.place())
-
-        assertNotNull(nestedExecutionFailure)
-        assertNotNull(nestedDrainFailure)
-        assertTrue(laterObserverSawEntity)
-        assertNotNull(fixture.find())
-        assertTrue(fixture.removals.isEmpty())
-        assertEquals(1, fixture.actions.drainPosted())
-        assertNull(fixture.find())
-        assertEquals(listOf(POSITION), fixture.removals.map { it.position })
-        assertEquals(0, fixture.actions.drainPosted())
-    }
-
-    @Test
-    fun `posted actions preserve fifo order and draining respects its limit`() {
-        val fixture = Fixture()
-        val executed = mutableListOf<Int>()
-        fixture.registerProbe { action ->
-            executed.add(action.number)
-            if (action.number == 1) fixture.actions.post(ProbeAction(3))
-            ActionResult.SUCCESS
-        }
-        fixture.actions.post(ProbeAction(1))
-        fixture.actions.post(ProbeAction(2))
-
-        assertEquals(0, fixture.actions.drainPosted(0))
-        assertTrue(executed.isEmpty())
-        assertFailsWith<IllegalArgumentException> { fixture.actions.drainPosted(-1) }
-        assertEquals(1, fixture.actions.drainPosted(1))
-        assertEquals(listOf(1), executed)
-
-        assertEquals(ActionResult.SUCCESS, fixture.actions.execute(ProbeAction(4)))
-        assertEquals(listOf(1, 4), executed)
-        assertEquals(2, fixture.actions.drainPosted())
-        assertEquals(listOf(1, 4, 2, 3), executed)
-        assertEquals(0, fixture.actions.drainPosted())
-    }
-
-    @Test
-    fun `failed posted action releases execution guard and leaves later actions queued`() {
-        val fixture = Fixture()
-        val attempted = mutableListOf<Int>()
-        fixture.registerProbe { action ->
-            attempted.add(action.number)
-            check(action.number != 1) { "Processor failure" }
-            ActionResult.SUCCESS
-        }
-        fixture.actions.post(ProbeAction(1))
-        fixture.actions.post(ProbeAction(2))
-
-        assertFailsWith<IllegalStateException> { fixture.actions.drainPosted() }
-        assertEquals(listOf(1), attempted)
-        assertEquals(ActionResult.SUCCESS, fixture.actions.execute(ProbeAction(3)))
-        assertEquals(1, fixture.actions.drainPosted())
-        assertEquals(listOf(1, 3, 2), attempted)
-    }
-
-    @Test
-    fun `validator exceptions release execution guard before the next request`() {
-        val fixture = Fixture()
-        val executed = mutableListOf<Int>()
-        fixture.registerProbe { action ->
-            executed.add(action.number)
-            ActionResult.SUCCESS
-        }
-        fixture.actions.registerValidator(object : ActionValidator<ProbeAction> {
-            override val actionClass = ProbeAction::class.java
-            override fun validate(action: ProbeAction): ActionValidator.Result {
-                check(action.number != 1) { "Validator failure" }
-                return ActionValidator.Result.Neutral
-            }
-        })
-
-        assertFailsWith<IllegalStateException> { fixture.actions.execute(ProbeAction(1)) }
-        assertTrue(executed.isEmpty())
-        assertEquals(ActionResult.SUCCESS, fixture.actions.execute(ProbeAction(2)))
-        assertEquals(listOf(2), executed)
     }
 
     @Test
@@ -733,8 +496,8 @@ class CoreGameplayTest {
         fixture.register(initializers = listOf(MaturingInitializer(clock)))
         fixture.addon.maturation.registerDefinition(DEFAULT_KIND, MaturationDefinition(Duration.ofSeconds(1), 5.0))
         fixture.load()
-        assertEquals(ActionResult.SUCCESS, fixture.place())
-        assertEquals(ActionResult.SUCCESS, fixture.damage(STRANGER_CONTEXT, 15.0))
+        assertTrue(fixture.place())
+        assertTrue(fixture.damage(STRANGER_SOURCE, 15.0))
         val oldHandle = fixture.handle()
 
         fixture.manager.unloadChunk(WORLD, 0, 0).join()
@@ -748,7 +511,7 @@ class CoreGameplayTest {
         assertEquals(25.0, fixture.health().health)
 
         assertFalse(fixture.chunk().isDirty)
-        assertEquals(ActionResult.SUCCESS, fixture.damage(STRANGER_CONTEXT, 1.0))
+        assertTrue(fixture.damage(STRANGER_SOURCE, 1.0))
         assertEquals(20.0, fixture.health().health)
 
         assertTrue(restored.editComponent(Maturing::class.java) { it.startedAtMillis = 0L })
@@ -758,7 +521,7 @@ class CoreGameplayTest {
         assertEquals(20.0, fixture.health().health)
 
         assertFalse(fixture.chunk().isDirty)
-        assertEquals(ActionResult.SUCCESS, fixture.damage(STRANGER_CONTEXT, 5.0))
+        assertTrue(fixture.damage(STRANGER_SOURCE, 5.0))
         assertEquals(15.0, fixture.health().health)
         assertEquals(listOf(POSITION), fixture.placements)
         assertTrue(fixture.chunk().isDirty)
@@ -769,14 +532,14 @@ class CoreGameplayTest {
         val fixture = Fixture()
         fixture.register()
         fixture.load()
-        assertEquals(ActionResult.SUCCESS, fixture.place())
+        assertTrue(fixture.place())
         val oldHandle = fixture.handle()
-        assertEquals(ActionResult.SUCCESS, fixture.damage(PLACER_CONTEXT, 100.0))
-        assertEquals(ActionResult.SUCCESS, fixture.place(context = STRANGER_CONTEXT))
+        assertTrue(fixture.damage(PLACER_SOURCE, 100.0))
+        assertTrue(fixture.place(source = STRANGER_SOURCE))
         val replacement = fixture.handle()
         fixture.chunk().resetDirty()
 
-        assertEquals(ActionResult.DENIED, fixture.addon.remove.remove(oldHandle))
+        assertFalse(fixture.addon.remove.remove(oldHandle))
 
         assertFalse(oldHandle.isCurrent)
         assertTrue(replacement.isCurrent)
@@ -787,8 +550,8 @@ class CoreGameplayTest {
     }
 
     private class Fixture(
-        authorizeRemoval: ((ActionContext, ReadableHandle) -> Boolean)? = null,
-        authorizeDestruction: ((ActionContext, ReadableHandle) -> Boolean)? = null
+        authorizeRemoval: ((NamedSource, ReadableHandle) -> Boolean)? = null,
+        authorizeDestruction: ((NamedSource, ReadableHandle) -> Boolean)? = null
     ) {
         val types = TypeManager()
         val mapper = ChunkCordSnapshotMapper(types)
@@ -796,9 +559,8 @@ class CoreGameplayTest {
         val scheduler = ManualScheduler()
         val storage = ChunkBackendLifecycleCoordinator(backend, scheduler, mapper, Executor(Runnable::run))
         val manager = ComponentManager(storage, types)
-        val actions = ActionManager()
         val citadels = CitadelFacade(manager, ExactPositionResolver)
-        val addon = CoreGameplay(citadels, ActionFacade(actions))
+        val addon = CoreGameplay(citadels)
 
         val completed = mutableListOf<Action>()
         val placements get() = completed.filterIsInstance<PlaceAction>().map { it.position }
@@ -807,31 +569,35 @@ class CoreGameplayTest {
         val removalSawExistingEntity = mutableListOf<Boolean>()
         val damageSawExistingEntity = mutableListOf<Boolean>()
 
-        init {
-            authorizeRemoval?.let { actions.validateRemoval(citadels, it) }
-            authorizeDestruction?.let { actions.validateDamage(citadels, mode = DamageAction.Mode.DESTROY, allowed = it) }
-            actions.registerHandler(object : ActionHandler<Action> {
-                override val actionClass = Action::class.java
-                override fun handle(action: Action) {
-                    completed.add(action)
-                    when (action) {
-                        is RemoveAction -> removalSawExistingEntity.add(find(action.position) != null)
-                        is DamageAction -> damageSawExistingEntity.add(find(action.position) != null)
-                    }
-                }
-            })
+        var onSuccess: (Action) -> Unit = {}
+        val actions = ActionFacade { _, action ->
+            completed.add(action)
+            when (action) {
+                is RemoveAction -> removalSawExistingEntity.add(find(action.position) != null)
+                is DamageAction -> damageSawExistingEntity.add(find(action.position) != null)
+            }
+            onSuccess(action)
         }
+
+        init {
+            addon.registerActions(actions, NamedSource::class.java) { it.actorId }
+            actions.registerHandler(NamedSource::class.java, Key("test", "place"), PlaceAction::class.java) { _, _ -> Result.GRANT }
+            authorizeRemoval?.let { actions.validateRemoval(NamedSource::class.java, citadels, it) }
+            authorizeDestruction?.let { actions.validateDamage(NamedSource::class.java, citadels, mode = DamageAction.Mode.DESTROY, allowed = it) }
+        }
+
+        fun execute(action: Action, source: NamedSource = PLACER_SOURCE) = actions.execute(NamedSource::class.java, source, action).isSuccess
 
         fun register(
             key: Key = DEFAULT_KIND,
             maxHealth: Double? = 100.0,
-            authorizeDamage: (ActionContext, ReadableHandle) -> Boolean = { _, _ -> true },
+            authorizeDamage: (NamedSource, ReadableHandle) -> Boolean = { _, _ -> true },
             initializers: List<CitadelInitializer> = emptyList()
         ) {
             maxHealth?.let { addon.health.registerDefinition(key, HealthDefinition(it)) }
             val prepared = initializers + HealthInitializer(addon.healthFacade)
             addon.registerDefinition(CitadelDefinition(key, prepared))
-            actions.validateDamage(citadels, key, allowed = authorizeDamage)
+            actions.validateDamage(NamedSource::class.java, citadels, key, allowed = authorizeDamage)
         }
 
         fun load() { manager.loadChunk(WORLD, 0, 0).join() }
@@ -839,17 +605,17 @@ class CoreGameplayTest {
         fun place(
             position: CitadelPosition = POSITION,
             key: Key = DEFAULT_KIND,
-            context: ActionContext = PLACER_CONTEXT
-        ): ActionResult = actions.execute(PlaceAction(context, position, key))
+            source: NamedSource = PLACER_SOURCE
+        ) = execute(PlaceAction(position, key), source)
 
-        fun damage(context: ActionContext, damage: Double, position: CitadelPosition = POSITION): ActionResult =
-            actions.execute(DamageAction(context, position, damage))
+        fun damage(source: NamedSource, damage: Double, position: CitadelPosition = POSITION) =
+            execute(DamageAction(position, damage), source)
 
-        fun destroy(context: ActionContext, position: CitadelPosition = POSITION): ActionResult =
-            actions.execute(DamageAction(context, position, 0.0, DamageAction.Mode.DESTROY))
+        fun destroy(source: NamedSource, position: CitadelPosition = POSITION) =
+            execute(DamageAction(position, 0.0, DamageAction.Mode.DESTROY), source)
 
-        fun remove(context: ActionContext, position: CitadelPosition = POSITION): ActionResult =
-            actions.execute(RemoveAction(context, position))
+        fun remove(source: NamedSource, position: CitadelPosition = POSITION) =
+            execute(RemoveAction(position), source)
 
         fun find(position: CitadelPosition = POSITION) =
             manager.findCitadel(position.world, position.x, position.y, position.z)
@@ -859,28 +625,8 @@ class CoreGameplayTest {
         fun chunk() = assertNotNull(storage.getIfChunkLoaded(WXZCord(WORLD, 0, 0)))
 
         fun <T : Action> reject(type: Class<T>) {
-            actions.registerValidator(object : ActionValidator<T> {
-                override val actionClass = type
-                override fun validate(action: T) = ActionValidator.Result.Rejected
-            })
+            actions.registerHandler(NamedSource::class.java, Key("test", "veto"), type) { _, _ -> Result.DENY }
         }
-
-        fun registerProbe(handler: (ProbeAction) -> ActionResult) {
-            actions.registerProcessor(object : ActionProcessor<ProbeAction>() {
-                override val actionClass = ProbeAction::class.java
-                override val actionKey = PROBE_KEY
-                override fun execute(action: ProbeAction): ActionResult = handler(action)
-            })
-        }
-    }
-
-    private class ProbeAction(val number: Int) : Action(PROBE_KEY, WORLD, 0, 0, 0)
-
-    private class SpecializedDamage(context: ActionContext, position: CitadelPosition, damage: Double) :
-        DamageAction(context, position, damage)
-
-    private data class ProjectileSource(val projectileId: UUID, val power: Double) : ActionSource {
-        override val key = Key("test", "projectile")
     }
 
     private class MemoryBackend : DBStorage {
@@ -904,9 +650,8 @@ class CoreGameplayTest {
         val SECOND_POSITION = CitadelPosition(WORLD, 3, 64, 4)
         val DEFAULT_KIND = Key("test", "basic")
         val MATURING_KIND = Key("test", "maturing")
-        val PLAYER_SOURCE = NamedActionSource(Key("test", "player"))
-        val PROBE_KEY = Key("test", "probe")
-        val PLACER_CONTEXT = ActionContext(PLACER, PLAYER_SOURCE)
-        val STRANGER_CONTEXT = ActionContext(STRANGER, PLAYER_SOURCE)
+        val PLAYER_SOURCE = Key("test", "player")
+        val PLACER_SOURCE = NamedSource(PLAYER_SOURCE, PLACER)
+        val STRANGER_SOURCE = NamedSource(PLAYER_SOURCE, STRANGER)
     }
 }

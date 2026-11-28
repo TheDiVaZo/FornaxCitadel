@@ -11,7 +11,6 @@ object PaperSettingsReader {
             Result.failure(failure)
         }
         return PaperSettings(
-            postedActionLimit = config.getInt("actions.max-per-tick", 1024),
             saveIntervalTicks = config.getLong("storage.save-interval-ticks", 1200),
             playerDamage = PlayerDamageSettingsReader.read(config),
             explosionPowers = ExplosionPowerSettingsReader.read(config),

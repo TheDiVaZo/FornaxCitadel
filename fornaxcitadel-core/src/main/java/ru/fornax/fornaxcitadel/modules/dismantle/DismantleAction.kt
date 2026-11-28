@@ -1,12 +1,13 @@
 package ru.fornax.fornaxcitadel.modules.dismantle
 
 import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
-import ru.fornax.fornaxcitadel.core.systems.action.ActionContext
-import ru.fornax.fornaxcitadel.core.systems.action.Action
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.CitadelAction
 import ru.fornax.fornaxcitadel.core.util.Key
 
-/** Requests dismantling through a platform processor; requires explicit validator approval. */
-class DismantleAction(context: ActionContext, position: CitadelPosition) : Action(KEY, position, context) {
+/** Requests dismantling of a reinforcement. */
+class DismantleAction(override val position: CitadelPosition) : CitadelAction {
+    override val key: Key get() = KEY
+
     companion object {
         @JvmField val KEY = Key("citadel", "dismantle")
     }

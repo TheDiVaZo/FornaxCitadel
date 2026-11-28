@@ -1,24 +1,27 @@
 package ru.fornax.fornaxcitadel.paper.modules.placement
 
 import org.bukkit.Server
+import org.bukkit.Material
 import org.bukkit.block.Block
 import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
 import ru.fornax.fornaxcitadel.core.facade.ReadableCitadelFacade
 import ru.fornax.fornaxcitadel.core.resolver.CitadelResolutionUnavailableException
-import ru.fornax.fornaxcitadel.core.systems.action.Action
+import ru.fornax.fornaxcitadel.paper.modules.findLoadedBlock
 
-/** Validators never load a world or chunk just to inspect a placement target. */
-internal fun Server.findLoadedPlacementBlock(action: Action, citadels: ReadableCitadelFacade? = null): Block? {
-    val target = action.position
-    if (!CitadelPosition.isSupported(target.x, target.y, target.z)) return null
+/** Place and upgrade use the material of the responsible block, including for multipart targets. */
+internal fun Material.isReinforceable(): Boolean =
+    isBlock && isSolid && this != Material.PISTON && this != Material.STICKY_PISTON &&
+        this != Material.PISTON_HEAD && this != Material.MOVING_PISTON
+
+internal fun Server.isReinforceable(position: CitadelPosition): Boolean =
+    isPrimaryThread && findLoadedBlock(position)?.type?.isReinforceable() == true
+
+internal fun Server.findLoadedPlacementBlock(target: CitadelPosition, citadels: ReadableCitadelFacade?): Block? {
+    if (!isPrimaryThread) return null
     val position = try {
         citadels?.getResponsiblePosition(target) ?: target
     } catch (_: CitadelResolutionUnavailableException) {
         return null
     }
-    if (!CitadelPosition.isSupported(position.x, position.y, position.z)) return null
-    val world = getWorld(position.world) ?: return null
-    if (position.y !in world.minHeight until world.maxHeight ||
-        !world.isChunkLoaded(position.x shr 4, position.z shr 4)) return null
-    return world.getBlockAt(position.x, position.y, position.z)
+    return findLoadedBlock(position)
 }

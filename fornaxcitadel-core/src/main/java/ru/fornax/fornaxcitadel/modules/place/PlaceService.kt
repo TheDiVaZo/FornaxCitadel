@@ -2,23 +2,22 @@ package ru.fornax.fornaxcitadel.modules.place
 
 import ru.fornax.fornaxcitadel.core.citadel.CitadelDefinitionRegistry
 import ru.fornax.fornaxcitadel.core.citadel.CitadelOwner
+import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
 import ru.fornax.fornaxcitadel.core.facade.CitadelFacade
-import ru.fornax.fornaxcitadel.core.systems.action.ActionResult
+import java.util.UUID
 
-/**
- * Trusted operation after prerequisite validation and authorization. Initializers must only modify their draft.
- * Direct calls do not notify action handlers.
- */
-class PlaceService(
+/** Creates an authorized reinforcement at its current, available position. */
+class PlaceService @JvmOverloads constructor(
     private val definitions: CitadelDefinitionRegistry,
-    private val citadels: CitadelFacade
+    private val citadels: CitadelFacade,
+    private val canReinforce: (CitadelPosition) -> Boolean = { true }
 ) {
-    fun place(action: PlaceAction): ActionResult {
-        val definition = definitions.require(action.definitionKey)
-        citadels.createCitadel(action.position) { draft ->
-            action.context.actorId?.let { draft.addComponent(CitadelOwner::class.java, CitadelOwner(it)) }
+    fun place(action: PlaceAction, ownerId: UUID?): Boolean {
+        val definition = definitions.find(action.definitionKey) ?: return false
+        citadels.createCitadel(action.position, canReinforce) { draft ->
+            ownerId?.let { draft.addComponent(CitadelOwner::class.java, CitadelOwner(it)) }
             definition.initialize(draft)
-        } ?: return ActionResult.DENIED
-        return ActionResult.SUCCESS
+        } ?: return false
+        return true
     }
 }

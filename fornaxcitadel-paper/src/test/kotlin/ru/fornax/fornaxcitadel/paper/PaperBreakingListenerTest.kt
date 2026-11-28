@@ -4,12 +4,11 @@ import org.bukkit.Material
 import org.bukkit.block.BlockFace
 import org.bukkit.event.block.BlockBreakEvent
 import org.bukkit.event.block.BlockDamageEvent
-import ru.fornax.fornaxcitadel.core.systems.action.ActionHandler
-import ru.fornax.fornaxcitadel.core.systems.action.ActionResult
-import ru.fornax.fornaxcitadel.core.systems.action.ActionValidator
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler.Result as Vote
 import ru.fornax.fornaxcitadel.modules.health.DamageAction
 import ru.fornax.fornaxcitadel.modules.health.Maturing
 import ru.fornax.fornaxcitadel.modules.remove.RemoveAction
+import ru.fornax.fornaxcitadel.paper.config.PaperMessages
 import ru.fornax.fornaxcitadel.paper.modules.breaking.damage.PlayerDamageModifier
 import ru.fornax.fornaxcitadel.paper.modules.placement.PaperCitadelTypes
 import kotlin.test.Test
@@ -31,13 +30,10 @@ class PaperBreakingListenerTest {
             var modifierCalls = 0
             fixture.playerDamage.register(PlayerDamageModifier { _, _, current -> modifierCalls++; current * 2.0 })
             val sourceDamage = mutableListOf<Double>()
-            fixture.actions.registerValidator(object : ActionValidator<DamageAction> {
-                override val actionClass = DamageAction::class.java
-                override fun validate(action: DamageAction): ActionValidator.Result {
-                    sourceDamage.add(action.damage)
-                    return ActionValidator.Result.Neutral
-                }
-            })
+            fixture.actions.rule(DamageAction::class.java) { _, action ->
+                sourceDamage.add(action.damage)
+                Vote.ABSTAIN
+            }
 
             dispatch(fixture.breakingListener, BlockBreakEvent(fixture.block(), fixture.stranger.player), fixture.plugin)
 
@@ -64,11 +60,10 @@ class PaperBreakingListenerTest {
 
     @Test
     fun `explicit removal of damage protected reinforcement preserves the physical block`() {
-        val fixture = PaperTestFixture(permissions = true)
-        fixture.actions.registerValidator(object : ActionValidator<DamageAction> {
-            override val actionClass = DamageAction::class.java
-            override fun validate(action: DamageAction) = ActionValidator.Result.Rejected
-        })
+        val fixture = PaperTestFixture()
+        fixture.actions.rule(DamageAction::class.java) { _, _ ->
+            Vote.DENY
+        }
         fixture.place()
         val damage = BlockDamageEvent(fixture.installer.player, fixture.block(), BlockFace.UP, fixture.installer.held, false)
 
@@ -81,14 +76,13 @@ class PaperBreakingListenerTest {
 
         assertTrue(breaking.isCancelled)
         assertEquals(100.0, fixture.health())
-        fixture.actions.registerValidator(object : ActionValidator<DamageAction> {
-            override val actionClass = DamageAction::class.java
-            override fun validate(action: DamageAction) = ActionValidator.Result.Rejected
-        })
-        val removal = RemoveAction(fixture.context(fixture.installer), fixture.position)
-        assertEquals(ActionResult.DENIED, fixture.actions.execute(removal))
+        fixture.actions.rule(DamageAction::class.java) { _, _ ->
+            Vote.DENY
+        }
+        val removal = RemoveAction(fixture.position)
+        assertFalse(fixture.actions.runAction(fixture.installer.player, removal).isSuccess)
         fixture.installer.permissions.add("fornaxcitadel.admin")
-        assertEquals(ActionResult.SUCCESS, fixture.actions.execute(removal))
+        assertTrue(fixture.actions.runAction(fixture.installer.player, removal).isSuccess)
         assertNull(fixture.manager.findCitadel(fixture.worldId, 1, 64, 2))
         assertEquals(0, fixture.vanillaBlockChanges)
         val nextAttempt = BlockBreakEvent(fixture.block(), fixture.installer.player)
@@ -98,7 +92,7 @@ class PaperBreakingListenerTest {
 
     @Test
     fun `installer damages reinforcement without skipping mining delay`() {
-        val fixture = PaperTestFixture(permissions = true)
+        val fixture = PaperTestFixture()
         fixture.place()
         val damage = BlockDamageEvent(fixture.installer.player, fixture.block(), BlockFace.UP, fixture.installer.held, false)
 
@@ -116,7 +110,7 @@ class PaperBreakingListenerTest {
 
     @Test
     fun `outsider damages health per completed break and lethal hit breaks the block once after removal`() {
-        val fixture = PaperTestFixture(permissions = true)
+        val fixture = PaperTestFixture()
         var modifierCalls = 0
         fixture.playerDamage.register(PlayerDamageModifier { _, _, _ -> modifierCalls++; 25.0 })
         fixture.place()
@@ -156,7 +150,7 @@ class PaperBreakingListenerTest {
     @Test
     fun `cancelled failed and throwing physical breaks keep reinforcement removed and allow later hits`() {
         for (failure in listOf("cancel before", "cancel after", "false", "throw")) {
-            PaperTestFixture(permissions = true).use { fixture ->
+            PaperTestFixture().use { fixture ->
                 fixture.place()
                 fixture.playerDamage.register(PlayerDamageModifier { _, _, _ -> 100.0 })
                 val performBreak = fixture.stranger.breakBlockHandler
@@ -180,6 +174,7 @@ class PaperBreakingListenerTest {
                 assertEquals(Material.STONE, fixture.block().type, failure)
                 assertEquals(0, fixture.vanillaBlockChanges, failure)
                 assertEquals(1, attempts, failure)
+                assertEquals<Any?>(PaperMessages.defaults().render("breaking.removed"), fixture.stranger.messages.single(), failure)
                 fixture.beforeBreakEvent = {}
                 fixture.afterBreakEvent = {}
                 fixture.stranger.breakBlockHandler = performBreak
@@ -198,13 +193,12 @@ class PaperBreakingListenerTest {
 
     @Test
     fun `block already removed by an action handler is not broken again`() {
-        PaperTestFixture(permissions = true).use { fixture ->
+        PaperTestFixture().use { fixture ->
             fixture.place()
             fixture.playerDamage.register(PlayerDamageModifier { _, _, _ -> 100.0 })
-            fixture.actions.registerHandler(object : ActionHandler<DamageAction> {
-                override val actionClass = DamageAction::class.java
-                override fun handle(action: DamageAction) { fixture.material(Material.AIR) }
-            })
+            fixture.onExecuted(DamageAction::class.java) { _, _ ->
+                fixture.material(Material.AIR)
+            }
 
             val lethal = BlockBreakEvent(fixture.block(), fixture.stranger.player)
             dispatch(fixture.breakingListener, lethal, fixture.plugin)
@@ -230,18 +224,14 @@ class PaperBreakingListenerTest {
 
     @Test
     fun `damage action validators observe vanilla destruction already cancelled`() {
-        val fixture = PaperTestFixture(permissions = true)
+        val fixture = PaperTestFixture()
         fixture.place()
         val event = BlockBreakEvent(fixture.block(), fixture.stranger.player)
         var cancelledDuringValidation: Boolean? = null
-        fixture.actions.registerValidator(object : ActionValidator<DamageAction> {
-            override val actionClass = DamageAction::class.java
-
-            override fun validate(action: DamageAction): ActionValidator.Result {
-                cancelledDuringValidation = event.isCancelled
-                return ActionValidator.Result.Success
-            }
-        })
+        fixture.actions.rule(DamageAction::class.java) { _, _ ->
+            cancelledDuringValidation = event.isCancelled
+            Vote.GRANT
+        }
 
         dispatch(fixture.breakingListener, event, fixture.plugin)
 
@@ -267,7 +257,7 @@ class PaperBreakingListenerTest {
 
     @Test
     fun `installer cannot bypass damage permission rejection`() {
-        val fixture = PaperTestFixture(permissions = true)
+        val fixture = PaperTestFixture()
         fixture.place()
         fixture.installer.permissions.remove("fornaxcitadel.damage")
 
@@ -276,9 +266,7 @@ class PaperBreakingListenerTest {
 
         assertTrue(event.isCancelled)
         assertEquals(100.0, fixture.health())
-        assertEquals(ActionResult.DENIED, fixture.actions.execute(
-            DamageAction(fixture.context(fixture.installer), fixture.position, 100.0)
-        ))
+        assertFalse(fixture.actions.runAction(fixture.installer.player, DamageAction(fixture.position, 100.0)).isSuccess)
         assertEquals(100.0, fixture.health())
     }
 
@@ -298,22 +286,20 @@ class PaperBreakingListenerTest {
 
     @Test
     fun `invulnerable type rejects both Bukkit breaking and direct damage`() {
-        val fixture = PaperTestFixture(permissions = true)
+        val fixture = PaperTestFixture()
         fixture.installer.permissions.add("fornaxcitadel.admin")
         fixture.place(PaperCitadelTypes.INVULNERABLE)
         val event = BlockBreakEvent(fixture.block(), fixture.stranger.player)
         dispatch(fixture.breakingListener, event, fixture.plugin)
         assertTrue(event.isCancelled)
         assertNotNull(fixture.manager.findCitadel(fixture.worldId, 1, 64, 2))
-        assertEquals(ActionResult.DENIED, fixture.actions.execute(
-            DamageAction(fixture.context(fixture.stranger), fixture.position, 100.0)
-        ))
+        assertFalse(fixture.actions.runAction(fixture.stranger.player, DamageAction(fixture.position, 100.0)).isSuccess)
         assertNotNull(fixture.manager.findCitadel(fixture.worldId, 1, 64, 2))
     }
 
     @Test
     fun `damage is recalculated for each player hit but not previews ordinary blocks or cancelled events`() {
-        val fixture = PaperTestFixture(permissions = true)
+        val fixture = PaperTestFixture()
         fixture.place()
         val actors = mutableListOf<java.util.UUID>()
         var installerDamage = 2.0
@@ -348,7 +334,7 @@ class PaperBreakingListenerTest {
 
     @Test
     fun `invalid modifier damage preserves the physical block and reinforcement health`() {
-        val fixture = PaperTestFixture(permissions = true)
+        val fixture = PaperTestFixture()
         fixture.place()
         fixture.playerDamage.register(PlayerDamageModifier { _, _, _ -> Double.NaN })
         val event = BlockBreakEvent(fixture.block(), fixture.installer.player)

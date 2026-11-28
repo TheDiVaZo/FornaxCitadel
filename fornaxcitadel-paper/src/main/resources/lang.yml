@@ -5,7 +5,8 @@ format: MINIMESSAGE
 
 # Each gameplay message independently uses ACTION_BAR, CHAT or NONE.
 # NONE sends nothing to either channel and does not change the action itself.
-# Command responses always use chat. Restart the plugin/server after editing.
+# Commands use chat for input errors and help. Actions use the same feedback for every player entry point.
+# Restart the plugin/server after editing.
 placement:
   invalid-block:
     text: '<red>В этой точке нельзя установить укрепление.</red>'
@@ -108,6 +109,7 @@ commands:
       available: '<green>Подходящих целей рядом: {count}</green>'
       selected: '<green>Целей при активации с учётом лимита: {count}</green>'
   no-permission: '<red>Недостаточно прав.</red>'
+  no-executor: '<red>Для этого действия нет исполнителя. Обратитесь к администратору.</red>'
   error: '<red>Не удалось выполнить команду. Подробности в журнале сервера.</red>'
   saved: '<green>Данные укреплений записаны в загруженные чанки.</green>'
   give:

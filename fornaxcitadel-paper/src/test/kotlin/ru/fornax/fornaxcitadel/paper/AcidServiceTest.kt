@@ -1,5 +1,12 @@
 package ru.fornax.fornaxcitadel.paper
 
+import ru.fornax.fornaxcitadel.core.facade.ActionFacade
+import ru.fornax.fornaxcitadel.paper.config.PaperMessages
+
+import ru.fornax.fornaxcitadel.paper.event.CitadelActionExecutedEvent
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler.Result as Vote
 import org.bukkit.GameMode
 import org.bukkit.Material
 import org.bukkit.block.Block
@@ -7,10 +14,8 @@ import org.bukkit.block.BlockFace
 import ru.fornax.fornaxcitadel.core.citadel.CitadelKind
 import ru.fornax.fornaxcitadel.core.citadel.CitadelOwner
 import ru.fornax.fornaxcitadel.core.facade.CitadelHandle
-import ru.fornax.fornaxcitadel.core.systems.action.Action
-import ru.fornax.fornaxcitadel.core.systems.action.ActionHandler
-import ru.fornax.fornaxcitadel.core.systems.action.ActionResult
-import ru.fornax.fornaxcitadel.core.systems.action.ActionValidator
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.Action
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.Dispatcher.DispatchResult
 import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.modules.acid.AcidAction
 import ru.fornax.fornaxcitadel.modules.health.DamageAction
@@ -38,11 +43,11 @@ class AcidServiceTest {
                 "claimed" -> checkNotNull(f.manager.findCitadel(f.worldId, 1, 64, 2)).putComponent(CitadelOwner::class.java, CitadelOwner(f.stranger.id))
             }
             if (reason == "success") {
-                assertEquals(ActionResult.SUCCESS, activate(f))
+                assertTrue(activate(f).isSuccess)
                 consumed(f)
                 assertFalse(target.isCurrent)
             } else {
-                assertEquals(ActionResult.DENIED, activate(f))
+                assertFalse(activate(f).isSuccess)
                 unchanged(f)
                 assertTrue(target.isCurrent)
                 assertEquals(owner, target.getComponent(CitadelOwner::class.java)?.playerId)
@@ -63,9 +68,9 @@ class AcidServiceTest {
                 if (block === f.block()) assertTrue(targets.all { it.isCurrent })
                 else assertFalse(targets[blocks.indexOf(block)].isCurrent)
             }
-            assertEquals(ActionResult.SUCCESS, activate(f))
+            assertTrue(activate(f).isSuccess)
             assertEquals((listOf(f.block()) + blocks).map { it to true }, f.naturalBreaks)
-            assertTrue(f.calledEvents.isEmpty())
+            assertTrue(f.calledEvents.all { it is CitadelActionExecutedEvent })
             assertTrue(f.playerBreaks.isEmpty())
         }
 
@@ -75,7 +80,7 @@ class AcidServiceTest {
         val block = f.block().getRelative(BlockFace.UP)
         val target = reinforce(f, block, PaperCitadelTypes.INVULNERABLE)
         f.installer.permissions.remove("fornaxcitadel.admin")
-        assertEquals(ActionResult.SUCCESS, activate(f))
+        assertTrue(activate(f).isSuccess)
         assertFalse(target.isCurrent)
         assertTrue(block.isEmpty)
         consumed(f)
@@ -94,7 +99,7 @@ class AcidServiceTest {
             f.materials.register("broken", TestMaterialRegistry(adapter))
             val notified = mutableListOf<Action>()
             f.observeActions { notified.add(it) }
-            assertEquals(ActionResult.DENIED, activate(f))
+            assertFalse(activate(f).isSuccess)
             assertFalse(first.isCurrent)
             assertFalse(target.isCurrent)
             assertFalse(block.isEmpty)
@@ -117,7 +122,7 @@ class AcidServiceTest {
         }
         f.materials.register("broken", TestMaterialRegistry(adapter))
 
-        assertEquals(ActionResult.DENIED, activate(f))
+        assertFalse(activate(f).isSuccess)
         consumed(f)
         assertFalse(first.isCurrent) // Unexpected execution failures do not roll back completed removals.
         assertFalse(block.isEmpty)
@@ -152,8 +157,8 @@ class AcidServiceTest {
                         if (block === retained) refusing.takeUnless { missing }
                         else f.dismantleMaterials.getTypeOrNull(block)
                 }
-                withMaterials(f, materials) { acid ->
-                    assertEquals(ActionResult.SUCCESS, acid.activate(f.installer.player, f.block()))
+                withAcidService(f, materials) { actions, _ ->
+                    assertTrue(actions.runAction(f.installer.player, AcidAction(f.position)).isSuccess)
 
                     assertFalse(source.isCurrent || first.isCurrent || second.isCurrent)
                     assertEquals(retainedType, retained.type)
@@ -168,7 +173,7 @@ class AcidServiceTest {
                     assertEquals(if (retainSource) 2 else 1, items.count { it == Material.COBBLESTONE })
                     assertEquals(if (retainSource) 0 else 1, items.count { it == Material.DIAMOND_BLOCK })
                     val drops = f.droppedItems.size
-                    assertEquals(ActionResult.DENIED, acid.activate(f.installer.player, f.block()))
+                    assertFalse(actions.runAction(f.installer.player, AcidAction(f.position)).isSuccess)
                     assertEquals(drops, f.droppedItems.size)
                     assertEquals(2, f.vanillaBlockChanges)
                 }
@@ -184,8 +189,8 @@ class AcidServiceTest {
             override fun getTypeOrNull(block: Block): MaterialAdapter? =
                 if (block === targetBlock) null else f.dismantleMaterials.getTypeOrNull(block)
         }
-        withMaterials(f, materials) { acid ->
-            assertEquals(ActionResult.SUCCESS, acid.activate(f.installer.player, f.block()))
+        withAcidService(f, materials) { actions, _ ->
+            assertTrue(actions.runAction(f.installer.player, AcidAction(f.position)).isSuccess)
         }
         consumed(f)
         assertFalse(target.isCurrent)
@@ -206,8 +211,8 @@ class AcidServiceTest {
                 }
             }
         }
-        withMaterials(f, materials) { acid ->
-            assertEquals(ActionResult.SUCCESS, acid.activate(f.installer.player, f.block()))
+        withAcidService(f, materials) { actions, _ ->
+            assertTrue(actions.runAction(f.installer.player, AcidAction(f.position)).isSuccess)
         }
         consumed(f)
         assertTrue(target.isEmpty)
@@ -220,7 +225,7 @@ class AcidServiceTest {
         for (face in faces) fixture().use { f ->
             val target = f.block().getRelative(face)
             val reinforcement = reinforce(f, target)
-            assertEquals(ActionResult.SUCCESS, activate(f), face.name)
+            assertTrue(activate(f).isSuccess, face.name)
             assertFalse(reinforcement.isCurrent)
             assertTrue(target.isEmpty)
             assertTrue(f.block().isEmpty)
@@ -233,7 +238,7 @@ class AcidServiceTest {
         for (first in faces.indices) for (second in first + 1 until faces.size) fixture(Material.DIAMOND_BLOCK).use { f ->
             val firstTarget = reinforce(f, f.block().getRelative(faces[first]))
             val secondTarget = reinforce(f, f.block().getRelative(faces[second]))
-            assertEquals(ActionResult.SUCCESS, activate(f))
+            assertTrue(activate(f).isSuccess)
             assertFalse(firstTarget.isCurrent)
             assertFalse(secondTarget.isCurrent)
         }
@@ -250,9 +255,9 @@ class AcidServiceTest {
                     val info = assertIs<AcidResult.Information>(f.acidService!!.inspect(f.installer.player, f.block()))
                     assertEquals(6, info.availableTargets)
                     assertEquals(limit, info.selectedTargets)
-                    assertTrue(f.calledEvents.isEmpty())
+                    assertTrue(f.calledEvents.all { it is CitadelActionExecutedEvent })
                     assertEquals(0, f.vanillaBlockChanges)
-                    assertEquals(ActionResult.SUCCESS, activate(f))
+                    assertTrue(activate(f).isSuccess)
                     assertEquals(List(6) { it >= limit }, handles.map { it.isCurrent })
                     assertTrue(diagonal.isCurrent)
                     assertEquals((listOf(f.block()) + neighbors.take(limit)).map { it to true }, f.naturalBreaks)
@@ -273,7 +278,7 @@ class AcidServiceTest {
         val info = assertIs<AcidResult.Information>(f.acidService!!.inspect(f.installer.player, f.block()))
         assertEquals(3, info.availableTargets)
         assertEquals(2, info.selectedTargets)
-        assertEquals(ActionResult.SUCCESS, activate(f))
+        assertTrue(activate(f).isSuccess)
         assertFalse(high.isCurrent)
         assertFalse(protected.isCurrent)
         assertTrue(stale.isCurrent)
@@ -287,16 +292,16 @@ class AcidServiceTest {
             val target = if (high) reinforce(f, f.block().getRelative(BlockFace.UP), Key("fornaxcitadel", "reinforced_heavy")) else null
             if (vetoed) f.vetoActivation()
             if (vetoed) {
-                assertEquals(ActionResult.DENIED, activate(f))
+                assertFalse(activate(f).isSuccess)
                 unchanged(f)
                 assertTrue(f.droppedItems.isEmpty())
             } else {
-                assertEquals(ActionResult.SUCCESS, activate(f))
+                assertTrue(activate(f).isSuccess)
                 consumed(f)
                 val expectedDrops = if (high) listOf(Material.GOLD_BLOCK, Material.COBBLESTONE) else listOf(Material.GOLD_BLOCK)
                 assertEquals(expectedDrops, f.droppedItems.map { it.second.type })
             }
-            assertTrue(f.calledEvents.isEmpty())
+            assertTrue(f.calledEvents.all { it is CitadelActionExecutedEvent })
             if (target != null) assertEquals(vetoed, target.isCurrent)
         }
     }
@@ -305,29 +310,30 @@ class AcidServiceTest {
     fun `material and reinforcement are both required and disabled types preserve data`() {
         fixture().use { f ->
             f.material(Material.STONE)
-            assertEquals(ActionResult.DENIED, activate(f))
+            assertEquals(DispatchResult.Failed.EXECUTOR_FAILED, activate(f))
             f.material(Material.GOLD_BLOCK)
             val own = assertNotNull(f.citadels.findProtecting(f.position))
             f.coreGameplay.remove.remove(own)
-            assertEquals(ActionResult.DENIED, activate(f))
+            assertEquals(DispatchResult.Failed.ABSTAIN, activate(f))
+            f.installer.permissions.add("fornaxcitadel.admin")
+            assertEquals(DispatchResult.Failed.EXECUTOR_FAILED, activate(f))
+            assertEquals<Any?>(PaperMessages.defaults().render("commands.acid.not-reinforced"), f.installer.chatMessages.last())
             assertEquals(Material.GOLD_BLOCK, f.block().type)
         }
         fixture(settings = AcidSettings(types = listOf(AcidType("off", Material.GOLD_BLOCK, 1, 2.0, false)))).use { f ->
-            assertEquals(ActionResult.DENIED, activate(f))
+            assertEquals(DispatchResult.Failed.EXECUTOR_FAILED, activate(f))
             unchanged(f)
         }
     }
 
     @Test
-    fun `only reinforcement owner can activate including administrators`() = fixture().use { f ->
+    fun `a stranger needs admin approval to activate another owner's acid`() = fixture().use { f ->
         val target = reinforce(f, f.block().getRelative(BlockFace.UP))
-        f.stranger.permissions.add("fornaxcitadel.admin")
-        assertEquals(ActionResult.DENIED, f.acidService!!.activate(f.stranger.player, f.block()))
+        assertFalse(f.actions.runAction(f.stranger.player, AcidAction(f.position)).isSuccess)
         unchanged(f)
-        val acid = assertNotNull(f.citadels.findProtecting(f.position))
-        acid.editComponent(CitadelOwner::class.java) { it.playerId = f.stranger.id }
-        assertEquals(ActionResult.DENIED, activate(f))
-        assertEquals(ActionResult.SUCCESS, f.acidService.activate(f.stranger.player, f.block()))
+        f.stranger.permissions.remove("fornaxcitadel.acid")
+        f.stranger.permissions.add("fornaxcitadel.admin")
+        assertTrue(f.actions.runAction(f.stranger.player, AcidAction(f.position)).isSuccess)
         consumed(f)
         assertFalse(target.isCurrent)
     }
@@ -336,7 +342,7 @@ class AcidServiceTest {
     fun `own and foreign targets are equally eligible`() {
         for (owner in listOf(false, true)) fixture().use { f ->
             val target = reinforce(f, f.block().getRelative(BlockFace.UP), player = if (owner) f.installer else f.stranger)
-            assertEquals(ActionResult.SUCCESS, activate(f))
+            assertTrue(activate(f).isSuccess)
             assertFalse(target.isCurrent)
         }
     }
@@ -351,7 +357,7 @@ class AcidServiceTest {
             acid.editComponent(Maturing::class.java) { it.startedAtMillis = System.currentTimeMillis() - 900_000 }
             assertEquals(Duration.ofMinutes(10), f.coreGameplay.maturation.findDefinition(PaperCitadelTypes.MATURING)?.duration)
             assertFalse(f.coreGameplay.maturation.isMature(acid))
-            assertEquals(ActionResult.DENIED, activate(f))
+            assertFalse(activate(f).isSuccess)
             unchanged(f)
             val incoming = f.coreGameplay.maturation.progress(acid)
             assertTrue(incoming in 0.74..0.76)
@@ -359,9 +365,9 @@ class AcidServiceTest {
             f.manager.loadChunk(f.worldId, 0, 0).join()
             val restored = assertNotNull(f.citadels.findProtecting(f.position))
             assertEquals(maturity.startedAtMillis, restored.getComponent(Maturing::class.java)?.startedAtMillis)
-            assertEquals(ActionResult.DENIED, activate(f))
+            assertFalse(activate(f).isSuccess)
             restored.editComponent(Maturing::class.java) { it.startedAtMillis = 0 }
-            assertEquals(ActionResult.SUCCESS, activate(f))
+            assertTrue(activate(f).isSuccess)
             consumed(f)
             assertNull(f.citadels.findProtecting(target.testPosition()))
         }
@@ -377,7 +383,7 @@ class AcidServiceTest {
                     first.editComponent(CitadelKind::class.java) { it.definitionKey = PaperCitadelTypes.INVULNERABLE }
                 }
             }
-            assertEquals(ActionResult.SUCCESS, activate(f))
+            assertTrue(activate(f).isSuccess)
             consumed(f)
             assertFalse(first.isCurrent)
             assertFalse(second.isCurrent)
@@ -389,17 +395,14 @@ class AcidServiceTest {
     fun `inspection and activation do not dispatch damage actions`() = fixture().use { f ->
         val target = reinforce(f, f.block().getRelative(BlockFace.UP))
         val validated = mutableListOf<DamageAction>()
-        f.actions.registerValidator(object : ActionValidator<DamageAction> {
-            override val actionClass = DamageAction::class.java
-            override fun validate(action: DamageAction): ActionValidator.Result {
-                validated.add(action)
-                return ActionValidator.Result.Neutral
-            }
-        })
+        f.actions.rule(DamageAction::class.java) { _, action ->
+            validated.add(action)
+            Vote.ABSTAIN
+        }
 
         val info = assertIs<AcidResult.Information>(f.acidService!!.inspect(f.installer.player, f.block()))
         assertEquals(1, info.selectedTargets)
-        assertEquals(ActionResult.SUCCESS, activate(f))
+        assertTrue(activate(f).isSuccess)
         assertFalse(target.isCurrent)
         assertTrue(validated.isEmpty())
     }
@@ -411,11 +414,11 @@ class AcidServiceTest {
         val second = reinforce(f, f.block().getRelative(BlockFace.DOWN))
         var replacement: CitadelHandle? = null
         f.afterNaturalBreak = { if (it === f.block()) {
-            assertEquals(ActionResult.SUCCESS, f.coreGameplay.remove.remove(first))
+            assertTrue(f.coreGameplay.remove.remove(first))
             replacement = f.placeExact(firstBlock)
         } }
 
-        assertEquals(ActionResult.SUCCESS, activate(f))
+        assertTrue(activate(f).isSuccess)
         consumed(f)
         assertTrue(assertNotNull(replacement).isCurrent)
         assertFalse(firstBlock.isEmpty)
@@ -430,7 +433,7 @@ class AcidServiceTest {
         val block = f.block().getRelative(BlockFace.UP)
         f.installer.permissions.add("fornaxcitadel.admin")
         val target = reinforce(f, block, PaperCitadelTypes.INVULNERABLE)
-        assertEquals(ActionResult.SUCCESS, activate(f))
+        assertTrue(activate(f).isSuccess)
         consumed(f)
         assertFalse(target.isCurrent)
         assertEquals(listOf(f.block() to true, block to true), f.naturalBreaks)
@@ -441,10 +444,10 @@ class AcidServiceTest {
     fun `repeat and nested activations cannot reuse the source`() = fixture().use { f ->
         val target = f.block().getRelative(BlockFace.UP)
         reinforce(f, target)
-        f.beforeNaturalBreak = { assertEquals(ActionResult.DENIED, activate(f)) }
-        assertEquals(ActionResult.SUCCESS, activate(f))
+        f.beforeNaturalBreak = { assertFalse(activate(f).isSuccess) }
+        assertTrue(activate(f).isSuccess)
         val drops = f.droppedItems.size
-        assertEquals(ActionResult.DENIED, activate(f))
+        assertFalse(activate(f).isSuccess)
         assertEquals(drops, f.droppedItems.size)
         assertEquals(2, f.vanillaBlockChanges)
     }
@@ -455,10 +458,10 @@ class AcidServiceTest {
         f.material(Material.NETHERITE_BLOCK, other.testPosition())
         reinforce(f, other)
         val distant = reinforce(f, f.block(1, 66, 2))
-        assertEquals(ActionResult.SUCCESS, activate(f))
+        assertTrue(activate(f).isSuccess)
         assertTrue(distant.isCurrent)
         assertEquals(listOf(f.block() to true, other to true), f.naturalBreaks)
-        assertTrue(f.calledEvents.isEmpty())
+        assertTrue(f.calledEvents.all { it is CitadelActionExecutedEvent })
     }
 
     @Test
@@ -467,7 +470,7 @@ class AcidServiceTest {
             val target = f.block().getRelative(BlockFace.UP)
             reinforce(f, target)
             f.installer.gameMode = mode
-            assertEquals(ActionResult.SUCCESS, activate(f))
+            assertTrue(activate(f).isSuccess)
             assertEquals(listOf(Material.GOLD_BLOCK, Material.COBBLESTONE), f.droppedItems.map { it.second.type })
             assertTrue(f.playerBreaks.isEmpty())
             assertEquals(listOf(f.block() to true, target to true), f.naturalBreaks)
@@ -480,12 +483,12 @@ class AcidServiceTest {
         f.material(Material.GOLD_BLOCK, acidBlock.testPosition())
         reinforce(f, acidBlock)
         val target = reinforce(f, acidBlock.getRelative(BlockFace.UP))
-        assertEquals(ActionResult.DENIED, f.acidService!!.activate(f.installer.player, acidBlock))
+        assertFalse(f.actions.runAction(f.installer.player, AcidAction(acidBlock.testPosition())).isSuccess)
         assertTrue(target.isCurrent)
         assertEquals(0, f.vanillaBlockChanges)
-        assertTrue(f.calledEvents.isEmpty())
+        assertTrue(f.calledEvents.all { it is CitadelActionExecutedEvent })
         f.loadedWorldChunks.add(1 to 0) // World loaded but reinforcement storage absent is equally unknown.
-        assertEquals(ActionResult.DENIED, f.acidService.activate(f.installer.player, acidBlock))
+        assertFalse(f.actions.runAction(f.installer.player, AcidAction(acidBlock.testPosition())).isSuccess)
     }
 
     @Test
@@ -495,7 +498,7 @@ class AcidServiceTest {
         f.afterNaturalBreak = { if (it === f.block()) {
             target.editComponent(CitadelKind::class.java) { kind -> kind.definitionKey = Key("fornaxcitadel", "reinforced_heavy") }
         } }
-        assertEquals(ActionResult.SUCCESS, activate(f))
+        assertTrue(activate(f).isSuccess)
         assertFalse(target.isCurrent)
         consumed(f)
         assertEquals(listOf(f.block() to true, block to true), f.naturalBreaks)
@@ -506,11 +509,11 @@ class AcidServiceTest {
     fun `main thread requirement and unknown owner fail closed`() = fixture().use { f ->
         reinforce(f, f.block().getRelative(BlockFace.UP))
         f.mainThread = false
-        assertEquals(ActionResult.DENIED, activate(f))
+        assertFalse(activate(f).isSuccess)
         f.mainThread = true
         val acid = assertNotNull(f.citadels.findProtecting(f.position))
         acid.editComponent(CitadelOwner::class.java) { it.playerId = java.util.UUID(0, 0) }
-        assertEquals(ActionResult.DENIED, activate(f))
+        assertFalse(activate(f).isSuccess)
         unchanged(f)
     }
 
@@ -525,7 +528,7 @@ class AcidServiceTest {
             notified.add(action)
             removedAtNotification = handles.none { it.isCurrent } && blocks.all { it.isEmpty }
         }
-        assertEquals(ActionResult.SUCCESS, activate(f))
+        assertTrue(activate(f).isSuccess)
         assertIs<AcidAction>(notified.single())
         assertTrue(removedAtNotification)
     }
@@ -549,7 +552,7 @@ class AcidServiceTest {
         f.materials.register("custom", TestMaterialRegistry(adapter))
         assertIs<AcidResult.Information>(f.acidService!!.inspect(f.installer.player, f.block()))
         assertEquals(0, breaks)
-        assertEquals(ActionResult.SUCCESS, activate(f))
+        assertTrue(activate(f).isSuccess)
         assertEquals(1, breaks)
         assertEquals(2, f.droppedItems.single { it.second.type == Material.PAPER }.second.amount)
         assertEquals(2, f.droppedItems.size)
@@ -567,20 +570,15 @@ class AcidServiceTest {
             f.manager.unloadChunk(f.worldId, 0, 0).join()
             f.manager.loadChunk(f.worldId, 0, 0).join()
             val settings = AcidSettings(types = listOf(AcidType("changed", Material.GOLD_BLOCK, 2, 1.0)))
-            val service = AcidService(
-                f.plugin, f.actionFacade, f.citadels, f.coreGameplay.maturationFacade,
-                f.citadelTypes, f.dismantleMaterials, f.materialPlacement, AcidRegistry(settings)
-            )
-            service.enable()
-            try {
+            withAcidService(f, f.dismantleMaterials, settings) { actions, service ->
                 val info = assertIs<AcidResult.Information>(service.inspect(f.installer.player, f.block()))
                 assertTrue(info.mature)
                 assertEquals(2, info.selectedTargets)
                 assertEquals("changed", info.type.id)
                 assertEquals(startedAt, info.reinforcement.getComponent(Maturing::class.java)?.startedAtMillis)
-                assertEquals(ActionResult.SUCCESS, service.activate(f.installer.player, f.block()))
+                assertTrue(actions.runAction(f.installer.player, AcidAction(f.position)).isSuccess)
                 targets.forEach { assertNull(f.citadels.findProtecting(it.testPosition())) }
-            } finally { service.disable() }
+            }
         }
 
     @Test
@@ -599,7 +597,7 @@ class AcidServiceTest {
 
             val restored = assertNotNull(f.citadels.findProtecting(f.position))
             assertEquals(0.375, maturation.progress(restored), 0.01)
-            assertEquals(ActionResult.DENIED, activate(f))
+            assertFalse(activate(f).isSuccess)
             assertTrue(maturation.unregisterDefinition(PaperCitadelTypes.MATURING))
             maturation.registerDefinition(PaperCitadelTypes.MATURING,
                 MaturationDefinition(Duration.ofMinutes(5), 2.0))
@@ -622,13 +620,13 @@ class AcidServiceTest {
         val restored = assertNotNull(f.citadels.findProtecting(f.position))
         assertEquals(startedAt, restored.getComponent(Maturing::class.java)?.startedAtMillis)
         assertFalse(f.coreGameplay.maturation.isMature(restored))
-        assertEquals(ActionResult.DENIED, activate(f))
+        assertFalse(activate(f).isSuccess)
         unchanged(f)
     }
 
     private fun fixture(material: Material = Material.GOLD_BLOCK, settings: AcidSettings? = AcidSettings(),
                         sourceType: Key = PaperCitadelTypes.REINFORCED) = PaperTestFixture(
-        permissions = true, acidSettings = settings, citadelSettings = CitadelTypesSettings()
+        acidSettings = settings, citadelSettings = CitadelTypesSettings()
     ).apply {
         material(material)
         place(sourceType)
@@ -636,35 +634,25 @@ class AcidServiceTest {
 
     private fun reinforce(f: PaperTestFixture, block: Block, type: Key = PaperCitadelTypes.REINFORCED,
                           player: TestPlayer = f.installer): CitadelHandle {
-        assertEquals(ActionResult.SUCCESS, f.actions.execute(PlaceAction(f.context(player), block.testPosition(), type)))
+        assertTrue(f.actions.runAction(player.player, PlaceAction(block.testPosition(), type)).isSuccess)
         return assertNotNull(f.citadels.findProtecting(block.testPosition()))
     }
 
     private fun PaperTestFixture.vetoActivation() {
-        actions.registerValidator(object : ActionValidator<AcidAction> {
-            override val actionClass = AcidAction::class.java
-            override fun validate(action: AcidAction) = ActionValidator.Result.Rejected
-        })
+        actions.rule(AcidAction::class.java) { _, _ ->
+            Vote.DENY
+        }
     }
 
     private fun PaperTestFixture.observeActions(record: (Action) -> Unit) {
-        actionFacade.registerHandler(object : ActionHandler<Action> {
-            override val actionClass = Action::class.java
-            override fun handle(action: Action) = record(action)
-        })
+        onExecuted(Action::class.java) { _, action ->
+            record(action)
+        }
     }
 
-    private fun withMaterials(f: PaperTestFixture, materials: MaterialRegistry, body: (AcidService) -> Unit) {
-        check(f.acidService == null)
-        val service = AcidService(
-            f.plugin, f.actionFacade, f.citadels, f.coreGameplay.maturationFacade,
-            f.citadelTypes, materials, f.materialPlacement, AcidRegistry(AcidSettings())
-        )
-        service.enable()
-        try { body(service) } finally { service.disable() }
-    }
 
-    private fun activate(f: PaperTestFixture) = f.acidService!!.activate(f.installer.player, f.block())
+
+    private fun activate(f: PaperTestFixture) = f.actions.runAction(f.installer.player, AcidAction(f.position))
     private fun unchanged(f: PaperTestFixture) {
         assertEquals(0, f.vanillaBlockChanges)
         assertFalse(f.block().isEmpty)
@@ -675,4 +663,20 @@ class AcidServiceTest {
         assertNull(f.citadels.findProtecting(f.position))
     }
     private val faces = listOf(BlockFace.UP, BlockFace.DOWN, BlockFace.NORTH, BlockFace.SOUTH, BlockFace.EAST, BlockFace.WEST)
+}
+
+internal fun withAcidService(
+    f: PaperTestFixture,
+    materials: MaterialRegistry,
+    settings: AcidSettings = AcidSettings(),
+    body: (ActionFacade, AcidService) -> Unit
+) {
+    check(f.acidService == null)
+    val actions = ActionFacade(f.publisher)
+    val service = AcidService(f.plugin, f.citadels, f.coreGameplay.maturationFacade, f.citadelTypes,
+        materials, f.materialPlacement, AcidRegistry(settings))
+    PaperActionRegistration(f.plugin, PaperMessages.defaults(), actions, f.coreGameplay, f.citadels, f.placementService,
+        f.dismantleService, f.repairService, f.upgradeService, service, true).register()
+    service.enable()
+    try { body(actions, service) } finally { service.disable() }
 }

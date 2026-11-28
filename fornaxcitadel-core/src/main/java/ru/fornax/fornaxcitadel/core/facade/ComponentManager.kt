@@ -12,7 +12,6 @@ import ru.fornax.fornaxcitadel.core.storage.CitadelEntity
 import ru.fornax.fornaxcitadel.core.storage.CitadelStorage
 import ru.fornax.fornaxcitadel.core.storage.WXZCord
 import ru.fornax.fornaxcitadel.core.storage.nonCancellingView
-import ru.fornax.fornaxcitadel.core.systems.action.ActionResult
 import ru.fornax.fornaxcitadel.core.util.Key
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
@@ -40,19 +39,19 @@ class ComponentManager(
     }
 
     /**
-     * Low-level creation used by the placement service after its validators and initializers.
+     * Low-level creation used by the placement service after authorization and initialization.
      * All types are checked before insertion. A successful call consumes the draft and marks
-     * the loaded chunk dirty. This method does not notify action handlers.
+     * the loaded chunk dirty.
      */
-    fun createCitadel(draft: MutableCitadelDraft): ActionResult {
+    fun createCitadel(draft: MutableCitadelDraft): Boolean {
         val prepared = draft.componentsForCommit().map { (componentClass, component) ->
             prepareComponent(componentClass, component)
         }
         val position = draft.position
         val chunk = findChunk(position.world, position.x, position.y, position.z)
-            ?: return ActionResult.DENIED
+            ?: return false
         if (chunk.getCitadel(position.x and 15, position.y, position.z and 15) != null) {
-            return ActionResult.DENIED
+            return false
         }
 
         val entity = chunk.putCitadel(position.x and 15, position.y, position.z and 15)
@@ -63,7 +62,7 @@ class ComponentManager(
             chunk.removeCitadel(position.x and 15, position.y, position.z and 15)
             throw failure
         }
-        return ActionResult.SUCCESS
+        return true
     }
 
     fun findCitadel(world: UUID, x: Int, y: Int, z: Int): CitadelHandle? {

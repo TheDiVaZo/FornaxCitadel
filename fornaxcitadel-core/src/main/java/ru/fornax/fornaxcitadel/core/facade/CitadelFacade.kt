@@ -6,13 +6,12 @@ import ru.fornax.fornaxcitadel.core.citadel.MutableCitadelDraft
 import ru.fornax.fornaxcitadel.core.component.Component
 import ru.fornax.fornaxcitadel.core.resolver.CitadelResolutionUnavailableException
 import ru.fornax.fornaxcitadel.core.resolver.CitadelResolver
-import ru.fornax.fornaxcitadel.core.systems.action.ActionResult
 import ru.fornax.fornaxcitadel.core.util.Key
 import java.util.UUID
 
 /**
  * Resolves gameplay positions and accesses their reinforcement on the owning game thread.
- * External callers request changes through [ActionFacade] so their actions pass validation.
+ * External callers request changes through [ActionFacade] for authorization and notification.
  */
 class CitadelFacade(
     private val componentManager: ComponentManager,
@@ -34,6 +33,13 @@ class CitadelFacade(
             requireAvailable(candidate)
             findExact(candidate)
         }
+    }
+
+    /** Returns a current target only when its protection data can be read without loading a chunk. */
+    fun findAvailableProtecting(position: CitadelPosition): CitadelHandle? = try {
+        findProtecting(position)
+    } catch (_: CitadelResolutionUnavailableException) {
+        null
     }
 
     /** Looks up the stored reinforcement at these exact coordinates. Unavailable positions return null. */
@@ -65,21 +71,32 @@ class CitadelFacade(
      * at the resolved position and may only fill its draft. It must not mutate the world or storage.
      * Callback/commit failures propagate without publishing a partially initialized reinforcement.
      */
-    fun createCitadel(position: CitadelPosition, fillDraft: (CitadelDraft) -> Unit): CitadelHandle? {
-        if (!isSupported(position)) return null
+    fun createCitadel(position: CitadelPosition, fillDraft: (CitadelDraft) -> Unit): CitadelHandle? =
+        createCitadel(position, { true }, fillDraft)
+
+    internal fun createCitadel(
+        position: CitadelPosition,
+        canReinforce: (CitadelPosition) -> Boolean,
+        fillDraft: (CitadelDraft) -> Unit
+    ): CitadelHandle? {
+        val responsible = findPlacementPosition(position) ?: return null
+        if (!canReinforce(responsible)) return null
+        val draft = MutableCitadelDraft(responsible)
+        fillDraft(draft)
+        // A draft does not reserve storage. Keep the chosen position, but recheck before publishing.
+        if (!canCreate(position, responsible)) return null
+        if (!componentManager.createCitadel(draft)) return null
+        return checkNotNull(findExact(responsible))
+    }
+
+    /** The loaded, unoccupied location where placement at [position] would create a reinforcement. */
+    private fun findPlacementPosition(position: CitadelPosition): CitadelPosition? {
         val responsible = try {
             getResponsiblePosition(position)
         } catch (_: CitadelResolutionUnavailableException) {
             return null
         }
-        if (!canCreate(position, responsible)) return null
-
-        val draft = MutableCitadelDraft(responsible)
-        fillDraft(draft)
-        // A draft does not reserve storage. Keep the chosen position, but recheck before publishing.
-        if (!canCreate(position, responsible)) return null
-        if (componentManager.createCitadel(draft) != ActionResult.SUCCESS) return null
-        return checkNotNull(findExact(responsible))
+        return responsible.takeIf { canCreate(position, it) }
     }
 
     private fun canCreate(source: CitadelPosition, responsible: CitadelPosition): Boolean = try {

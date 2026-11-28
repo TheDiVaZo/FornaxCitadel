@@ -1,26 +1,28 @@
 package ru.fornax.fornaxcitadel.paper.action
 
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler.Result
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.CitadelAction
+import org.bukkit.entity.Player
+import org.bukkit.Server
 import ru.fornax.fornaxcitadel.core.citadel.CitadelOwner
 import ru.fornax.fornaxcitadel.core.facade.ReadableCitadelFacade
 import ru.fornax.fornaxcitadel.core.resolver.CitadelResolutionUnavailableException
-import ru.fornax.fornaxcitadel.core.systems.action.Action
-import ru.fornax.fornaxcitadel.core.systems.action.ActionValidator
 
-/** Rejects unowned targets; other authorizers may grant access to another player's reinforcement. */
-internal class OwnerActionValidator<T : Action>(
-    override val actionClass: Class<T>,
-    private val citadels: ReadableCitadelFacade,
-    private val unavailableResult: ActionValidator.Result = ActionValidator.Result.Neutral
-) : ActionValidator<T> {
-    override fun validate(action: T): ActionValidator.Result {
+/** Owners and administrators authorize these actions independently of other handlers. */
+internal class OwnerActionValidator(
+    private val server: Server,
+    private val citadels: ReadableCitadelFacade
+) : ActionHandler<Player, CitadelAction> {
+    override fun handle(source: Player, action: CitadelAction): Result {
+        if (source.hasPermission("fornaxcitadel.admin")) return Result.GRANT
+        if (!server.isPrimaryThread) return Result.ABSTAIN
         val citadel = try {
             citadels.findProtecting(action.position)
         } catch (_: CitadelResolutionUnavailableException) {
-            return unavailableResult
-        } ?: return ActionValidator.Result.Neutral
-        val owner = citadel.getComponent(CitadelOwner::class.java) ?: return ActionValidator.Result.Rejected
-        val player = (action.context.source as? PlayerSource)?.player ?: return ActionValidator.Result.Neutral
-        return if (owner.playerId == player.uniqueId) ActionValidator.Result.Success
-        else ActionValidator.Result.Neutral
+            return Result.ABSTAIN
+        }
+        val owner = citadel?.getComponent(CitadelOwner::class.java)
+        return if (owner?.playerId == source.uniqueId) Result.GRANT else Result.ABSTAIN
     }
 }

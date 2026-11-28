@@ -1,6 +1,7 @@
 package ru.fornax.fornaxcitadel.paper
 
 import org.bukkit.NamespacedKey
+import org.bukkit.entity.Player
 import org.bukkit.event.world.ChunkLoadEvent
 import org.bukkit.event.world.ChunkUnloadEvent
 import org.bukkit.event.world.WorldUnloadEvent
@@ -13,7 +14,7 @@ import ru.fornax.fornaxcitadel.core.citadel.CitadelDefinitionRegistry
 import ru.fornax.fornaxcitadel.core.citadel.CitadelKind
 import ru.fornax.fornaxcitadel.core.component.TypeManager
 import ru.fornax.fornaxcitadel.core.facade.ActionFacade
-import ru.fornax.fornaxcitadel.core.facade.ActionManager
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler.Result
 import ru.fornax.fornaxcitadel.core.facade.CitadelFacade
 import ru.fornax.fornaxcitadel.core.facade.ComponentManager
 import ru.fornax.fornaxcitadel.core.scheduler.Scheduler
@@ -22,7 +23,6 @@ import ru.fornax.fornaxcitadel.core.storage.ChunkBackendLifecycleCoordinator
 import ru.fornax.fornaxcitadel.core.storage.ChunkCord
 import ru.fornax.fornaxcitadel.core.storage.ChunkCordSnapshot
 import ru.fornax.fornaxcitadel.core.storage.WXZCord
-import ru.fornax.fornaxcitadel.core.systems.action.ActionResult
 import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.modules.health.DamageAction
 import ru.fornax.fornaxcitadel.modules.health.Health
@@ -93,8 +93,7 @@ class PaperChunkPersistenceTest {
         }
 
         fixture.startWith(addon)
-        assertEquals(ActionResult.SUCCESS, fixture.actions.execute(PlaceAction(
-            fixture.paper.context(fixture.paper.installer), fixture.paper.position, type)))
+        assertTrue(fixture.actions.runAction(fixture.paper.installer.player, PlaceAction(fixture.paper.position, type)).isSuccess)
         val placed = assertNotNull(fixture.citadels.findExact(fixture.paper.position))
         assertEquals(15.0, fixture.coreGameplay.healthFacade.currentHealth(placed))
         assertEquals(Duration.ZERO, fixture.coreGameplay.maturationFacade.findDefinition(type)?.duration)
@@ -135,9 +134,7 @@ class PaperChunkPersistenceTest {
     fun `world unload writes pending PDC and detaches all chunks before world disappearance`() {
         val fixture = Fixture()
         fixture.service.enable()
-        assertEquals(ActionResult.SUCCESS, fixture.actions.execute(PlaceAction(
-            fixture.paper.context(fixture.paper.installer), fixture.paper.position, PaperCitadelTypes.REINFORCED
-        )))
+        assertTrue(fixture.actions.runAction(fixture.paper.installer.player, PlaceAction(fixture.paper.position, PaperCitadelTypes.REINFORCED)).isSuccess)
         val event = WorldUnloadEvent(fixture.paper.world)
 
         dispatch(fixture.listener, event, fixture.paper.plugin)
@@ -156,9 +153,7 @@ class PaperChunkPersistenceTest {
     fun `late cancellation of world unload restores core from the saved PDC`() {
         val fixture = Fixture()
         fixture.service.enable()
-        assertEquals(ActionResult.SUCCESS, fixture.actions.execute(PlaceAction(
-            fixture.paper.context(fixture.paper.installer), fixture.paper.position, PaperCitadelTypes.REINFORCED
-        )))
+        assertTrue(fixture.actions.runAction(fixture.paper.installer.player, PlaceAction(fixture.paper.position, PaperCitadelTypes.REINFORCED)).isSuccess)
         val event = WorldUnloadEvent(fixture.paper.world)
         dispatch(fixture.listener, event, fixture.paper.plugin)
         event.isCancelled = true
@@ -186,12 +181,8 @@ class PaperChunkPersistenceTest {
     fun `dirty unload synchronously writes PDC before unregister and reload restores type and damage`() {
         val fixture = Fixture()
         fixture.service.enable()
-        assertEquals(ActionResult.SUCCESS, fixture.actions.execute(PlaceAction(
-            fixture.paper.context(fixture.paper.installer), fixture.paper.position, PaperCitadelTypes.REINFORCED
-        )))
-        assertEquals(ActionResult.SUCCESS, fixture.actions.execute(DamageAction(
-            fixture.paper.context(fixture.paper.stranger), fixture.paper.position, 25.0
-        )))
+        assertTrue(fixture.actions.runAction(fixture.paper.installer.player, PlaceAction(fixture.paper.position, PaperCitadelTypes.REINFORCED)).isSuccess)
+        assertTrue(fixture.actions.runAction(fixture.paper.stranger.player, DamageAction(fixture.paper.position, 25.0)).isSuccess)
         val oldHandle = assertNotNull(fixture.manager.findCitadel(fixture.paper.worldId, 1, 64, 2))
         val unload = ChunkUnloadEvent(fixture.paper.chunk, false)
 
@@ -254,9 +245,7 @@ class PaperChunkPersistenceTest {
     fun `shutdown writes dirty state inline and releases backend chunk references`() {
         val fixture = Fixture()
         fixture.service.enable()
-        assertEquals(ActionResult.SUCCESS, fixture.actions.execute(PlaceAction(
-            fixture.paper.context(fixture.paper.installer), fixture.paper.position, PaperCitadelTypes.REINFORCED
-        )))
+        assertTrue(fixture.actions.runAction(fixture.paper.installer.player, PlaceAction(fixture.paper.position, PaperCitadelTypes.REINFORCED)).isSuccess)
         fixture.paper.enabled = false
 
         fixture.closeStorage()
@@ -296,9 +285,7 @@ class PaperChunkPersistenceTest {
     fun `different Bukkit wrappers share pending save status and unload registration`() {
         val fixture = Fixture()
         fixture.service.enable()
-        assertEquals(ActionResult.SUCCESS, fixture.actions.execute(PlaceAction(
-            fixture.paper.context(fixture.paper.installer), fixture.paper.position, PaperCitadelTypes.REINFORCED
-        )))
+        assertTrue(fixture.actions.runAction(fixture.paper.installer.player, PlaceAction(fixture.paper.position, PaperCitadelTypes.REINFORCED)).isSuccess)
         fixture.service.saveAll()
         val newWrapper = fixture.paper.chunkWrapper()
 
@@ -333,9 +320,9 @@ class PaperChunkPersistenceTest {
         private val types = TypeManager()
         private val storage = ChunkBackendLifecycleCoordinator(backend, scheduler, ChunkCordSnapshotMapper(types), Executor(Runnable::run))
         val manager = ComponentManager(storage, types)
-        val actions = ActionManager()
+        val actions = ActionFacade(paper.publisher)
         val citadels = CitadelFacade(manager, ExactTestCitadelResolver)
-        val coreGameplay = CoreGameplay(citadels, ActionFacade(actions))
+        val coreGameplay = CoreGameplay(citadels)
         val service = PaperChunkService(paper.plugin, manager, backend, 20L)
         val listener = PaperChunkListener(service)
 
@@ -377,8 +364,14 @@ class PaperChunkPersistenceTest {
             coreGameplay.registerDefinition(
                 CitadelDefinition(PaperCitadelTypes.REINFORCED, listOf(HealthInitializer(coreGameplay.healthFacade)))
             )
-            actions.registerValidator(
-                PaperDamageValidator(citadels, coreGameplay.healthFacade, true))
+            registerStorageTestActions(actions, coreGameplay)
         }
     }
+}
+
+internal fun registerStorageTestActions(actions: ActionFacade, core: CoreGameplay) {
+    core.registerActions(actions, Player::class.java) { it.uniqueId }
+    actions.registerHandler(Player::class.java, Key("test", "place"), PlaceAction::class.java) { _, _ -> Result.GRANT }
+    actions.registerHandler(Player::class.java, Key("test", "damage"), DamageAction::class.java,
+        PaperDamageValidator(true)::handle)
 }

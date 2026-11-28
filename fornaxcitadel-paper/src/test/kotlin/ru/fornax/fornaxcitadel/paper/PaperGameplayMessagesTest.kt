@@ -11,7 +11,6 @@ import org.bukkit.event.block.BlockBreakEvent
 import org.bukkit.event.block.BlockDamageEvent
 import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.inventory.EquipmentSlot
-import ru.fornax.fornaxcitadel.core.systems.action.ActionValidator
 import ru.fornax.fornaxcitadel.modules.place.PlaceAction
 import ru.fornax.fornaxcitadel.paper.config.PaperMessages
 import ru.fornax.fornaxcitadel.paper.modules.breaking.damage.PlayerDamageModifier
@@ -31,7 +30,7 @@ class PaperGameplayMessagesTest {
                 "placement.denied" to channel,
                 "placement.invalid-block" to channel
             )
-            PaperTestFixture(permissions = true, messages = messages).use { fixture ->
+            PaperTestFixture(messages = messages).use { fixture ->
                 fixture.installer.held = fixture.reinforcementStack()
                 fixture.installer.failIfActionBarDisabled(channel)
                 val placed = fixture.interact()
@@ -59,10 +58,26 @@ class PaperGameplayMessagesTest {
     }
 
     @Test
+    fun `failed success message delivery still publishes and consumes the placement item once`() {
+        PaperTestFixture().use { fixture ->
+            fixture.installer.actionBarFailure = IllegalStateException("Delivery failed")
+            fixture.installer.held = fixture.reinforcementStack()
+            var events = 0
+            fixture.onExecuted(PlaceAction::class.java) { _, _ -> events++ }
+
+            dispatch(fixture.placementListener, fixture.interact(), fixture.plugin)
+
+            assertNotNull(fixture.citadels.findExact(fixture.position))
+            assertEquals(1, fixture.installer.held.amount)
+            assertEquals(1, events)
+        }
+    }
+
+    @Test
     fun `damage and removal routing preserve health and break the block after removal`() {
         for (channel in CHANNELS) {
             val messages = messages("breaking.damaged" to channel, "breaking.removed" to channel)
-            PaperTestFixture(permissions = true, messages = messages).use { fixture ->
+            PaperTestFixture(messages = messages).use { fixture ->
                 fixture.place()
                 fixture.playerDamage.register(PlayerDamageModifier { _, _, _ -> 50.0 })
                 fixture.stranger.failIfActionBarDisabled(channel)
@@ -90,7 +105,7 @@ class PaperGameplayMessagesTest {
     fun `unavailable data and permission rejection remain protected in every channel`() {
         for (channel in CHANNELS) {
             val messages = messages("breaking.chunk-unavailable" to channel, "breaking.denied" to channel)
-            PaperTestFixture(load = false, permissions = true, messages = messages).use { fixture ->
+            PaperTestFixture(load = false, messages = messages).use { fixture ->
                 fixture.stranger.failIfActionBarDisabled(channel)
                 val mining = BlockDamageEvent(fixture.stranger.player, fixture.block(), BlockFace.UP,
                     fixture.stranger.held, false)
@@ -109,7 +124,8 @@ class PaperGameplayMessagesTest {
                 assertTrue(fixture.breakBlock().isCancelled)
                 assertEquals(100.0, fixture.health())
                 assertEquals(0, fixture.vanillaBlockChanges)
-                assertDelivery(fixture.stranger, channel, "breaking.denied")
+                val feedback = PlainTextComponentSerializer.plainText().serialize(messages.render("commands.no-permission"))
+                assertDelivery(fixture.stranger, "CHAT", feedback)
             }
         }
     }
@@ -118,16 +134,14 @@ class PaperGameplayMessagesTest {
     fun `internal failures use their configured channel without consuming items or damaging blocks`() {
         for (channel in CHANNELS) {
             val messages = messages("placement.error" to channel, "breaking.error" to channel)
-            PaperTestFixture(permissions = true, messages = messages).use { fixture ->
+            PaperTestFixture(messages = messages).use { fixture ->
                 fixture.place()
                 fixture.installer.held = fixture.reinforcementStack()
                 fixture.installer.failIfActionBarDisabled(channel)
                 fixture.stranger.failIfActionBarDisabled(channel)
-                fixture.actions.registerValidator(object : ActionValidator<PlaceAction> {
-                    override val actionClass = PlaceAction::class.java
-                    override fun validate(action: PlaceAction): ActionValidator.Result =
-                        throw IllegalStateException("Placement validation failed")
-                })
+                fixture.actions.rule(PlaceAction::class.java) { _, _ ->
+                    throw IllegalStateException("Placement validation failed")
+                }
 
                 dispatch(fixture.placementListener, fixture.interact(fixture.block(x = 3)), fixture.plugin)
 
@@ -153,7 +167,7 @@ class PaperGameplayMessagesTest {
             "breaking.damaged" to "ACTION_BAR",
             "breaking.removed" to "CHAT"
         )
-        PaperTestFixture(permissions = true, messages = messages).use { fixture ->
+        PaperTestFixture(messages = messages).use { fixture ->
             fixture.installer.held = fixture.reinforcementStack()
             fixture.playerDamage.register(PlayerDamageModifier { _, _, _ -> 50.0 })
 

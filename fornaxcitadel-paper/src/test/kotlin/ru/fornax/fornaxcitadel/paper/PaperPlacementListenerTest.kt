@@ -21,7 +21,7 @@ import kotlin.test.assertTrue
 class PaperPlacementListenerTest {
     @Test
     fun `definition registered after startup is placeable by its canonical item without a level`() {
-        PaperTestFixture(permissions = true).use { f ->
+        PaperTestFixture().use { f ->
             val type = Key("addon", "ward")
             f.coreGameplay.registerDefinition(CitadelDefinition(type, emptyList(), itemKey = Key("minecraft", "feather")))
             f.installer.held = TestItemStack(Material.FEATHER, 2)
@@ -34,7 +34,7 @@ class PaperPlacementListenerTest {
 
     @Test
     fun `itemless definitions allow direct placement but reject installation aliases`() {
-        PaperTestFixture(permissions = true).use { f ->
+        PaperTestFixture().use { f ->
             val type = Key("addon", "ward")
             val item = Key("minecraft", "flint")
             f.coreGameplay.registerDefinition(CitadelDefinition(type, emptyList()))
@@ -50,7 +50,7 @@ class PaperPlacementListenerTest {
 
     @Test
     fun `configured main hand placement consumes once and duplicate placement consumes nothing`() {
-        val fixture = PaperTestFixture(permissions = true)
+        val fixture = PaperTestFixture()
         val held = fixture.reinforcementStack(amount = 2)
         fixture.installer.held = held
         val placed = fixture.interact()
@@ -86,7 +86,7 @@ class PaperPlacementListenerTest {
 
     @Test
     fun `vanilla block no-op permits configured item while creative placement keeps its stack`() {
-        val fixture = PaperTestFixture(permissions = true)
+        val fixture = PaperTestFixture()
         fixture.installer.held = fixture.reinforcementStack()
         fixture.installer.gameMode = GameMode.CREATIVE
         val event = fixture.interact().apply { setUseInteractedBlock(Event.Result.DENY) }
@@ -99,7 +99,7 @@ class PaperPlacementListenerTest {
 
     @Test
     fun `placement permission and admin type rejection preserve the item stack`() {
-        val fixture = PaperTestFixture(permissions = true)
+        val fixture = PaperTestFixture()
         fixture.installer.held = fixture.reinforcementStack()
         fixture.installer.permissions.remove("fornaxcitadel.place")
         dispatch(fixture.placementListener, fixture.interact(), fixture.plugin)
@@ -115,7 +115,7 @@ class PaperPlacementListenerTest {
 
     @Test
     fun `third party materials become placement items only after an explicit definition binding`() {
-        val fixture = PaperTestFixture(permissions = true)
+        val fixture = PaperTestFixture()
         val material = TestMaterialAdapter(Key("thirdparty", "reinforcement"))
         assertTrue(fixture.materialFacade.registerMaterial("thirdparty", TestMaterialRegistry(material)))
         for (stack in listOf(TestItemStack(Material.STONE, 2), material.createItemStack(2))) {
@@ -149,7 +149,7 @@ class PaperPlacementListenerTest {
     @Test
     fun `third party materials retain placement permission and definition privilege checks`() {
         for (definition in listOf(PaperCitadelTypes.REINFORCED, PaperCitadelTypes.INVULNERABLE)) {
-            val fixture = PaperTestFixture(permissions = true)
+            val fixture = PaperTestFixture()
             val material = TestMaterialAdapter(Key("thirdparty", "reinforcement"))
             assertTrue(fixture.materials.register("thirdparty", TestMaterialRegistry(material)))
             fixture.placementService.registerMaterial(material.getKey(), definition)
@@ -167,7 +167,7 @@ class PaperPlacementListenerTest {
 
     @Test
     fun `held material identity must match even when both materials share a base item and definition`() {
-        val fixture = PaperTestFixture(permissions = true)
+        val fixture = PaperTestFixture()
         val first = TestMaterialAdapter(Key("thirdparty", "first"))
         val second = TestMaterialAdapter(Key("thirdparty", "second"))
         assertTrue(fixture.materials.register("thirdparty", TestMaterialRegistry(first, second)))

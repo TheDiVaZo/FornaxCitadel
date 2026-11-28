@@ -1,5 +1,8 @@
 package ru.fornax.fornaxcitadel.paper
 
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler.Result as Vote
 import org.bukkit.Material
 import org.bukkit.block.BlockFace
 import org.bukkit.event.Event
@@ -9,10 +12,7 @@ import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.inventory.ItemStack
 import ru.fornax.fornaxcitadel.core.citadel.CitadelKind
 import ru.fornax.fornaxcitadel.core.citadel.CitadelOwner
-import ru.fornax.fornaxcitadel.core.systems.action.Action
-import ru.fornax.fornaxcitadel.core.systems.action.ActionHandler
-import ru.fornax.fornaxcitadel.core.systems.action.ActionResult
-import ru.fornax.fornaxcitadel.core.systems.action.ActionValidator
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.Action
 import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.modules.dismantle.DismantleAction
 import ru.fornax.fornaxcitadel.modules.health.Health
@@ -29,8 +29,8 @@ import kotlin.test.*
 
 class OwnerlessCitadelTest {
     @Test
-    fun `unowned targets reject executed queued and direct service calls even with external approval`() {
-        for (kind in KINDS) for (entry in listOf("execute", "queued", "direct")) for (grant in listOf(false, true)) {
+    fun `unowned targets reject dispatched and direct service calls even with external approval`() {
+        for (kind in KINDS) for (entry in listOf("execute", "direct")) for (grant in listOf(false, true)) {
             var materialCalls = 0
             fixture { materials -> countLookups(materials) { materialCalls++ } }.use { f ->
                 f.place()
@@ -45,21 +45,14 @@ class OwnerlessCitadelTest {
                 val item = f.installer.held.clone()
                 val notifications = f.observe()
                 val request = f.action(kind)
-                if (grant) f.actions.registerValidator(object : ActionValidator<ru.fornax.fornaxcitadel.core.systems.action.Action> {
-                    override val actionClass = Action::class.java
-                    override fun validate(action: ru.fornax.fornaxcitadel.core.systems.action.Action) = ActionValidator.Result.Success
-                })
+                if (grant) f.actions.rule(Action::class.java) { _, _ ->
+                    Vote.GRANT
+                }
                 f.manager.saveAll().join()
                 val saves = f.backend.saves
-                assertFalse(f.actions.isAllowed(request), "$kind / $entry / $grant")
                 when (entry) {
-                    "execute" -> assertEquals(ActionResult.DENIED, f.actions.execute(request))
-                    "queued" -> {
-                        f.actions.post(request)
-                        assertEquals(1, f.actions.drainPosted(1))
-                        assertEquals(0, f.actions.drainPosted())
-                    }
-                    else -> assertEquals(ActionResult.DENIED, f.executeDirectly(request))
+                    "execute" -> assertFalse(f.actions.runAction(f.installer.player, request).isSuccess)
+                    else -> assertFalse(f.executeDirectly(request))
                 }
                 assertEquals(0, materialCalls, "$kind / $entry / $grant")
                 assertTrue(original.isCurrent)
@@ -129,7 +122,7 @@ class OwnerlessCitadelTest {
     }
 
     private fun fixture(serviceMaterials: (MaterialRegistry) -> MaterialRegistry = { it }) =
-        PaperTestFixture(permissions = true, citadelSettings = CitadelTypesSettings(),
+        PaperTestFixture(citadelSettings = CitadelTypesSettings(),
             dismantleSettings = DismantleSettings(1.0), serviceMaterials = serviceMaterials)
 
     private fun PaperTestFixture.citadel() = assertNotNull(citadels.findProtecting(position))
@@ -138,11 +131,10 @@ class OwnerlessCitadelTest {
     private fun PaperTestFixture.click() = PlayerInteractEvent(installer.player, BukkitAction.RIGHT_CLICK_BLOCK,
         installer.held, block(), BlockFace.UP, EquipmentSlot.HAND)
 
-    private fun PaperTestFixture.observe() = mutableListOf<ru.fornax.fornaxcitadel.core.systems.action.Action>().also { notifications ->
-        actions.registerHandler(object : ActionHandler<ru.fornax.fornaxcitadel.core.systems.action.Action> {
-            override val actionClass = Action::class.java
-            override fun handle(action: ru.fornax.fornaxcitadel.core.systems.action.Action) { notifications.add(action) }
-        })
+    private fun PaperTestFixture.observe() = mutableListOf<ru.fornax.fornaxcitadel.core.systems.dispatcher.Action>().also { notifications ->
+        onExecuted(Action::class.java) { _, action ->
+            notifications.add(action)
+        }
     }
 
     private fun countLookups(materials: MaterialRegistry, callback: () -> Unit): MaterialRegistry =
@@ -157,17 +149,17 @@ class OwnerlessCitadelTest {
             }
         }
 
-    private fun PaperTestFixture.action(kind: String): ru.fornax.fornaxcitadel.core.systems.action.Action = when (kind) {
-        "repair" -> RepairAction(context(installer), position)
-        "upgrade" -> UpgradeAction(context(installer), position, HEAVY)
-        else -> DismantleAction(context(installer), position)
+    private fun PaperTestFixture.action(kind: String): ru.fornax.fornaxcitadel.core.systems.dispatcher.Action = when (kind) {
+        "repair" -> RepairAction(position)
+        "upgrade" -> UpgradeAction(position, HEAVY)
+        else -> DismantleAction(position)
     }
 
     private fun PaperTestFixture.executeDirectly(action: Action) = when (action) {
-        is RepairAction -> repairService.repair(action)
-        is UpgradeAction -> upgradeService.upgrade(action)
+        is RepairAction -> repairService.repair(installer.player, action)
+        is UpgradeAction -> upgradeService.upgrade(installer.player, action)
         is DismantleAction -> dismantleService.dismantle(action)
-        else -> error("Unexpected action ${action.type}")
+        else -> error("Unexpected action ${action.key}")
     }
 
     private companion object {

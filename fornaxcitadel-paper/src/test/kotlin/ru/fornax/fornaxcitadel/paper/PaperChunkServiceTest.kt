@@ -7,13 +7,11 @@ import ru.fornax.fornaxcitadel.core.citadel.CitadelDefinition
 import ru.fornax.fornaxcitadel.core.citadel.CitadelKind
 import ru.fornax.fornaxcitadel.core.component.TypeManager
 import ru.fornax.fornaxcitadel.core.facade.ActionFacade
-import ru.fornax.fornaxcitadel.core.facade.ActionManager
 import ru.fornax.fornaxcitadel.core.facade.CitadelFacade
 import ru.fornax.fornaxcitadel.core.facade.ComponentManager
 import ru.fornax.fornaxcitadel.core.serialization.ChunkCordSnapshotMapper
 import ru.fornax.fornaxcitadel.core.storage.ChunkBackendLifecycleCoordinator
 import ru.fornax.fornaxcitadel.core.storage.WXZCord
-import ru.fornax.fornaxcitadel.core.systems.action.ActionResult
 import ru.fornax.fornaxcitadel.modules.health.DamageAction
 import ru.fornax.fornaxcitadel.modules.health.Health
 import ru.fornax.fornaxcitadel.modules.health.HealthDefinition
@@ -22,7 +20,6 @@ import ru.fornax.fornaxcitadel.modules.place.PlaceAction
 import ru.fornax.fornaxcitadel.paper.modules.chunks.PaperChunkListener
 import ru.fornax.fornaxcitadel.paper.modules.chunks.PaperChunkService
 import ru.fornax.fornaxcitadel.paper.modules.placement.PaperCitadelTypes
-import ru.fornax.fornaxcitadel.paper.modules.health.PaperDamageValidator
 import ru.fornax.fornaxcitadel.paper.storage.PersistContainerChunkStorage
 import java.util.concurrent.Executor
 import kotlin.test.Test
@@ -231,26 +228,23 @@ class PaperChunkServiceTest {
         private val storage = ChunkBackendLifecycleCoordinator(backend, DirectScheduler,
             ChunkCordSnapshotMapper(types), Executor(Runnable::run))
         val manager = ComponentManager(storage, types)
-        private val actions = ActionManager()
+        private val actions = ActionFacade(paper.publisher)
         private val citadels = CitadelFacade(manager, ExactTestCitadelResolver)
-        private val coreGameplay = CoreGameplay(citadels, ActionFacade(actions))
+        private val coreGameplay = CoreGameplay(citadels)
         val service = PaperChunkService(paper.plugin, manager, backend, 20L)
 
         init {
             coreGameplay.health.registerDefinition(PaperCitadelTypes.REINFORCED, HealthDefinition(100.0))
             coreGameplay.registerDefinition(CitadelDefinition(PaperCitadelTypes.REINFORCED, listOf(HealthInitializer(coreGameplay.healthFacade))))
-            actions.registerValidator(
-                PaperDamageValidator(citadels, coreGameplay.healthFacade, true))
+            registerStorageTestActions(actions, coreGameplay)
         }
 
         fun place() {
-            assertEquals(ActionResult.SUCCESS, actions.execute(PlaceAction(
-                paper.context(paper.installer), paper.position, PaperCitadelTypes.REINFORCED)))
+            assertTrue(actions.runAction(paper.installer.player, PlaceAction(paper.position, PaperCitadelTypes.REINFORCED)).isSuccess)
         }
 
         fun damage(amount: Double) {
-            assertEquals(ActionResult.SUCCESS, actions.execute(DamageAction(
-                paper.context(paper.stranger), paper.position, amount)))
+            assertTrue(actions.runAction(paper.stranger.player, DamageAction(paper.position, amount)).isSuccess)
         }
 
         fun find() = manager.findCitadel(paper.worldId, 1, 64, 2)

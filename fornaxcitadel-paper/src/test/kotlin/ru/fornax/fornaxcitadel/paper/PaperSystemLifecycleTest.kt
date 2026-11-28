@@ -1,12 +1,10 @@
 package ru.fornax.fornaxcitadel.paper
 
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler.Result as Vote
 import org.bukkit.Material
 import org.bukkit.event.Listener
 import ru.fornax.fornaxcitadel.core.citadel.CitadelKind
 import ru.fornax.fornaxcitadel.core.lifecycle.LifecycleService
-import ru.fornax.fornaxcitadel.core.systems.action.ActionContext
-import ru.fornax.fornaxcitadel.core.systems.action.ActionMeta
-import ru.fornax.fornaxcitadel.core.systems.action.ActionValidator
 import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.modules.health.DamageAction
 import ru.fornax.fornaxcitadel.modules.health.Health
@@ -63,23 +61,18 @@ class PaperSystemLifecycleTest {
             fixture.placementService.registerMaterial(material.getKey(), PaperCitadelTypes.REINFORCED)
             fixture.installer.held = material.createItemStack(2)
             var externalCalls = 0
-            val external = object : ActionValidator<PlaceAction> {
-                override val actionClass = PlaceAction::class.java
-                override fun validate(action: PlaceAction): ActionValidator.Result {
-                    externalCalls++
-                    return ActionValidator.Result.Neutral
-                }
+            val registered = fixture.actions.rule(PlaceAction::class.java) { _, _ ->
+                externalCalls++
+                Vote.ABSTAIN
             }
-            val actions = fixture.actions
-            actions.registerValidator(external)
             val validationPosition = fixture.position.copy(x = 3)
-            val action = PlaceAction(fixture.context(fixture.installer), validationPosition, PaperCitadelTypes.REINFORCED)
+            val action = PlaceAction(validationPosition, PaperCitadelTypes.REINFORCED)
             fixture.material(Material.PISTON, validationPosition)
-            assertFalse(actions.isAllowed(action))
 
+
+            assertFalse(fixture.actions.runAction(fixture.installer.player, action).isSuccess)
             fixture.placementService.disable()
 
-            assertFalse(actions.isAllowed(action))
             assertEquals(0, externalCalls)
             assertSame(kindType, fixture.types.getType(CitadelKind::class.java))
             assertSame(healthType, fixture.types.getType(Health::class.java))
@@ -94,16 +87,16 @@ class PaperSystemLifecycleTest {
 
             fixture.placementService.enable()
 
-            assertFalse(actions.isAllowed(action))
-            actions.registerActionMeta(PlaceAction.KEY, ActionMeta(false))
             fixture.material(Material.STONE, validationPosition)
-            assertTrue(actions.isAllowed(action))
-            assertEquals(1, externalCalls)
+
+            assertEquals(0, externalCalls)
             assertSame(health, handle.getComponent(Health::class.java))
             assertEquals(material.getKey(), fixture.placementService.heldMaterialKey(fixture.installer.player, fixture.installer.held))
             fixture.placementService.place(fixture.installer.player, target, material.getKey())
             assertNotNull(fixture.manager.findCitadel(fixture.worldId, 3, 64, 2))
             assertEquals(1, fixture.installer.held.amount)
+            assertEquals(1, externalCalls)
+            registered.close()
         }
     }
 
@@ -115,14 +108,16 @@ class PaperSystemLifecycleTest {
             assertSame(failure, assertFailsWith<IllegalStateException> { fixture.placementService.enable() })
             assertTrue(fixture.listenerRegistrations.isEmpty())
             fixture.material(Material.PISTON)
-            val action = PlaceAction(fixture.context(fixture.installer), fixture.position, PaperCitadelTypes.REINFORCED)
-            assertFalse(fixture.actions.isAllowed(action))
+            val action = PlaceAction(fixture.position, PaperCitadelTypes.REINFORCED)
 
+
+            assertFalse(fixture.actions.runAction(fixture.installer.player, action).isSuccess)
             fixture.listenerRegistrationFailure = null
             fixture.placementService.enable()
+            assertFalse(fixture.actions.runAction(fixture.installer.player, action).isSuccess)
 
             assertEquals(1, fixture.listenerRegistrations.size)
-            assertFalse(fixture.actions.isAllowed(action))
+
         }
     }
 
@@ -131,25 +126,21 @@ class PaperSystemLifecycleTest {
         PaperTestFixture(initializeSystems = false, trackListenerLifecycle = true).use { fixture ->
             fixture.place()
             val source = ExplosionSource.Block(ExplosionPosition(UUID(9L, 10L), 1.0, 64.0, 2.0), 4.0f, Material.TNT)
-            val action = DamageAction(ActionContext(null, source), fixture.position, 10.0)
+            val action = DamageAction(fixture.position, 10.0)
             val actions = fixture.actions
-            val external = object : ActionValidator<DamageAction> {
-                override val actionClass = DamageAction::class.java
-                override fun validate(action: DamageAction) = ActionValidator.Result.Success
-            }
-            actions.registerValidator(external)
-            assertFalse(actions.isAllowed(action))
+            val external = actions.rule(DamageAction::class.java) { _, _ -> Vote.GRANT }
+
 
             repeat(2) {
                 fixture.explosionService.enable()
-                fixture.explosionService.enable()
-                assertFalse(actions.isAllowed(action))
+                assertFalse(actions.runAction(source, action).isSuccess)
+
                 fixture.explosionService.disable()
-                fixture.explosionService.disable()
-                assertFalse(actions.isAllowed(action))
+                assertFalse(actions.runAction(source, action).isSuccess)
+
             }
 
-            assertTrue(actions.unregisterValidator(external))
+            external.close()
             assertEquals(100.0, fixture.health())
         }
     }
@@ -159,17 +150,19 @@ class PaperSystemLifecycleTest {
         PaperTestFixture(initializeSystems = false, trackListenerLifecycle = true).use { fixture ->
             fixture.place()
             val source = ExplosionSource.Block(ExplosionPosition(UUID(9L, 10L), 1.0, 64.0, 2.0), 4.0f, Material.TNT)
-            val action = DamageAction(ActionContext(null, source), fixture.position, 10.0)
+            val action = DamageAction(fixture.position, 10.0)
             val failure = IllegalStateException("Listener registration failed after subscribing")
             fixture.listenerRegistrationFailure = failure
 
             assertSame(failure, assertFailsWith<IllegalStateException> { fixture.explosionService.enable() })
             assertTrue(fixture.listenerRegistrations.isEmpty())
-            assertFalse(fixture.actions.isAllowed(action))
 
+
+            assertFalse(fixture.actions.runAction(source, action).isSuccess)
             fixture.listenerRegistrationFailure = null
             fixture.explosionService.enable()
-            assertFalse(fixture.actions.isAllowed(action))
+            assertFalse(fixture.actions.runAction(source, action).isSuccess)
+
         }
     }
 

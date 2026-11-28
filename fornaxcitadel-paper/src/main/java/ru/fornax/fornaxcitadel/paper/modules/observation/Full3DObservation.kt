@@ -14,14 +14,13 @@ import org.bukkit.event.player.PlayerTeleportEvent
 import org.bukkit.plugin.Plugin
 import org.bukkit.scheduler.BukkitTask
 import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
-import ru.fornax.fornaxcitadel.core.facade.ActionFacade
 import ru.fornax.fornaxcitadel.core.facade.ReadableCitadelFacade
 import ru.fornax.fornaxcitadel.core.facade.ReadableHandle
-import ru.fornax.fornaxcitadel.core.systems.action.ActionHandler
 import ru.fornax.fornaxcitadel.core.systems.observation.Observation
 import ru.fornax.fornaxcitadel.core.systems.observation.ObservationPublisher
 import ru.fornax.fornaxcitadel.core.systems.observation.ObservationSubscription
 import ru.fornax.fornaxcitadel.modules.place.PlaceAction
+import ru.fornax.fornaxcitadel.paper.event.CitadelActionExecutedEvent
 import ru.fornax.fornaxcitadel.paper.modules.chunks.ChunkDataListener
 import ru.fornax.fornaxcitadel.paper.modules.chunks.PaperChunkService
 import java.util.UUID
@@ -40,7 +39,6 @@ import java.util.logging.Level
  */
 class Full3DObservation @JvmOverloads constructor(
     private val plugin: Plugin,
-    private val actions: ActionFacade,
     private val citadels: ReadableCitadelFacade,
     private val chunks: PaperChunkService,
     private val settings: Full3DObservationSettings = Full3DObservationSettings()
@@ -55,11 +53,10 @@ class Full3DObservation @JvmOverloads constructor(
             if (cell.world == world && cell.containsChunk(x, z)) request(session, force = true)
         }
     }
-    private val placementHandler = object : ActionHandler<PlaceAction> {
-        override val actionClass = PlaceAction::class.java
-        override fun handle(action: PlaceAction) {
-            citadels.findProtecting(action.position)?.let { changed(it.position) }
-        }
+    @EventHandler
+    fun onActionExecuted(event: CitadelActionExecutedEvent) {
+        val action = event.action as? PlaceAction ?: return
+        citadels.findProtecting(action.position)?.let { changed(it.position) }
     }
 
     override fun observe(viewer: Player, publisher: ObservationPublisher): ObservationSubscription {
@@ -131,7 +128,6 @@ class Full3DObservation @JvmOverloads constructor(
     private fun attach() {
         generation = Any()
         try {
-            actions.registerHandler(placementHandler)
             chunks.addDataListener(chunkListener)
             plugin.server.pluginManager.registerEvents(this, plugin)
         } catch (failure: Throwable) {
@@ -146,7 +142,6 @@ class Full3DObservation @JvmOverloads constructor(
         pending = null
         dirty.clear()
         HandlerList.unregisterAll(this)
-        actions.unregisterHandler(placementHandler)
         chunks.removeDataListener(chunkListener)
         previous?.task?.cancel()
     }

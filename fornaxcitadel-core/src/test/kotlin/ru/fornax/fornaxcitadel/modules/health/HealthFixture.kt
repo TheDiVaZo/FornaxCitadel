@@ -1,10 +1,12 @@
 package ru.fornax.fornaxcitadel.modules.health
 
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.SystemSource
+import ru.fornax.fornaxcitadel.core.facade.ActionFacade
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.Action
 import ru.fornax.fornaxcitadel.core.citadel.CitadelKind
 import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
 import ru.fornax.fornaxcitadel.core.citadel.MutableCitadelDraft
 import ru.fornax.fornaxcitadel.core.component.TypeManager
-import ru.fornax.fornaxcitadel.core.facade.ActionManager
 import ru.fornax.fornaxcitadel.core.facade.CitadelFacade
 import ru.fornax.fornaxcitadel.core.facade.CitadelHandle
 import ru.fornax.fornaxcitadel.core.facade.ComponentManager
@@ -12,9 +14,6 @@ import ru.fornax.fornaxcitadel.core.resolver.ExactPositionResolver
 import ru.fornax.fornaxcitadel.core.storage.ChunkCord
 import ru.fornax.fornaxcitadel.core.storage.CitadelStorage
 import ru.fornax.fornaxcitadel.core.storage.WXZCord
-import ru.fornax.fornaxcitadel.core.systems.action.ActionResult
-import ru.fornax.fornaxcitadel.core.systems.action.ActionMeta
-import ru.fornax.fornaxcitadel.core.systems.action.ExistingCitadelValidator
 import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.core.facade.HealthFacade
 import java.time.Clock
@@ -23,7 +22,7 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.ZoneOffset
 import java.util.UUID
-import kotlin.test.assertEquals
+import kotlin.test.assertTrue
 import kotlin.test.assertNotNull
 
 internal class HealthFixture(
@@ -39,7 +38,10 @@ internal class HealthFixture(
     val maturation = MaturationService(clock)
     val service = HealthService(citadels)
     val health = HealthFacade(service)
-    val actions = ActionManager()
+    var onSuccess: (Action) -> Unit = {}
+    val actions = ActionFacade { _, action -> onSuccess(action) }
+
+    fun execute(action: DamageAction, source: Any = SystemSource) = actions.execute(Any::class.java, source, action).isSuccess
     val chunk: ChunkCord get() = checkNotNull(storage.chunk)
     val citadel: CitadelHandle get() = reference()
 
@@ -48,9 +50,7 @@ internal class HealthFixture(
         manager.registerComponent(Health.KEY, Health::class.java)
         manager.registerComponent(Maturing.KEY, Maturing::class.java)
         service.registerModifier(MaturingDamageModifier(maturation))
-        actions.registerActionMeta(DamageAction.KEY, ActionMeta(false))
-        actions.registerProcessor(DamageProcessor(service))
-        actions.registerValidator(ExistingCitadelValidator(DamageAction::class.java, citadels))
+        actions.registerExecutor(Any::class.java, DamageAction::class.java, service::onDamage)
         if (createInitial) {
             create(startedAtMillis = startedAtMillis)
             chunk.resetDirty()
@@ -83,7 +83,7 @@ internal class HealthFixture(
     }
 
     fun publish(draft: MutableCitadelDraft): CitadelHandle {
-        assertEquals(ActionResult.SUCCESS, manager.createCitadel(draft))
+        assertTrue(manager.createCitadel(draft))
         return reference(draft.x)
     }
 

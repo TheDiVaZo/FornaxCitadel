@@ -4,19 +4,12 @@ import org.bukkit.entity.Player
 import org.bukkit.event.Listener
 import ru.fornax.fornaxcitadel.addon.CoreGameplay
 import ru.fornax.fornaxcitadel.core.facade.ActionFacade
-import ru.fornax.fornaxcitadel.core.facade.ActionManager
-import ru.fornax.fornaxcitadel.core.systems.action.Action
-import ru.fornax.fornaxcitadel.core.systems.action.ActionMeta
-import ru.fornax.fornaxcitadel.core.systems.action.ActionProcessor
-import ru.fornax.fornaxcitadel.core.systems.action.ActionResult
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler.Result
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.Dispatcher.DispatchResult
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.NamedSource
 import ru.fornax.fornaxcitadel.core.systems.observation.ObservationService
 import ru.fornax.fornaxcitadel.core.util.Key
-import ru.fornax.fornaxcitadel.modules.dismantle.DismantleAction
-import ru.fornax.fornaxcitadel.modules.health.DamageAction
 import ru.fornax.fornaxcitadel.modules.place.PlaceAction
-import ru.fornax.fornaxcitadel.modules.remove.RemoveAction
-import ru.fornax.fornaxcitadel.modules.repair.RepairAction
-import ru.fornax.fornaxcitadel.modules.upgrade.UpgradeAction
 import ru.fornax.fornaxcitadel.paper.config.PaperMessages
 import ru.fornax.fornaxcitadel.paper.config.PaperSettings
 import ru.fornax.fornaxcitadel.paper.modules.breaking.PaperBreakingListener
@@ -37,24 +30,19 @@ import kotlin.test.assertTrue
 
 class PaperGameplayTest {
     @Test
-    fun `neutral validation requires approval for all five protected action keys`() = platform().use { paper ->
+    fun `named placements require an explicit grant on their source route`() = platform().use { paper ->
         val runtime = Runtime(paper)
         runtime.construct()
+        paper.loadChunk(0, 0)
 
-        for (key in listOf(RemoveAction.KEY, DamageAction.KEY, DismantleAction.KEY, RepairAction.KEY, UpgradeAction.KEY)) {
-            assertFalse(runtime.actions.isAllowed(Action(key, paper.position)), key.toString())
+        val source = NamedSource(Key("addon", "builder"))
+        val place = PlaceAction(paper.position, Key("fornaxcitadel", "test_wall"))
+        assertEquals(DispatchResult.Failed.ABSTAIN, runtime.actions.execute(NamedSource::class.java, source, place))
+
+        runtime.actions.registerHandler(NamedSource::class.java, Key("addon", "build"), PlaceAction::class.java) { _, _ ->
+            Result.GRANT
         }
-        assertTrue(runtime.actions.isAllowed(Action(PlaceAction.KEY, paper.position)))
-        assertTrue(runtime.actions.isAllowed(Action(Key("addon", "example"), paper.position)))
-    }
-
-    @Test
-    fun `paper defaults preserve explicitly configured action policies`() = platform().use { paper ->
-        val runtime = Runtime(paper)
-        runtime.actions.registerActionMeta(RepairAction.KEY, ActionMeta(true))
-        runtime.construct()
-
-        assertTrue(runtime.actions.isAllowed(Action(RepairAction.KEY, paper.position)))
+        assertEquals(DispatchResult.Ok, runtime.actions.execute(NamedSource::class.java, source, place))
     }
 
     @Test
@@ -74,8 +62,8 @@ class PaperGameplayTest {
             addon.onEnable()
             addon.onEnable()
             assertGameplayListeners(paper)
-            val action = PlaceAction(paper.context(paper.installer), paper.position, type)
-            assertEquals(ActionResult.SUCCESS, runtime.actions.execute(action))
+            val action = PlaceAction(paper.position, type)
+            assertTrue(runtime.actions.runAction(paper.installer.player, action).isSuccess)
             val citadel = assertNotNull(paper.citadels.findProtecting(paper.position))
             addon.onDisable()
             addon.onDisable()
@@ -90,17 +78,30 @@ class PaperGameplayTest {
     }
 
     @Test
-    fun `conflicting processor survives failed construction before runtime services start`() = platform().use { paper ->
+    fun `a late executor conflict preserves existing registrations and allows a retry`() = platform().use { paper ->
         val runtime = Runtime(paper)
-        val external = object : ActionProcessor<RepairAction>() {
-            override val actionClass = RepairAction::class.java
-            override val actionKey = RepairAction.KEY
-            override fun execute(action: RepairAction) = ActionResult.SUCCESS
+        val source = NamedSource(Key("addon", "builder"))
+        val action = PlaceAction(paper.position, Key("fornaxcitadel", "test_wall"))
+        val sourceType = NamedSource::class.java
+        var calls = 0
+        runtime.actions.registerHandler(sourceType, Key("addon", "place"), PlaceAction::class.java) { _, _ -> Result.GRANT }
+        runtime.actions.registerExecutor(sourceType, PlaceAction::class.java) { _, _ ->
+            calls++
+            true
         }
-        runtime.actions.registerProcessor(external)
+
         assertFailsWith<IllegalArgumentException> { runtime.construct() }
         assertTrue(paper.listenerRegistrations.isEmpty())
-        assertTrue(runtime.actions.unregisterProcessor(external))
+        assertEquals(DispatchResult.Failed.NO_FOUND_EXECUTOR, runtime.actions.execute(Player::class.java, paper.installer.player, action))
+        assertEquals(DispatchResult.Ok, runtime.actions.execute(sourceType, source, action))
+        assertEquals(1, calls)
+
+        runtime.actions.unregisterExecutor(sourceType, PlaceAction::class.java)
+        runtime.construct()
+        paper.loadChunk(0, 0)
+        assertEquals(DispatchResult.Ok, runtime.actions.execute(sourceType, source, action))
+        assertNotNull(paper.citadels.findProtecting(paper.position))
+        assertEquals(1, calls)
     }
 
     @Test
@@ -134,12 +135,11 @@ class PaperGameplayTest {
     }
 
     private fun platform() = PaperTestFixture(load = false, registerTypes = false, initializeSystems = false,
-        startQueue = false, trackListenerLifecycle = true)
+        trackListenerLifecycle = true)
 
     private class Runtime(private val paper: PaperTestFixture) {
-        val actions = ActionManager()
-        private val facade = ActionFacade(actions)
-        val core = CoreGameplay(paper.citadels, facade)
+        val actions = ActionFacade(paper.publisher)
+        val core = CoreGameplay(paper.citadels)
         private val settings = PaperSettings(citadelTypes = CitadelTypesSettings(mapOf(
             "test_wall" to CitadelTypeSettings(Key("minecraft", "iron_ingot"), 1, health = HealthDefinition(65.0))
         )))
@@ -149,8 +149,8 @@ class PaperGameplayTest {
         }
 
         fun construct() =
-            PaperGameplay(paper.plugin, settings, PaperMessages.defaults(), facade, paper.citadels,
-                core.definitions, core.healthFacade, core.maturationFacade, paper.materials, paper.materialPlacement,
+            PaperGameplay(paper.plugin, settings, PaperMessages.defaults(), actions, paper.citadels,
+                core, paper.materials, paper.materialPlacement,
                 ObservationService<Player>(paper.manager, ManualScheduler()))
     }
 }

@@ -21,7 +21,6 @@ import ru.fornax.fornaxcitadel.core.storage.CitadelSnapshot
 import ru.fornax.fornaxcitadel.core.storage.ComponentSnapshot
 import ru.fornax.fornaxcitadel.core.storage.DBStorage
 import ru.fornax.fornaxcitadel.core.storage.WXZCord
-import ru.fornax.fornaxcitadel.core.systems.action.ActionResult
 import ru.fornax.fornaxcitadel.core.util.Key
 import java.io.DataInput
 import java.io.DataOutput
@@ -145,7 +144,7 @@ class ComponentManagerTest {
         }
         assertNull(fixture.manager.findCitadel(WORLD, position.x, position.y, position.z))
 
-        assertEquals(ActionResult.SUCCESS, fixture.manager.createCitadel(draft))
+        assertTrue(fixture.manager.createCitadel(draft))
 
         val handle = assertNotNull(fixture.manager.findCitadel(WORLD, position.x, position.y, position.z))
         assertEquals(position, handle.position)
@@ -183,7 +182,7 @@ class ComponentManagerTest {
         val draft = MutableCitadelDraft(position).apply {
             addComponent(ValueComponent::class.java, ValueComponent(42))
         }
-        assertEquals(ActionResult.DENIED, fixture.manager.createCitadel(draft))
+        assertFalse(fixture.manager.createCitadel(draft))
         assertFalse(fixture.manager.isChunkLoaded(WORLD, 0, 0))
         fixture.load()
 
@@ -199,10 +198,10 @@ class ComponentManagerTest {
         assertFalse(fixture.chunk().isDirty)
 
         fixture.manager.registerComponent(Key("test", "other"), OtherComponent::class.java)
-        assertEquals(ActionResult.SUCCESS, fixture.manager.createCitadel(draft))
+        assertTrue(fixture.manager.createCitadel(draft))
         fixture.manager.saveAll().join()
         val handle = assertNotNull(fixture.manager.findCitadel(WORLD, 0, 0, 0))
-        assertEquals(ActionResult.DENIED, fixture.manager.createCitadel(MutableCitadelDraft(position)))
+        assertFalse(fixture.manager.createCitadel(MutableCitadelDraft(position)))
         assertTrue(handle.isCurrent)
         assertEquals(42, assertNotNull(handle.getComponent(ValueComponent::class.java)).value)
         assertFalse(fixture.chunk().isDirty)
@@ -606,7 +605,7 @@ class ComponentManagerTest {
         assertNull(fixture.current())
         assertFalse(fixture.manager.isChunkLoaded(WORLD, 0, 0))
         fixture.load()
-        assertEquals(ActionResult.SUCCESS,
+        assertTrue(
             fixture.manager.createCitadel(MutableCitadelDraft(CitadelPosition(WORLD, 0, 0, 0))))
         val handle = fixture.handle()
         fixture.manager.unloadChunk(WORLD, 0, 0).join()
@@ -881,7 +880,7 @@ class ComponentManagerTest {
             componentClass: Class<T>, world: UUID, x: Int, y: Int, z: Int, component: T
         ): T? {
             if (manager.findCitadel(world, x, y, z) == null) {
-                check(manager.createCitadel(MutableCitadelDraft(CitadelPosition(world, x, y, z))) == ActionResult.SUCCESS)
+                check(manager.createCitadel(MutableCitadelDraft(CitadelPosition(world, x, y, z))))
             }
             return handle(world, x, y, z).putComponent(componentClass, component)
         }

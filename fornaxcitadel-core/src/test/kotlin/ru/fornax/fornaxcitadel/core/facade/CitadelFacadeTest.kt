@@ -1,9 +1,10 @@
 package ru.fornax.fornaxcitadel.core.facade
 
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.Action
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.SystemSource
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler.Result
 import ru.fornax.fornaxcitadel.addon.CoreGameplay
 import ru.fornax.fornaxcitadel.core.resolver.ExactPositionResolver
-import ru.fornax.fornaxcitadel.modules.queue.ActionQueueService
-import ru.fornax.fornaxcitadel.modules.queue.ActionSettings
 import ru.fornax.fornaxcitadel.core.citadel.CitadelDefinition
 import ru.fornax.fornaxcitadel.core.citadel.CitadelDraft
 import ru.fornax.fornaxcitadel.core.citadel.CitadelKind
@@ -20,10 +21,6 @@ import ru.fornax.fornaxcitadel.core.storage.ChunkBackendLifecycleCoordinator
 import ru.fornax.fornaxcitadel.core.storage.ChunkCordSnapshot
 import ru.fornax.fornaxcitadel.core.storage.DBStorage
 import ru.fornax.fornaxcitadel.core.storage.WXZCord
-import ru.fornax.fornaxcitadel.core.systems.action.ActionContext
-import ru.fornax.fornaxcitadel.core.systems.action.ActionHandler
-import ru.fornax.fornaxcitadel.core.systems.action.ActionResult
-import ru.fornax.fornaxcitadel.core.systems.action.ActionValidator
 import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.modules.placementInitializer
 import ru.fornax.fornaxcitadel.modules.validateDamage
@@ -179,66 +176,60 @@ class CitadelFacadeTest {
             fixture.addon.registerDefinition(CitadelDefinition(CUSTOM_TYPE, listOf(
                 placementInitializer { draft -> initialized.add(draft.position) }, HealthInitializer(fixture.addon.healthFacade)
             )))
-            fixture.actions.validateDamage(fixture.citadels, CUSTOM_TYPE)
-            fixture.actions.registerHandler(object : ActionHandler<PlaceAction> {
-                override val actionClass = PlaceAction::class.java
-                override fun handle(action: PlaceAction) { placed.add(action) }
-            })
-            val placement = PlaceAction(CONTEXT, TOP, CUSTOM_TYPE)
-            assertEquals(ActionResult.SUCCESS, fixture.actions.execute(placement))
+            fixture.actions.validateDamage(SystemSource::class.java, fixture.citadels, CUSTOM_TYPE)
+            fixture.onSuccess = { if (it is PlaceAction) placed.add(it) }
+            val placement = PlaceAction(TOP, CUSTOM_TYPE)
+            assertTrue(fixture.execute(placement))
             assertEquals(listOf(BOTTOM), initialized)
             assertSame(placement, placed.single())
             assertEquals(TOP, placed.single().position)
             assertNotNull(fixture.exact(BOTTOM))
 
-            val request = SpecializedDamage(TOP, 7.0)
+            val request = DamageAction(TOP, 7.0)
             var seen = false
-            fixture.actions.registerValidator(object : ActionValidator<SpecializedDamage> {
-                override val actionClass = SpecializedDamage::class.java
-                override fun validate(action: SpecializedDamage): ActionValidator.Result {
-                    assertSame(request, action)
-                    assertEquals(TOP, action.position)
-                    seen = true
-                    return ActionValidator.Result.Neutral
-                }
-            })
-            assertEquals(ActionResult.SUCCESS, fixture.actions.execute(request))
+            fixture.actions.registerHandler(SystemSource::class.java, Key("test", "inspect"), DamageAction::class.java) { _, action ->
+                assertSame(request, action)
+                assertEquals(TOP, action.position)
+                seen = true
+                Result.ABSTAIN
+            }
+            assertTrue(fixture.execute(request))
             assertTrue(seen)
             assertEquals(93.0, fixture.health(BOTTOM))
-            assertEquals(ActionResult.SUCCESS, fixture.actions.execute(RemoveAction(CONTEXT, TOP)))
+            assertTrue(fixture.execute(RemoveAction(TOP)))
             assertNull(fixture.exact(BOTTOM))
         }
     }
 
     @Test
-    fun `posted actions resolve current protection when drained`() {
+    fun `actions resolve current protection at execution`() {
         Fixture().use { fixture ->
             fixture.createExact(BOTTOM)
             val alternative = BOTTOM.copy(x = 3)
             fixture.createExact(alternative)
-            fixture.actions.post(DamageAction(CONTEXT, TOP, 9.0))
+            val request = DamageAction(TOP, 9.0)
             fixture.target = alternative
-            fixture.scheduler.tick()
+            assertTrue(fixture.execute(request))
             assertEquals(100.0, fixture.health(BOTTOM))
             assertEquals(91.0, fixture.health(alternative))
         }
     }
 
     @Test
-    fun `damage validators apply to resolved reinforcement when queued actions execute`() {
+    fun `damage validators apply to resolved reinforcement at execution`() {
         Fixture().use { fixture ->
             fixture.createExact(BOTTOM, BLOCKED_TYPE)
-            assertEquals(ActionResult.DENIED, fixture.actions.execute(DamageAction(CONTEXT, TOP, 9.0)))
+            assertFalse(fixture.execute(DamageAction(TOP, 9.0)))
             assertEquals(100.0, fixture.health(BOTTOM))
-            assertEquals(ActionResult.SUCCESS, fixture.actions.execute(
-                DamageAction(CONTEXT, TOP, 0.0, DamageAction.Mode.DESTROY)
+            assertTrue(fixture.execute(
+                DamageAction(TOP, 0.0, DamageAction.Mode.DESTROY)
             ))
             fixture.createExact(BOTTOM)
             val blocked = BOTTOM.copy(x = 3)
             fixture.createExact(blocked, BLOCKED_TYPE)
-            fixture.actions.post(DamageAction(CONTEXT, TOP, 9.0))
+            val request = DamageAction(TOP, 9.0)
             fixture.target = blocked
-            assertEquals(1, fixture.actions.drainPosted())
+            assertFalse(fixture.execute(request))
             assertEquals(100.0, fixture.health(BOTTOM))
             assertEquals(100.0, fixture.health(blocked))
         }
@@ -248,10 +239,9 @@ class CitadelFacadeTest {
     fun `unavailable related data rejects all core actions without initializing or loading`() {
         Fixture().use { fixture ->
             fixture.target = OTHER_CHUNK
-            val actions = fixture.actions
-            assertEquals(ActionResult.DENIED, actions.execute(PlaceAction(CONTEXT, TOP, TYPE)))
-            assertEquals(ActionResult.DENIED, actions.execute(DamageAction(CONTEXT, TOP, 1.0)))
-            assertEquals(ActionResult.DENIED, actions.execute(RemoveAction(CONTEXT, TOP)))
+            assertFalse(fixture.execute(PlaceAction(TOP, TYPE)))
+            assertFalse(fixture.execute(DamageAction(TOP, 1.0)))
+            assertFalse(fixture.execute(RemoveAction(TOP)))
             assertFalse(fixture.manager.isChunkLoaded(WORLD, 1, 0))
             assertTrue(fixture.chunk().isEmpty)
         }
@@ -263,12 +253,12 @@ class CitadelFacadeTest {
             val top = fixture.createExact(TOP)
             val bottom = fixture.createExact(BOTTOM)
             assertEquals(top.runtimeId, fixture.citadels.findProtecting(TOP)?.runtimeId)
-            assertEquals(ActionResult.SUCCESS, fixture.actions.execute(DamageAction(CONTEXT, TOP, 5.0)))
+            assertTrue(fixture.execute(DamageAction(TOP, 5.0)))
             assertEquals(95.0, fixture.health(TOP))
             assertEquals(100.0, fixture.health(BOTTOM))
-            assertEquals(ActionResult.SUCCESS, fixture.addon.remove.remove(top))
+            assertTrue(fixture.addon.remove.remove(top))
             assertEquals(bottom.runtimeId, fixture.citadels.findProtecting(TOP)?.runtimeId)
-            assertEquals(ActionResult.DENIED, fixture.addon.remove.remove(top))
+            assertFalse(fixture.addon.remove.remove(top))
             assertTrue(bottom.isCurrent)
         }
     }
@@ -294,22 +284,22 @@ class CitadelFacadeTest {
                     else -> sequenceOf(position)
                 }
         }
-        val actions = ActionManager()
+        var onSuccess: (Action) -> Unit = {}
+        val actions = ActionFacade { _, action -> onSuccess(action) }
+        fun execute(action: Action) = actions.execute(SystemSource::class.java, SystemSource, action).isSuccess
         val citadels = CitadelFacade(manager, if (useRules) resolver else ExactPositionResolver)
-        private val actionFacade = ActionFacade(actions)
-        val addon = CoreGameplay(citadels, actionFacade)
-        private val queue = ActionQueueService(actionFacade, scheduler, ActionSettings())
+        val addon = CoreGameplay(citadels)
 
         init {
+            addon.registerSystemActions(actions)
             addon.health.registerDefinition(TYPE, HealthDefinition(100.0))
             addon.health.registerDefinition(BLOCKED_TYPE, HealthDefinition(100.0))
             addon.registerDefinition(CitadelDefinition(TYPE, listOf(HealthInitializer(addon.healthFacade))))
-            actions.validateDamage(citadels, TYPE)
+            actions.validateDamage(SystemSource::class.java, citadels, TYPE)
             addon.registerDefinition(CitadelDefinition(BLOCKED_TYPE, listOf(HealthInitializer(addon.healthFacade))))
-            actions.validateDamage(citadels, BLOCKED_TYPE) { _, _ -> false }
-            actions.validateDamage(citadels, mode = DamageAction.Mode.DESTROY)
-            actions.validateRemoval(citadels)
-            queue.enable()
+            actions.validateDamage(SystemSource::class.java, citadels, BLOCKED_TYPE) { _, _ -> false }
+            actions.validateDamage(SystemSource::class.java, citadels, mode = DamageAction.Mode.DESTROY)
+            actions.validateRemoval(SystemSource::class.java, citadels)
             manager.loadChunk(WORLD, 0, 0).join()
         }
 
@@ -322,7 +312,7 @@ class CitadelFacadeTest {
             val draft = MutableCitadelDraft(position)
             draft.addComponent(CitadelKind::class.java, CitadelKind(type))
             HealthInitializer(addon.healthFacade).initialize(draft)
-            assertEquals(ActionResult.SUCCESS, manager.createCitadel(draft))
+            assertTrue(manager.createCitadel(draft))
             return assertNotNull(exact(position))
         }
 
@@ -335,12 +325,9 @@ class CitadelFacadeTest {
         fun chunk() = assertNotNull(storage.getIfChunkLoaded(WXZCord(WORLD, 0, 0)))
 
         override fun close() {
-            queue.disable()
             manager.closeAndSaveAll().join()
         }
     }
-
-    private class SpecializedDamage(position: CitadelPosition, amount: Double) : DamageAction(CONTEXT, position, amount)
 
     private class UnregisteredComponent : Component<ReadableComponent>(), ReadableComponent {
         override val readable: ReadableComponent get() = this
@@ -363,6 +350,5 @@ class CitadelFacadeTest {
         val TYPE = Key("test", "reinforced")
         val CUSTOM_TYPE = Key("test", "initialized")
         val BLOCKED_TYPE = Key("test", "invulnerable")
-        val CONTEXT = ActionContext.SYSTEM
     }
 }

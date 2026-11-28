@@ -1,15 +1,16 @@
 package ru.fornax.fornaxcitadel.modules.place
 
 import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
-import ru.fornax.fornaxcitadel.core.systems.action.ActionContext
-import ru.fornax.fornaxcitadel.core.systems.action.Action
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.CitadelAction
 import ru.fornax.fornaxcitadel.core.util.Key
 
+/** Places a reinforcement of the requested definition. */
 class PlaceAction(
-    context: ActionContext,
-    position: CitadelPosition,
+    override val position: CitadelPosition,
     val definitionKey: Key
-) : Action(KEY, position, context) {
+) : CitadelAction {
+    override val key: Key get() = KEY
+
     companion object {
         @JvmField val KEY = Key("citadel", "place")
     }

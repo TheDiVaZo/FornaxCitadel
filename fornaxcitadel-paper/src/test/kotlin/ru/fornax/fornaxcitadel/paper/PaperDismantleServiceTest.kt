@@ -1,5 +1,7 @@
 package ru.fornax.fornaxcitadel.paper
 
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler.Result as Vote
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.SystemSource
 import org.bukkit.GameMode
 import org.bukkit.Location
 import org.bukkit.Material
@@ -9,16 +11,11 @@ import org.bukkit.inventory.ItemStack
 import ru.fornax.fornaxcitadel.core.citadel.CitadelKind
 import ru.fornax.fornaxcitadel.core.citadel.CitadelOwner
 import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
-import ru.fornax.fornaxcitadel.core.systems.action.ActionContext
-import ru.fornax.fornaxcitadel.core.systems.action.ActionHandler
-import ru.fornax.fornaxcitadel.core.systems.action.ActionResult
-import ru.fornax.fornaxcitadel.core.systems.action.ActionValidator
 import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.modules.dismantle.DismantleAction
 import ru.fornax.fornaxcitadel.modules.health.DamageAction
 import ru.fornax.fornaxcitadel.modules.health.Health
 import ru.fornax.fornaxcitadel.modules.place.PlaceAction
-import ru.fornax.fornaxcitadel.paper.action.PlayerSource
 import ru.fornax.fornaxcitadel.paper.material.MaterialAdapter
 import ru.fornax.fornaxcitadel.paper.modules.dismantle.DismantleSettings
 import ru.fornax.fornaxcitadel.paper.modules.placement.PaperCitadelTypes
@@ -32,55 +29,48 @@ import kotlin.test.assertTrue
 
 class PaperDismantleServiceTest {
     @Test
-    fun `ownership approves the source player while nonowners and administrators need another authorizer`() {
-        PaperTestFixture(permissions = true, dismantleSettings = DismantleSettings(1.0)).use { fixture ->
+    fun `ownership approves its player and a nonowner can receive an external grant`() {
+        PaperTestFixture(dismantleSettings = DismantleSettings(1.0)).use { fixture ->
             fixture.place()
-            val actions = fixture.actions
-            val owner = DismantleAction(ActionContext(fixture.stranger.id, PlayerSource(fixture.installer.player)), fixture.position)
-            val stranger = fixture.action(fixture.stranger)
-            fixture.stranger.permissions.add("fornaxcitadel.admin")
-            assertTrue(actions.isAllowed(owner))
-            assertFalse(actions.isAllowed(stranger))
-            assertEquals(ActionResult.DENIED, fixture.actions.execute(stranger))
+            val stranger = fixture.action()
+
+
+            assertFalse(fixture.actions.runAction(fixture.stranger.player, stranger).isSuccess)
             assertTrue(fixture.playerBreaks.isEmpty())
 
-            val grant = fixture.validate { ActionValidator.Result.Success }
-            val veto = fixture.validate { ActionValidator.Result.Rejected }
-            assertEquals(ActionResult.DENIED, fixture.actions.execute(stranger))
+            val grant = fixture.validate { Vote.GRANT }
+            val veto = fixture.validate { Vote.DENY }
+            assertFalse(fixture.actions.runAction(fixture.stranger.player, stranger).isSuccess)
             assertTrue(fixture.playerBreaks.isEmpty())
-            actions.unregisterValidator(veto)
-            assertEquals(ActionResult.SUCCESS, fixture.actions.execute(stranger))
+            veto.close()
+            assertTrue(fixture.actions.runAction(fixture.stranger.player, stranger).isSuccess)
             assertTrue(fixture.playerBreaks.isEmpty())
             assertNull(fixture.citadels.findProtecting(fixture.position))
             assertEquals(Material.STONE, fixture.block().type)
             assertEquals(1, fixture.droppedItems.size)
-            actions.unregisterValidator(grant)
+            grant.close()
         }
     }
 
     @Test
     fun `successful dismantle preserves the block without damage and handles completion after refund`() {
-        PaperTestFixture(permissions = true, dismantleSettings = DismantleSettings(1.0)).use { fixture ->
+        PaperTestFixture(dismantleSettings = DismantleSettings(1.0)).use { fixture ->
             fixture.place()
             val original = assertNotNull(fixture.citadels.findProtecting(fixture.position))
             val completed = mutableListOf<DismantleAction>()
-            fixture.actions.registerHandler(object : ActionHandler<DismantleAction> {
-                override val actionClass = DismantleAction::class.java
-                override fun handle(action: DismantleAction) {
-                    assertFalse(original.isCurrent)
-                    assertEquals(Material.STONE, fixture.block().type)
-                    assertEquals(1, fixture.droppedItems.size)
-                    completed.add(action)
-                }
-            })
-            fixture.actions.registerValidator(object : ActionValidator<DamageAction> {
-                override val actionClass = DamageAction::class.java
-                override fun validate(action: DamageAction): ActionValidator.Result = error("Dismantle reentered damage")
-            })
+            fixture.onExecuted(DismantleAction::class.java) { _, action ->
+                assertFalse(original.isCurrent)
+                assertEquals(Material.STONE, fixture.block().type)
+                assertEquals(1, fixture.droppedItems.size)
+                completed.add(action)
+            }
+            fixture.actions.rule(DamageAction::class.java) { _, _ ->
+                error("Dismantle reentered damage")
+            }
             fixture.beforeBreakEvent = { error("Dismantle fired a block break event") }
             fixture.afterBreakEvent = { error("Dismantle fired a block break event") }
 
-            assertEquals(ActionResult.SUCCESS, fixture.actions.execute(fixture.action()))
+            assertTrue(fixture.actions.runAction(fixture.installer.player, fixture.action()).isSuccess)
             assertEquals(fixture.position, completed.single().position)
             assertTrue(fixture.playerBreaks.isEmpty())
             assertNull(fixture.citadels.findProtecting(fixture.position))
@@ -88,7 +78,7 @@ class PaperDismantleServiceTest {
             assertEquals(fixture.block().location.add(0.5, 0.5, 0.5), location)
             assertEquals(Material.IRON_INGOT, refund.type)
             assertEquals(1, refund.amount)
-            assertEquals(ActionResult.DENIED, fixture.actions.execute(fixture.action()))
+            assertFalse(fixture.actions.runAction(fixture.installer.player, fixture.action()).isSuccess)
             assertTrue(fixture.playerBreaks.isEmpty())
             assertEquals(1, fixture.droppedItems.size)
             assertEquals(1, completed.size)
@@ -98,7 +88,7 @@ class PaperDismantleServiceTest {
     @Test
     fun `missing or failing material adapters preserve the reinforcement and block`() {
         for (providerPresent in listOf(false, true)) {
-            PaperTestFixture(permissions = true, dismantleSettings = DismantleSettings(0.0),
+            PaperTestFixture(dismantleSettings = DismantleSettings(0.0),
                 citadelSettings = typesWithItem(Key("external", "broken_refund"))).use { fixture ->
                 val key = Key("external", "broken_refund")
                 if (providerPresent) fixture.materials.register(key.namespace, TestMaterialRegistry(object : MaterialAdapter {
@@ -110,7 +100,7 @@ class PaperDismantleServiceTest {
                 }))
                 fixture.placeWithItem(key)
 
-                assertEquals(ActionResult.DENIED, fixture.actions.execute(fixture.action()))
+                assertFalse(fixture.actions.runAction(fixture.installer.player, fixture.action()).isSuccess)
                 assertTrue(fixture.playerBreaks.isEmpty())
                 assertTrue(fixture.droppedItems.isEmpty())
                 assertNotNull(fixture.citadels.findProtecting(fixture.position))
@@ -130,7 +120,7 @@ class PaperDismantleServiceTest {
                     assertNotNull(citadel.removeComponent(Health::class.java))
                 }
 
-                assertEquals(ActionResult.SUCCESS, fixture.actions.execute(fixture.action()))
+                assertTrue(fixture.actions.runAction(fixture.installer.player, fixture.action()).isSuccess)
                 val refund = fixture.droppedItems.single().second
                 assertEquals(Material.IRON_INGOT, refund.type)
                 assertEquals(1, refund.amount)
@@ -149,45 +139,45 @@ class PaperDismantleServiceTest {
                 fixture.place()
                 assertTrue(assertNotNull(fixture.citadels.findProtecting(fixture.position))
                     .editComponent(Health::class.java) { it.health = 99.0 })
-                assertEquals(ActionResult.SUCCESS, fixture.actions.execute(fixture.action()))
+                assertTrue(fixture.actions.runAction(fixture.installer.player, fixture.action()).isSuccess)
                 assertEquals(if (refunded) 1 else 0, fixture.droppedItems.size)
                 assertEquals(if (chance in listOf(0.0, 1.0)) 0 else 1, rolls)
-                assertEquals(ActionResult.DENIED, fixture.actions.execute(fixture.action()))
+                assertFalse(fixture.actions.runAction(fixture.installer.player, fixture.action()).isSuccess)
                 assertEquals(if (refunded) 1 else 0, fixture.droppedItems.size)
             }
         }
         PaperTestFixture(dismantleSettings = DismantleSettings(1.0),
             dismantleRandom = { error("Missing metadata must not roll") }).use { fixture ->
             fixture.placeWithItem(null)
-            assertEquals(ActionResult.SUCCESS, fixture.actions.execute(fixture.action()))
+            assertTrue(fixture.actions.runAction(fixture.installer.player, fixture.action()).isSuccess)
             assertTrue(fixture.droppedItems.isEmpty())
         }
         PaperTestFixture(dismantleSettings = DismantleSettings(0.0)).use { fixture ->
             fixture.placeWithItem(Key("missing", "material"))
             assertTrue(assertNotNull(fixture.citadels.findProtecting(fixture.position))
                 .editComponent(Health::class.java) { it.health = 99.0 })
-            assertEquals(ActionResult.SUCCESS, fixture.actions.execute(fixture.action()))
+            assertTrue(fixture.actions.runAction(fixture.installer.player, fixture.action()).isSuccess)
             assertTrue(fixture.droppedItems.isEmpty())
         }
     }
 
     @Test
     fun `dismantling requires a live player in the target world even when an external validator approves`() {
-        PaperTestFixture(permissions = false).use { fixture ->
+        PaperTestFixture().use { fixture ->
             fixture.place()
-            fixture.validate { ActionValidator.Result.Success }
-            assertEquals(ActionResult.DENIED, fixture.actions.execute(DismantleAction(ActionContext.SYSTEM, fixture.position)))
+            fixture.validate { Vote.GRANT }
+            assertFalse(fixture.actions.runAction(SystemSource, DismantleAction(fixture.position)).isSuccess)
             fixture.installer.online = false
-            assertEquals(ActionResult.DENIED, fixture.actions.execute(fixture.action()))
+            assertFalse(fixture.actions.runAction(fixture.installer.player, fixture.action()).isSuccess)
             fixture.installer.online = true
             fixture.installer.gameMode = GameMode.SPECTATOR
-            assertEquals(ActionResult.DENIED, fixture.actions.execute(fixture.action()))
+            assertFalse(fixture.actions.runAction(fixture.installer.player, fixture.action()).isSuccess)
             fixture.installer.gameMode = GameMode.SURVIVAL
             val otherWorld = paperProxy<World>("other world") { method, _ ->
                 if (method.name == "getUID") UUID(99, 1) else unsupported(method)
             }
             fixture.installer.location = Location(otherWorld, 0.0, 64.0, 0.0)
-            assertEquals(ActionResult.DENIED, fixture.actions.execute(fixture.action()))
+            assertFalse(fixture.actions.runAction(fixture.installer.player, fixture.action()).isSuccess)
             assertTrue(fixture.playerBreaks.isEmpty())
             assertNotNull(fixture.citadels.findProtecting(fixture.position))
         }
@@ -196,7 +186,7 @@ class PaperDismantleServiceTest {
     @Test
     fun `original custom material and owner survive reload and creative placement also refunds`() {
         for (mode in listOf(GameMode.SURVIVAL, GameMode.CREATIVE)) {
-            PaperTestFixture(permissions = true, dismantleSettings = DismantleSettings(1.0),
+            PaperTestFixture(dismantleSettings = DismantleSettings(1.0),
                 citadelSettings = typesWithItem(Key("custom", "original_reinforcement"))).use { fixture ->
                 val adapter = TestMaterialAdapter(Key("custom", "original_reinforcement"))
                 fixture.materials.register("custom", TestMaterialRegistry(adapter))
@@ -211,7 +201,7 @@ class PaperDismantleServiceTest {
                 assertEquals(fixture.installer.id, restored.getComponent(CitadelOwner::class.java)?.playerId)
                 assertEquals(adapter.getKey(), fixture.citadelTypes.itemKey(restored))
 
-                assertEquals(ActionResult.SUCCESS, fixture.actions.execute(fixture.action()))
+                assertTrue(fixture.actions.runAction(fixture.installer.player, fixture.action()).isSuccess)
                 val returned = fixture.droppedItems.single().second
                 assertEquals(1, returned.amount)
                 assertTrue(adapter.isConsists(returned))
@@ -221,15 +211,14 @@ class PaperDismantleServiceTest {
 
     @Test
     fun `linked block dismantling preserves both parts and removes the resolved reinforcement`() {
-        PaperTestFixture(permissions = true, dismantleSettings = DismantleSettings(1.0)).use { fixture ->
+        PaperTestFixture(dismantleSettings = DismantleSettings(1.0)).use { fixture ->
             val (lower, upper) = fixture.door()
             // Existing linked protection is independent of the current solid-block placement filter.
-            assertEquals(ActionResult.SUCCESS, fixture.coreGameplay.place.place(PlaceAction(
-                fixture.context(fixture.installer), upper.testPosition(), PaperCitadelTypes.REINFORCED)))
+            assertTrue(fixture.coreGameplay.place.place(PlaceAction(upper.testPosition(), PaperCitadelTypes.REINFORCED), fixture.installer.id))
             val original = assertNotNull(fixture.citadels.findProtecting(upper.testPosition()))
             assertEquals(lower.testPosition(), original.position)
 
-            assertEquals(ActionResult.SUCCESS, fixture.actions.execute(fixture.action(position = upper.testPosition())))
+            assertTrue(fixture.actions.runAction(fixture.installer.player, fixture.action(position = upper.testPosition())).isSuccess)
             assertTrue(fixture.playerBreaks.isEmpty())
             assertEquals(Material.OAK_DOOR, lower.type)
             assertEquals(Material.OAK_DOOR, upper.type)
@@ -241,36 +230,32 @@ class PaperDismantleServiceTest {
 
     @Test
     fun `disabled dismantle denies execution and preserves owner approval`() {
-        PaperTestFixture(permissions = true).use { fixture ->
+        PaperTestFixture().use { fixture ->
             fixture.place()
             val action = fixture.action()
             val actions = fixture.actions
-            assertTrue(actions.isAllowed(action))
-            val grant = fixture.validate { ActionValidator.Result.Success }
+
+            val grant = fixture.validate { Vote.GRANT }
             fixture.dismantleService.disable()
             fixture.dismantleService.disable()
-            assertTrue(actions.unregisterValidator(grant))
-            assertTrue(actions.isAllowed(action))
-            assertEquals(ActionResult.DENIED, fixture.actions.execute(action))
+            grant.close()
+
+            assertFalse(fixture.actions.runAction(fixture.installer.player, action).isSuccess)
             fixture.dismantleService.enable()
             fixture.dismantleService.enable()
-            assertEquals(ActionResult.SUCCESS, fixture.actions.execute(action))
+            assertTrue(fixture.actions.runAction(fixture.installer.player, action).isSuccess)
             assertEquals(Material.IRON_INGOT, fixture.droppedItems.single().second.type)
         }
     }
 
-    private fun PaperTestFixture.action(player: TestPlayer = installer, position: CitadelPosition = this.position) =
-        DismantleAction(context(player), position)
+    private fun PaperTestFixture.action(position: CitadelPosition = this.position) =
+        DismantleAction(position)
 
     private fun PaperTestFixture.placeWithItem(key: Key?) {
-        assertEquals(ActionResult.SUCCESS, actions.execute(
-            PlaceAction(context(installer), position, PaperCitadelTypes.REINFORCED)))
+        assertTrue(actions.runAction(installer.player, PlaceAction(position, PaperCitadelTypes.REINFORCED)).isSuccess)
         if (key == null) assertNotNull(manager.findCitadel(worldId, position.x, position.y, position.z)).removeComponent(CitadelKind::class.java)
     }
 
-    private fun PaperTestFixture.validate(check: (DismantleAction) -> ActionValidator.Result): ActionValidator<DismantleAction> =
-        object : ActionValidator<DismantleAction> {
-            override val actionClass = DismantleAction::class.java
-            override fun validate(action: DismantleAction) = check(action)
-        }.also(actions::registerValidator)
+    private fun PaperTestFixture.validate(check: (DismantleAction) -> Vote) =
+        actions.rule(DismantleAction::class.java) { _, action -> check(action) }
 }

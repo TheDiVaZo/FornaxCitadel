@@ -1,30 +1,24 @@
 package ru.fornax.fornaxcitadel.paper.modules.permission
 
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler.Result
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.CitadelAction
+import org.bukkit.entity.Player
 import ru.fornax.fornaxcitadel.core.facade.HealthFacade
-import ru.fornax.fornaxcitadel.core.systems.action.ActionContext
-import ru.fornax.fornaxcitadel.core.systems.action.Action
-import ru.fornax.fornaxcitadel.core.systems.action.ActionValidator
 import ru.fornax.fornaxcitadel.modules.dismantle.DismantleAction
 import ru.fornax.fornaxcitadel.modules.health.DamageAction
 import ru.fornax.fornaxcitadel.modules.place.PlaceAction
 import ru.fornax.fornaxcitadel.modules.remove.RemoveAction
 import ru.fornax.fornaxcitadel.modules.repair.RepairAction
 import ru.fornax.fornaxcitadel.modules.upgrade.UpgradeAction
-import ru.fornax.fornaxcitadel.paper.action.PlayerSource
 
 /** Checks player permission nodes; other sources are left to other authorizers. */
 class PaperPermissionValidator(
     private val health: HealthFacade
-) : ActionValidator<Action> {
-    override val actionClass = Action::class.java
+) : ActionHandler<Player, CitadelAction> {
 
-    fun canAdminister(context: ActionContext): Boolean {
-        val player = (context.source as? PlayerSource)?.player ?: return false
-        return player.hasPermission("fornaxcitadel.admin")
-    }
-
-    override fun validate(action: Action): ActionValidator.Result {
-        val player = (action.context.source as? PlayerSource)?.player ?: return ActionValidator.Result.Neutral
+    override fun handle(source: Player, action: CitadelAction): Result {
+        val player = source
         val permission = when (action) {
             is PlaceAction -> "fornaxcitadel.place"
             is DamageAction -> "fornaxcitadel.damage"
@@ -32,23 +26,24 @@ class PaperPermissionValidator(
             is RepairAction -> "fornaxcitadel.repair"
             is UpgradeAction -> "fornaxcitadel.repair"
             is RemoveAction -> "fornaxcitadel.admin"
-            else -> return ActionValidator.Result.Neutral
+            else -> return Result.ABSTAIN
         }
-        if (!player.hasPermission(permission)) {
-            return ActionValidator.Result.Rejected
+        val admin = player.hasPermission("fornaxcitadel.admin")
+        if (!admin && !player.hasPermission(permission)) {
+            return Result.DENY
         }
-        if (action is UpgradeAction && !player.hasPermission("fornaxcitadel.place")) {
-            return ActionValidator.Result.Rejected
+        if (action is UpgradeAction && !admin && !player.hasPermission("fornaxcitadel.place")) {
+            return Result.DENY
         }
         val destination = when (action) {
             is PlaceAction -> action.definitionKey
             is UpgradeAction -> action.definitionKey
             else -> null
         }
-        if (destination != null && health.isInvulnerable(destination) && !canAdminister(action.context)) {
-            return ActionValidator.Result.Rejected
+        if (destination != null && health.isInvulnerable(destination) && !admin) {
+            return Result.DENY
         }
-        return if (action is DamageAction || action is DismantleAction || action is RepairAction || action is UpgradeAction) ActionValidator.Result.Neutral
-        else ActionValidator.Result.Success
+        return if (action is DamageAction || action is DismantleAction || action is RepairAction || action is UpgradeAction) Result.ABSTAIN
+        else Result.GRANT
     }
 }

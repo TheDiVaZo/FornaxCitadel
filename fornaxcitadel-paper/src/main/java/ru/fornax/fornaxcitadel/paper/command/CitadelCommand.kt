@@ -15,17 +15,16 @@ import ru.fornax.fornaxcitadel.core.facade.ActionFacade
 import ru.fornax.fornaxcitadel.core.facade.CitadelFacade
 import ru.fornax.fornaxcitadel.core.facade.HealthFacade
 import ru.fornax.fornaxcitadel.core.resolver.CitadelResolutionUnavailableException
-import ru.fornax.fornaxcitadel.core.systems.action.ActionContext
-import ru.fornax.fornaxcitadel.core.systems.action.ActionResult
 import ru.fornax.fornaxcitadel.core.util.Key
+import ru.fornax.fornaxcitadel.modules.acid.AcidAction
 import ru.fornax.fornaxcitadel.modules.dismantle.DismantleAction
 import ru.fornax.fornaxcitadel.modules.place.PlaceAction
 import ru.fornax.fornaxcitadel.modules.remove.RemoveAction
-import ru.fornax.fornaxcitadel.paper.action.PlayerSource
 import ru.fornax.fornaxcitadel.paper.config.PaperMessages
 import ru.fornax.fornaxcitadel.paper.material.MaterialRegistry
 import ru.fornax.fornaxcitadel.paper.modules.acid.AcidResult
 import ru.fornax.fornaxcitadel.paper.modules.acid.AcidService
+import ru.fornax.fornaxcitadel.paper.modules.breaking.citadelPosition
 import ru.fornax.fornaxcitadel.paper.modules.supportsCitadelData
 import java.util.Locale
 import java.util.logging.Level
@@ -56,8 +55,8 @@ class CitadelCommand(
             val operation = args.firstOrNull()?.lowercase(Locale.ROOT)
             if (operation == null || operation == "help") {
                 sender.message("commands.help.info")
-                if (sender.hasPermission(ACID)) sender.message("commands.help.acid")
-                if (sender.hasPermission(DISMANTLE)) sender.message("commands.help.dismantle")
+                if (sender.mayUse(ACID)) sender.message("commands.help.acid")
+                if (sender.mayUse(DISMANTLE)) sender.message("commands.help.dismantle")
                 if (sender.hasPermission(ADMIN)) {
                     sender.message("commands.help.give")
                     sender.message("commands.help.admin")
@@ -71,11 +70,11 @@ class CitadelCommand(
             }
             val permission = when (operation) {
                 "info" -> "fornaxcitadel.info"
-                "dismantle" -> DISMANTLE
-                "acid" -> if (args.getOrNull(1)?.equals("info", ignoreCase = true) == true) "fornaxcitadel.info" else ACID
+                "dismantle", "remove" -> null
+                "acid" -> if (args.getOrNull(1)?.equals("info", ignoreCase = true) == true) "fornaxcitadel.info" else null
                 else -> ADMIN
             }
-            if (!sender.hasPermission(permission)) {
+            if (permission != null && !sender.mayUse(permission)) {
                 sender.message("commands.no-permission")
                 return true
             }
@@ -102,16 +101,21 @@ class CitadelCommand(
         val information = args.size == 2 && args[1].equals("info", ignoreCase = true)
         if (args.size != 1 && !information) { usage(sender, "acid"); return }
         val player = sender as? Player ?: run { sender.message("commands.player-only"); return }
+        val service = acid ?: run { sender.message("commands.acid.disabled"); return }
         if (!information) {
-            val result = try {
-                acid?.activate(player, acid.findTarget(player)) ?: ActionResult.DENIED
+            val target = try {
+                service.findTarget(player)
             } catch (_: CitadelResolutionUnavailableException) {
-                ActionResult.DENIED
+                sender.message("commands.acid.chunk-unavailable")
+                return
             }
-            sender.message(if (result == ActionResult.SUCCESS) "commands.acid.activated" else "commands.acid.denied")
+            if (target == null) {
+                sender.message("commands.acid.not-found")
+                return
+            }
+            messages.reportUnhandled(player, actions.execute(Player::class.java, player, AcidAction(target.citadelPosition())))
             return
         }
-        val service = acid ?: run { sender.message("commands.acid.disabled"); return }
         when (val result = service.inspect(player, service.findTarget(player))) {
             is AcidResult.Failed -> sender.message("commands.acid.${result.reason.message}")
             is AcidResult.Information -> {
@@ -180,11 +184,6 @@ class CitadelCommand(
             return
         }
         val position = CitadelPosition(block.world.uid, block.x, block.y, block.z)
-        if (!citadels.isChunkLoaded(position.world, position.x shr 4, position.z shr 4)) {
-            sender.message("commands.chunk-unavailable")
-            return
-        }
-        val context = ActionContext(player.uniqueId, PlayerSource(player, COMMAND_SOURCE_KEY))
         when (operation) {
             "place" -> {
                 val type = findType(args[1])
@@ -192,16 +191,16 @@ class CitadelCommand(
                     sender.message("commands.unknown-type", "type" to args[1])
                     return
                 }
-                val result = actions.execute(PlaceAction(context, position, type.key))
-                sender.message(if (result == ActionResult.SUCCESS) "commands.place.success" else "commands.place.denied")
+                val result = actions.execute(Player::class.java, player, PlaceAction(position, type.key))
+                messages.reportUnhandled(player, result)
             }
             "remove" -> {
-                val result = actions.execute(RemoveAction(context, position))
-                sender.message(if (result == ActionResult.SUCCESS) "commands.remove.success" else "commands.remove.denied")
+                val result = actions.execute(Player::class.java, player, RemoveAction(position))
+                messages.reportUnhandled(player, result)
             }
             "dismantle" -> {
-                val result = actions.execute(DismantleAction(context, position))
-                sender.message(if (result == ActionResult.SUCCESS) "commands.dismantle.success" else "commands.dismantle.denied")
+                val result = actions.execute(Player::class.java, player, DismantleAction(position))
+                messages.reportUnhandled(player, result)
             }
             "info" -> {
                 val citadel = citadels.findProtecting(position)
@@ -233,10 +232,10 @@ class CitadelCommand(
         val candidates = when {
             args.size == 1 -> {
                 val operations = if (sender.hasPermission(ADMIN)) OPERATIONS else listOf("info", "dismantle", "acid", "help")
-                operations.filter { (it != "dismantle" || sender.hasPermission(DISMANTLE)) &&
-                    (it != "acid" || sender.hasPermission(ACID) || sender.hasPermission("fornaxcitadel.info")) }
+                operations.filter { (it != "dismantle" || sender.mayUse(DISMANTLE)) &&
+                    (it != "acid" || sender.mayUse(ACID) || sender.mayUse("fornaxcitadel.info")) }
             }
-            args.size == 2 && args[0].equals("acid", ignoreCase = true) && sender.hasPermission("fornaxcitadel.info") -> listOf("info")
+            args.size == 2 && args[0].equals("acid", ignoreCase = true) && sender.mayUse("fornaxcitadel.info") -> listOf("info")
             !sender.hasPermission(ADMIN) -> emptyList()
             args.size == 2 && args[0].lowercase(Locale.ROOT) in listOf("give", "place") -> typeNames()
             args.size == 3 && args[0].equals("give", ignoreCase = true) -> plugin.server.onlinePlayers.map { it.name }
@@ -263,6 +262,8 @@ class CitadelCommand(
         return true
     }
 
+    private fun CommandSender.mayUse(permission: String) = hasPermission(permission) || hasPermission(ADMIN)
+
     private fun CommandSender.message(key: String, vararg parameters: Pair<String, String>) {
         messages.sendCommand(this, key, *parameters)
     }
@@ -271,7 +272,6 @@ class CitadelCommand(
         const val ADMIN = "fornaxcitadel.admin"
         const val DISMANTLE = "fornaxcitadel.dismantle"
         const val ACID = "fornaxcitadel.acid"
-        val COMMAND_SOURCE_KEY = Key("fornaxcitadel", "paper_command")
         val OPERATIONS = listOf("give", "place", "remove", "dismantle", "acid", "info", "save", "help")
     }
 }

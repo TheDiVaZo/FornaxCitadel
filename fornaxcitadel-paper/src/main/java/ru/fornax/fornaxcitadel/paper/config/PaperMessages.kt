@@ -10,8 +10,11 @@ import org.bukkit.configuration.ConfigurationSection
 import org.bukkit.configuration.file.YamlConfiguration
 import org.bukkit.entity.Player
 import org.bukkit.plugin.Plugin
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.Dispatcher.DispatchResult
 import java.io.File
 import java.util.Locale
+import java.util.logging.Level
+import java.util.logging.Logger
 import java.util.regex.Pattern
 
 /** Immutable language templates, with independently configurable delivery for gameplay feedback. */
@@ -42,6 +45,23 @@ class PaperMessages private constructor(
 
     fun sendCommand(sender: CommandSender, key: String, vararg parameters: Pair<String, String>) {
         sender.sendMessage(render(key, *parameters))
+    }
+
+    /** A delivery failure must not invalidate a committed action or prevent its event. */
+    internal fun sendActionFeedback(player: Player, key: String) {
+        try {
+            if (key in channels) sendGameplay(player, key) else sendCommand(player, key)
+        } catch (failure: Exception) {
+            Logger.getLogger("FornaxCitadel").log(Level.WARNING, "Could not deliver action message $key", failure)
+        }
+    }
+
+    internal fun reportUnhandled(player: Player, result: DispatchResult) {
+        when (result) {
+            DispatchResult.Failed.ABSTAIN -> sendActionFeedback(player, "commands.no-permission")
+            DispatchResult.Failed.NO_FOUND_EXECUTOR -> sendActionFeedback(player, "commands.no-executor")
+            else -> Unit
+        }
     }
 
     private enum class Channel { ACTION_BAR, CHAT, NONE }

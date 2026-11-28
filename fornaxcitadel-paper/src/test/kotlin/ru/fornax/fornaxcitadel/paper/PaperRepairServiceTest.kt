@@ -1,5 +1,8 @@
 package ru.fornax.fornaxcitadel.paper
 
+import kotlin.test.assertFalse
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler.Result as Vote
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.SystemSource
 import org.bukkit.GameMode
 import org.bukkit.Location
 import org.bukkit.Material
@@ -13,16 +16,11 @@ import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.inventory.ItemStack
 import ru.fornax.fornaxcitadel.core.citadel.CitadelOwner
 import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
-import ru.fornax.fornaxcitadel.core.systems.action.ActionContext
-import ru.fornax.fornaxcitadel.core.systems.action.ActionHandler
-import ru.fornax.fornaxcitadel.core.systems.action.ActionResult
-import ru.fornax.fornaxcitadel.core.systems.action.ActionValidator
 import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.modules.health.Health
 import ru.fornax.fornaxcitadel.modules.health.Maturing
 import ru.fornax.fornaxcitadel.modules.place.PlaceAction
 import ru.fornax.fornaxcitadel.modules.repair.RepairAction
-import ru.fornax.fornaxcitadel.paper.action.PlayerSource
 import ru.fornax.fornaxcitadel.paper.config.PaperMessages
 import ru.fornax.fornaxcitadel.paper.material.MaterialAdapter
 import ru.fornax.fornaxcitadel.paper.material.MaterialRegistry
@@ -37,7 +35,7 @@ class PaperRepairServiceTest {
     @Test
     fun `direct repair recognizes the held material once`() {
         var heldLookups = 0
-        PaperTestFixture(permissions = true, serviceMaterials = { materials ->
+        PaperTestFixture(serviceMaterials = { materials ->
             object : MaterialRegistry by materials {
                 override fun getTypeOrNull(stack: ItemStack): MaterialAdapter? {
                     heldLookups++
@@ -49,10 +47,10 @@ class PaperRepairServiceTest {
             fixture.damage()
             fixture.installer.held = fixture.reinforcementStack()
             val action = fixture.action()
-            assertTrue(fixture.actions.isAllowed(action))
+
             assertEquals(0, heldLookups)
 
-            assertEquals(ActionResult.SUCCESS, fixture.repairService.repair(action))
+            assertTrue(fixture.repairService.repair(fixture.installer.player, action))
 
             assertEquals(1, heldLookups)
             assertEquals(100.0, fixture.health())
@@ -63,7 +61,7 @@ class PaperRepairServiceTest {
     @Test
     fun `owner repairs fully before completion handlers and only survival spends one item`() {
         for (mode in listOf(GameMode.SURVIVAL, GameMode.CREATIVE)) for (amount in listOf(1, 3)) {
-            PaperTestFixture(permissions = true).use { fixture ->
+            PaperTestFixture().use { fixture ->
                 fixture.place()
                 fixture.damage()
                 fixture.installer.gameMode = mode
@@ -71,14 +69,11 @@ class PaperRepairServiceTest {
                 fixture.installer.permissions.remove("fornaxcitadel.place")
                 val remaining = amount - if (mode == GameMode.CREATIVE) 0 else 1
                 var completed = 0
-                fixture.actions.registerHandler(object : ActionHandler<RepairAction> {
-                    override val actionClass = RepairAction::class.java
-                    override fun handle(action: RepairAction) {
-                        assertEquals(100.0, fixture.health())
-                        assertEquals(remaining, fixture.installer.held.amount)
-                        completed++
-                    }
-                })
+                fixture.onExecuted(RepairAction::class.java) { _, _ ->
+                    assertEquals(100.0, fixture.health())
+                    assertEquals(remaining, fixture.installer.held.amount)
+                    completed++
+                }
 
                 val event = fixture.interact()
                 dispatch(fixture.placementListener, event, fixture.plugin)
@@ -101,7 +96,7 @@ class PaperRepairServiceTest {
     @Test
     fun `full health unregistered material and missing health preserve ordinary interaction without feedback`() {
         for (reason in listOf("full", "wrong material", "missing health")) {
-            PaperTestFixture(permissions = true).use { fixture ->
+            PaperTestFixture().use { fixture ->
                 fixture.place()
                 if (reason != "full") fixture.damage()
                 fixture.installer.held = fixture.reinforcementStack()
@@ -127,7 +122,7 @@ class PaperRepairServiceTest {
 
     @Test
     fun `repair requires ownership and permission while external grants and vetoes work like dismantling`() {
-        PaperTestFixture(permissions = true).use { fixture ->
+        PaperTestFixture().use { fixture ->
             fixture.place()
             fixture.damage()
             fixture.installer.held = fixture.reinforcementStack()
@@ -135,30 +130,29 @@ class PaperRepairServiceTest {
             dispatch(fixture.placementListener, fixture.interact(), fixture.plugin)
             assertEquals(10.0, fixture.health())
             assertEquals(2, fixture.installer.held.amount)
-            assertEquals<Any?>(PaperMessages.defaults().render("repair.denied"), fixture.installer.actionBarMessages.single())
+            assertEquals<Any?>(PaperMessages.defaults().render("commands.no-permission"), fixture.installer.chatMessages.single())
             fixture.installer.permissions.add("fornaxcitadel.repair")
 
             fixture.stranger.held = fixture.reinforcementStack()
-            fixture.stranger.permissions.add("fornaxcitadel.admin")
-            val stranger = fixture.action(fixture.stranger)
-            assertEquals(ActionResult.DENIED, fixture.actions.execute(stranger))
-            val grant = fixture.validate { ActionValidator.Result.Success }
-            val veto = fixture.validate { ActionValidator.Result.Rejected }
-            assertEquals(ActionResult.DENIED, fixture.actions.execute(stranger))
+            val stranger = fixture.action()
+            assertFalse(fixture.actions.runAction(fixture.stranger.player, stranger).isSuccess)
+            val grant = fixture.validate { Vote.GRANT }
+            val veto = fixture.validate { Vote.DENY }
+            assertFalse(fixture.actions.runAction(fixture.stranger.player, stranger).isSuccess)
             assertEquals(10.0, fixture.health())
             assertEquals(2, fixture.stranger.held.amount)
-            fixture.actions.unregisterValidator(veto)
+            veto.close()
             fixture.stranger.permissions.remove("fornaxcitadel.repair")
-            assertEquals(ActionResult.DENIED, fixture.actions.execute(stranger))
+            assertFalse(fixture.actions.runAction(fixture.stranger.player, stranger).isSuccess)
             fixture.stranger.permissions.add("fornaxcitadel.repair")
-            assertEquals(ActionResult.SUCCESS, fixture.actions.execute(stranger))
+            assertTrue(fixture.actions.runAction(fixture.stranger.player, stranger).isSuccess)
             assertEquals(100.0, fixture.health())
             assertEquals(1, fixture.stranger.held.amount)
-            fixture.actions.unregisterValidator(grant)
+            grant.close()
 
             fixture.damage()
-            val owner = RepairAction(ActionContext(fixture.stranger.id, PlayerSource(fixture.installer.player)), fixture.position)
-            assertEquals(ActionResult.SUCCESS, fixture.actions.execute(owner))
+            val owner = RepairAction(fixture.position)
+            assertTrue(fixture.actions.runAction(fixture.installer.player, owner).isSuccess)
             assertEquals(1, fixture.installer.held.amount)
         }
     }
@@ -166,7 +160,7 @@ class PaperRepairServiceTest {
     @Test
     fun `offhand denied item use and stale item identity never repair or consume`() {
         for (reason in listOf("offhand", "denied", "stale")) {
-            PaperTestFixture(permissions = true).use { fixture ->
+            PaperTestFixture().use { fixture ->
                 fixture.place()
                 fixture.damage()
                 fixture.installer.held = fixture.reinforcementStack()
@@ -190,15 +184,15 @@ class PaperRepairServiceTest {
     }
 
     @Test
-    fun `queued repair checks current player target and item even with an external grant`() {
+    fun `repair checks current player target and item even with an external grant`() {
         for (reason in listOf("offline", "spectator", "world", "permission", "item", "full", "empty block", "chunk")) {
-            PaperTestFixture(permissions = true).use { fixture ->
+            PaperTestFixture().use { fixture ->
                 fixture.place()
                 fixture.damage()
                 fixture.installer.held = fixture.reinforcementStack()
-                fixture.validate { ActionValidator.Result.Success }
-                assertEquals(ActionResult.DENIED, fixture.actions.execute(RepairAction(ActionContext.SYSTEM, fixture.position)))
-                fixture.actions.post(fixture.action())
+                fixture.validate { Vote.GRANT }
+                assertFalse(fixture.actions.runAction(SystemSource, RepairAction(fixture.position)).isSuccess)
+                val request = fixture.action()
                 when (reason) {
                     "offline" -> fixture.installer.online = false
                     "spectator" -> fixture.installer.gameMode = GameMode.SPECTATOR
@@ -212,13 +206,11 @@ class PaperRepairServiceTest {
                     "chunk" -> fixture.worldChunkLoaded = false
                 }
                 var completed = 0
-                fixture.actions.registerHandler(object : ActionHandler<RepairAction> {
-                    override val actionClass = RepairAction::class.java
-                    override fun handle(action: RepairAction) { completed++ }
-                })
+                fixture.onExecuted(RepairAction::class.java) { _, _ ->
+                    completed++
+                }
 
-                assertEquals(1, fixture.actions.drainPosted())
-
+                assertFalse(fixture.actions.runAction(fixture.installer.player, request).isSuccess, reason)
                 assertEquals(0, completed, reason)
                 assertEquals(if (reason == "full") 100.0 else 10.0, fixture.health(), reason)
                 assertEquals(2, fixture.installer.held.amount, reason)
@@ -228,12 +220,11 @@ class PaperRepairServiceTest {
 
     @Test
     fun `configured custom material repairs after reload and preserves maturation`() {
-        PaperTestFixture(permissions = true, citadelSettings = typesWithItem(Key("custom", "original"), PaperCitadelTypes.MATURING)).use { fixture ->
+        PaperTestFixture(citadelSettings = typesWithItem(Key("custom", "original"), PaperCitadelTypes.MATURING)).use { fixture ->
             val original = TestMaterialAdapter(Key("custom", "original"))
             val different = TestMaterialAdapter(Key("custom", "different"))
             fixture.materials.register("custom", TestMaterialRegistry(original, different))
-            assertEquals(ActionResult.SUCCESS, fixture.actions.execute(PlaceAction(
-                fixture.context(fixture.installer), fixture.position, PaperCitadelTypes.MATURING)))
+            assertTrue(fixture.actions.runAction(fixture.installer.player, PlaceAction(fixture.position, PaperCitadelTypes.MATURING)).isSuccess)
             val placed = assertNotNull(fixture.citadels.findProtecting(fixture.position))
             assertTrue(placed.editComponent(Maturing::class.java) { it.startedAtMillis = 1L })
             fixture.damage()
@@ -264,7 +255,7 @@ class PaperRepairServiceTest {
     @Test
     fun `interactable repair requires sneaking and permits ordinary interaction at full health`() {
         for (kind in listOf("chest", "bed", "door")) {
-            PaperTestFixture(permissions = true).use { fixture ->
+            PaperTestFixture().use { fixture ->
                 val (first, second) = when (kind) {
                     "chest" -> fixture.doubleChest()
                     "bed" -> fixture.bed()
@@ -272,8 +263,7 @@ class PaperRepairServiceTest {
                 }
                 val clicked = if (kind == "bed") first else second
                 val other = if (kind == "bed") second else first
-                assertEquals(ActionResult.SUCCESS, fixture.coreGameplay.place.place(PlaceAction(
-                    fixture.context(fixture.installer), clicked.testPosition(), PaperCitadelTypes.REINFORCED)))
+                assertTrue(fixture.coreGameplay.place.place(PlaceAction(clicked.testPosition(), PaperCitadelTypes.REINFORCED), fixture.installer.id))
                 val target = assertNotNull(fixture.citadels.findProtecting(clicked.testPosition()))
                 assertTrue(target.editComponent(Health::class.java) { it.health = 10.0 })
                 fixture.installer.held = fixture.reinforcementStack()
@@ -317,26 +307,26 @@ class PaperRepairServiceTest {
 
     @Test
     fun `disabled repair denies execution and preserves owner approval`() {
-        PaperTestFixture(permissions = true).use { fixture ->
+        PaperTestFixture().use { fixture ->
             fixture.place()
             fixture.damage()
             fixture.installer.held = fixture.reinforcementStack()
             val action = fixture.action()
-            assertTrue(fixture.actions.isAllowed(action))
-            val grant = fixture.validate { ActionValidator.Result.Success }
+
+            val grant = fixture.validate { Vote.GRANT }
             repeat(2) { fixture.repairService.disable() }
-            assertTrue(fixture.actions.unregisterValidator(grant))
-            assertTrue(fixture.actions.isAllowed(action))
-            assertEquals(ActionResult.DENIED, fixture.actions.execute(action))
+            grant.close()
+
+            assertFalse(fixture.actions.runAction(fixture.installer.player, action).isSuccess)
             repeat(2) { fixture.repairService.enable() }
-            assertEquals(ActionResult.SUCCESS, fixture.actions.execute(action))
+            assertTrue(fixture.actions.runAction(fixture.installer.player, action).isSuccess)
             assertEquals(1, fixture.installer.held.amount)
         }
     }
 
     @Test
     fun `repair validation failure reports an error without changing health or items`() {
-        PaperTestFixture(permissions = true).use { fixture ->
+        PaperTestFixture().use { fixture ->
             fixture.place()
             fixture.damage()
             fixture.installer.held = fixture.reinforcementStack()
@@ -358,16 +348,13 @@ class PaperRepairServiceTest {
             .editComponent(Health::class.java) { it.health = health })
     }
 
-    private fun PaperTestFixture.action(player: TestPlayer = installer, position: CitadelPosition = this.position) =
-        RepairAction(context(player), position)
+    private fun PaperTestFixture.action(position: CitadelPosition = this.position) =
+        RepairAction(position)
 
     private fun PaperTestFixture.interact(
         block: Block = block(), hand: EquipmentSlot = EquipmentSlot.HAND
     ) = PlayerInteractEvent(installer.player, Action.RIGHT_CLICK_BLOCK, installer.held, block, BlockFace.UP, hand)
 
-    private fun PaperTestFixture.validate(check: (RepairAction) -> ActionValidator.Result) =
-        object : ActionValidator<RepairAction> {
-            override val actionClass = RepairAction::class.java
-            override fun validate(action: RepairAction) = check(action)
-        }.also(actions::registerValidator)
+    private fun PaperTestFixture.validate(check: (RepairAction) -> Vote) =
+        actions.rule(RepairAction::class.java) { _, action -> check(action) }
 }

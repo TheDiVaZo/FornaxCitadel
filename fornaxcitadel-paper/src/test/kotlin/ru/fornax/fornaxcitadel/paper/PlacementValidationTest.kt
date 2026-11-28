@@ -1,5 +1,7 @@
 package ru.fornax.fornaxcitadel.paper
 
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler.Result as Vote
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.Dispatcher.DispatchResult
 import org.bukkit.Material
 import org.bukkit.block.BlockFace
 import org.bukkit.command.Command
@@ -9,8 +11,6 @@ import org.bukkit.event.block.Action
 import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.inventory.EquipmentSlot
 import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
-import ru.fornax.fornaxcitadel.core.systems.action.ActionResult
-import ru.fornax.fornaxcitadel.core.systems.action.ActionValidator
 import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.modules.place.PlaceAction
 import ru.fornax.fornaxcitadel.paper.modules.permission.PaperPermissionValidator
@@ -18,7 +18,7 @@ import ru.fornax.fornaxcitadel.paper.modules.placement.BlockListType
 import ru.fornax.fornaxcitadel.paper.modules.placement.PaperCitadelTypes
 import ru.fornax.fornaxcitadel.paper.modules.placement.PlacementBlockListValidator
 import ru.fornax.fornaxcitadel.paper.modules.placement.PlacementSettings
-import ru.fornax.fornaxcitadel.paper.modules.placement.ReinforceableBlockValidator
+import ru.fornax.fornaxcitadel.paper.modules.placement.isReinforceable
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -30,15 +30,14 @@ import kotlin.test.assertTrue
 class PlacementValidationTest {
     @Test
     fun `physical predicate rejects piston parts liquids air and items but accepts other solid blocks`() {
-        val validator = ReinforceableBlockValidator(PaperTestFixture().server)
         for (material in listOf(Material.PISTON, Material.STICKY_PISTON, Material.PISTON_HEAD, Material.MOVING_PISTON,
             Material.AIR, Material.CAVE_AIR, Material.VOID_AIR, Material.WATER, Material.LAVA,
             Material.AMETHYST_SHARD, Material.DIAMOND)) {
-            assertFalse(validator.isAllowed(material), material.name)
+            assertFalse(material.isReinforceable(), material.name)
         }
         for (material in listOf(Material.STONE, Material.SAND, Material.CHEST, Material.BEDROCK,
             Material.OAK_PLANKS, Material.STONE_SLAB)) {
-            assertTrue(validator.isAllowed(material), material.name)
+            assertTrue(material.isReinforceable(), material.name)
         }
     }
 
@@ -72,7 +71,7 @@ class PlacementValidationTest {
         val customKey = Key("thirdparty", "reinforceable_stone")
         val fixture = PaperTestFixture(placementSettings = PlacementSettings(blocks = setOf(customKey)))
         val action = fixture.placeAction()
-        assertEquals(ActionResult.DENIED, fixture.actions.execute(action))
+        assertFalse(fixture.actions.runAction(fixture.installer.player, action).isSuccess)
         assertNull(fixture.manager.findCitadel(fixture.worldId, 1, 64, 2))
         val custom = TestMaterialAdapter(customKey, taggedBlock = fixture.block())
 
@@ -86,28 +85,24 @@ class PlacementValidationTest {
             BlockListType.BLACKLIST, setOf(STONE)).isAllowed(fixture.block()))
         assertFalse(PlacementBlockListValidator(fixture.server, fixture.materials,
             BlockListType.BLACKLIST, setOf(customKey)).isAllowed(fixture.block()))
-        assertEquals(ActionResult.SUCCESS, fixture.actions.execute(action))
+        assertTrue(fixture.actions.runAction(fixture.installer.player, action).isSuccess)
         assertNotNull(fixture.manager.findCitadel(fixture.worldId, 1, 64, 2))
     }
 
     @Test
-    fun `registered placement validators protect direct posted command and item paths without consuming rejected items`() {
+    fun `physical and configured placement restrictions protect direct command and item paths`() {
         val cases = listOf(
             Material.PISTON to PlacementSettings(BlockListType.BLACKLIST, emptySet()),
             Material.SAND to PlacementSettings(blocks = setOf(STONE))
         )
         for ((rejectedMaterial, settings) in cases) {
-            val fixture = PaperTestFixture(permissions = true, placementSettings = settings)
+            val fixture = PaperTestFixture(placementSettings = settings)
             fixture.material(rejectedMaterial)
             val action = fixture.placeAction()
-            // Permissions and physical placement rules are independent validators.
-            assertEquals(ActionValidator.Result.Success, PaperPermissionValidator(fixture.coreGameplay.healthFacade).validate(action))
-            assertEquals(ActionResult.DENIED, fixture.actions.execute(action))
+            assertEquals(Vote.GRANT, PaperPermissionValidator(fixture.coreGameplay.healthFacade).handle(fixture.installer.player, action))
+            val expected = if (rejectedMaterial == Material.PISTON) DispatchResult.Failed.EXECUTOR_FAILED else DispatchResult.Failed.DENY
+            assertEquals(expected, fixture.actions.runAction(fixture.installer.player, action))
 
-            fixture.material(Material.STONE)
-            fixture.actions.post(action)
-            fixture.material(rejectedMaterial)
-            assertEquals(1, fixture.actions.drainPosted(1))
             assertNull(fixture.manager.findCitadel(fixture.worldId, 1, 64, 2))
 
             fixture.installer.permissions.add("fornaxcitadel.admin")
@@ -125,35 +120,34 @@ class PlacementValidationTest {
             assertNull(fixture.manager.findCitadel(fixture.worldId, 1, 64, 2))
 
             fixture.material(Material.STONE)
-            assertEquals(ActionResult.SUCCESS, fixture.actions.execute(action))
+            assertTrue(fixture.actions.runAction(fixture.installer.player, action).isSuccess)
             assertEquals(0, fixture.vanillaBlockChanges)
         }
     }
 
     @Test
-    fun `both validators reject unavailable worlds chunks and invalid heights before accessing blocks`() {
+    fun `missing blocks provide no policy vote and fail placement without loading chunks`() {
         val fixture = PaperTestFixture()
-        val validators: List<ActionValidator<in PlaceAction>> = listOf(
-            ReinforceableBlockValidator(fixture.server),
-            PlacementBlockListValidator(fixture.server, fixture.materials, BlockListType.BLACKLIST, emptySet())
-        )
-        for (validator in validators) {
-            fixture.worldAvailable = false
-            assertEquals(ActionValidator.Result.Rejected, validator.validate(fixture.placeAction()))
-            fixture.worldAvailable = true
-            fixture.worldChunkLoaded = false
-            assertEquals(ActionValidator.Result.Rejected, validator.validate(fixture.placeAction()))
-            fixture.worldChunkLoaded = true
-
-            for (position in listOf(
-                CitadelPosition(UUID(9L, 9L), 1, 64, 2),
-                CitadelPosition(fixture.worldId, 16, 64, 2),
-                CitadelPosition(fixture.worldId, 1, -65, 2),
-                CitadelPosition(fixture.worldId, 1, 320, 2),
-                CitadelPosition(fixture.worldId, Int.MAX_VALUE, 64, 2)
-            )) {
-                assertEquals(ActionValidator.Result.Rejected, validator.validate(fixture.placeAction(position)))
-            }
+        val validator = PlacementBlockListValidator(fixture.server, fixture.materials, BlockListType.WHITELIST, setOf(STONE))
+        fun checkUnavailable(position: CitadelPosition = fixture.position) {
+            val action = fixture.placeAction(position)
+            assertEquals(Vote.ABSTAIN, validator.handle(fixture.installer.player, action))
+            assertEquals(DispatchResult.Failed.EXECUTOR_FAILED, fixture.actions.runAction(fixture.installer.player, action))
+        }
+        fixture.worldAvailable = false
+        checkUnavailable()
+        fixture.worldAvailable = true
+        fixture.worldChunkLoaded = false
+        checkUnavailable()
+        fixture.worldChunkLoaded = true
+        for (position in listOf(
+            CitadelPosition(UUID(9L, 9L), 1, 64, 2),
+            CitadelPosition(fixture.worldId, 16, 64, 2),
+            CitadelPosition(fixture.worldId, 1, -65, 2),
+            CitadelPosition(fixture.worldId, 1, 320, 2),
+            CitadelPosition(fixture.worldId, Int.MAX_VALUE, 64, 2)
+        )) {
+            checkUnavailable(position)
         }
         assertEquals(0, fixture.blockLookups)
     }
@@ -161,11 +155,10 @@ class PlacementValidationTest {
     @Test
     fun `explicitly listed sand and chests can be reinforced without the old durable block restriction`() {
         for (material in listOf(Material.SAND, Material.CHEST)) {
-            val fixture = PaperTestFixture(permissions = true,
-                placementSettings = PlacementSettings(blocks = setOf(Key("minecraft", material.name.lowercase()))))
+            val fixture = PaperTestFixture(placementSettings = PlacementSettings(blocks = setOf(Key("minecraft", material.name.lowercase()))))
             fixture.material(material)
 
-            assertEquals(ActionResult.SUCCESS, fixture.actions.execute(fixture.placeAction()))
+            assertTrue(fixture.actions.runAction(fixture.installer.player, fixture.placeAction()).isSuccess)
 
             assertNotNull(fixture.manager.findCitadel(fixture.worldId, 1, 64, 2))
             assertEquals(0, fixture.vanillaBlockChanges)
@@ -173,7 +166,7 @@ class PlacementValidationTest {
     }
 
     private fun PaperTestFixture.placeAction(at: CitadelPosition = position): PlaceAction =
-        PlaceAction(context(installer), at, PaperCitadelTypes.REINFORCED)
+        PlaceAction(at, PaperCitadelTypes.REINFORCED)
 
     private object TestCommand : Command("citadel") {
         override fun execute(sender: CommandSender, commandLabel: String, args: Array<out String>): Boolean =

@@ -1,5 +1,6 @@
 package ru.fornax.fornaxcitadel.paper
 
+import kotlin.test.assertTrue
 import org.bukkit.Material
 import org.bukkit.block.Block
 import org.bukkit.block.BlockFace
@@ -11,11 +12,9 @@ import ru.fornax.fornaxcitadel.core.citadel.CitadelKind
 import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
 import ru.fornax.fornaxcitadel.core.citadel.MutableCitadelDraft
 import ru.fornax.fornaxcitadel.core.facade.CitadelHandle
-import ru.fornax.fornaxcitadel.core.systems.action.ActionResult
 import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.modules.health.Health
 import ru.fornax.fornaxcitadel.paper.modules.placement.PaperCitadelTypes
-import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 
 internal fun Block.testPosition() = CitadelPosition(world.uid, x, y, z)
@@ -130,6 +129,6 @@ internal fun PaperTestFixture.placeExact(
     val draft = MutableCitadelDraft(position)
     draft.addComponent(CitadelKind::class.java, CitadelKind(type))
     draft.addComponent(Health::class.java, Health(100.0))
-    assertEquals(ActionResult.SUCCESS, manager.createCitadel(draft))
+    assertTrue(manager.createCitadel(draft))
     return assertNotNull(manager.findCitadel(worldId, block.x, block.y, block.z))
 }

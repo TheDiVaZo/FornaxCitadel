@@ -2,18 +2,10 @@ package ru.fornax.fornaxcitadel.paper
 
 import org.bukkit.entity.Player
 import org.bukkit.plugin.Plugin
-import ru.fornax.fornaxcitadel.core.citadel.CitadelDefinitionRegistry
+import ru.fornax.fornaxcitadel.addon.CoreGameplay
 import ru.fornax.fornaxcitadel.core.facade.ActionFacade
 import ru.fornax.fornaxcitadel.core.facade.CitadelFacade
-import ru.fornax.fornaxcitadel.core.facade.HealthFacade
-import ru.fornax.fornaxcitadel.core.facade.MaturationFacade
-import ru.fornax.fornaxcitadel.core.systems.action.ActionMeta
 import ru.fornax.fornaxcitadel.core.systems.observation.ObservationService
-import ru.fornax.fornaxcitadel.modules.dismantle.DismantleAction
-import ru.fornax.fornaxcitadel.modules.health.DamageAction
-import ru.fornax.fornaxcitadel.modules.remove.RemoveAction
-import ru.fornax.fornaxcitadel.modules.repair.RepairAction
-import ru.fornax.fornaxcitadel.modules.upgrade.UpgradeAction
 import ru.fornax.fornaxcitadel.paper.config.PaperMessages
 import ru.fornax.fornaxcitadel.paper.config.PaperSettings
 import ru.fornax.fornaxcitadel.paper.material.MaterialRegistry
@@ -25,14 +17,11 @@ import ru.fornax.fornaxcitadel.paper.modules.breaking.damage.modifiers.NerfingNe
 import ru.fornax.fornaxcitadel.paper.modules.dismantle.PaperDismantleService
 import ru.fornax.fornaxcitadel.paper.modules.environment.PaperEnvironmentService
 import ru.fornax.fornaxcitadel.paper.modules.explosion.PaperExplosionService
-import ru.fornax.fornaxcitadel.paper.modules.health.PaperDamageValidator
 import ru.fornax.fornaxcitadel.paper.modules.hpdisplay.CrackHealthObservationSystem
-import ru.fornax.fornaxcitadel.paper.modules.permission.PaperPermissionValidator
 import ru.fornax.fornaxcitadel.paper.modules.placement.PaperPlacementService
 import ru.fornax.fornaxcitadel.paper.modules.repair.PaperRepairService
 import ru.fornax.fornaxcitadel.paper.modules.resolver.MaterialPlacementService
 import ru.fornax.fornaxcitadel.paper.modules.upgrade.PaperUpgradeService
-import ru.fornax.fornaxcitadel.paper.modules.validation.PaperActionStateValidator
 
 /** Registers gameplay actions at construction and manages the Paper services' lifecycle. */
 class PaperGameplay(
@@ -41,29 +30,23 @@ class PaperGameplay(
     messages: PaperMessages,
     actions: ActionFacade,
     citadels: CitadelFacade,
-    definitions: CitadelDefinitionRegistry,
-    health: HealthFacade,
-    maturation: MaturationFacade,
+    core: CoreGameplay,
     materials: MaterialRegistry,
     materialPlacement: MaterialPlacementService,
     private val observation: ObservationService<Player>
 ) {
-    init {
-        registerProtectedActionDefaults(actions)
-        actions.registerValidator(PaperActionStateValidator(plugin.server))
-        actions.registerValidator(PaperPermissionValidator(health))
-        actions.registerValidator(PaperDamageValidator(citadels, health, settings.playerDamage.creativeModeEnabled))
-    }
+    private val definitions = core.definitions
+    private val health = core.healthFacade
 
     val placement = PaperPlacementService(
         plugin, actions, citadels, health, definitions, materials, settings.placement, messages
     )
     val dismantle = PaperDismantleService(
-        plugin, actions, citadels, health, definitions, materials, settings.dismantle
+        plugin, citadels, health, definitions, materials, settings.dismantle
     )
-    val repair = PaperRepairService(actions, citadels, health, definitions, materials)
+    val repair = PaperRepairService(plugin.server, citadels, health, definitions, materials)
     val upgrade = PaperUpgradeService(
-        plugin, actions, citadels, definitions, health, materials, settings.dismantle
+        plugin, citadels, definitions, health, materials, settings.dismantle
     )
     /** Register modifiers for ordinary player damage on the main thread. */
     val playerDamage = PlayerDamageModifierService()
@@ -71,7 +54,7 @@ class PaperGameplay(
         plugin, actions, citadels, playerDamage, messages, settings.playerDamage.creativeModeEnabled
     )
     val acid = AcidService(
-        plugin, actions, citadels, maturation, definitions, materials,
+        plugin, citadels, core.maturationFacade, definitions, materials,
         materialPlacement, AcidRegistry(settings.acid)
     )
     private val explosion = PaperExplosionService(plugin, actions, citadels, settings.explosionPowers)
@@ -79,6 +62,8 @@ class PaperGameplay(
     private val display = CrackHealthObservationSystem(plugin, health)
 
     init {
+        PaperActionRegistration(plugin, messages, actions, core, citadels, placement, dismantle, repair, upgrade,
+            acid, settings.playerDamage.creativeModeEnabled).register()
         if (settings.playerDamage.newcomersEnabled) {
             playerDamage.register(NerfingNewcomersModifier(
                 settings.playerDamage.newcomerFirstJoin, settings.playerDamage.newcomerPlayTimeTicks
@@ -139,14 +124,5 @@ class PaperGameplay(
         stop { placement.disable() }
         state = State.STOPPED
         return failure
-    }
-
-    companion object {
-        internal fun registerProtectedActionDefaults(actions: ActionFacade) {
-            val protectedKeys = listOf(
-                RemoveAction.KEY, DamageAction.KEY, DismantleAction.KEY, RepairAction.KEY, UpgradeAction.KEY
-            )
-            for (key in protectedKeys) actions.registerDefaultActionMeta(key, ActionMeta.REQUIRE_APPROVAL)
-        }
     }
 }

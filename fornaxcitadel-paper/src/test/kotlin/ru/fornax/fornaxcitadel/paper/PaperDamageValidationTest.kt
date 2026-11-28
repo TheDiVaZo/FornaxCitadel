@@ -4,9 +4,8 @@ import org.bukkit.GameMode
 import org.bukkit.Material
 import ru.fornax.fornaxcitadel.core.citadel.CitadelDefinition
 import ru.fornax.fornaxcitadel.core.citadel.CitadelKind
-import ru.fornax.fornaxcitadel.core.systems.action.ActionContext
-import ru.fornax.fornaxcitadel.core.systems.action.ActionResult
-import ru.fornax.fornaxcitadel.core.systems.action.ActionValidator
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler.Result as Vote
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.Dispatcher.DispatchResult
 import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.modules.health.DamageAction
 import ru.fornax.fornaxcitadel.modules.health.DamageModifier
@@ -26,7 +25,7 @@ import kotlin.test.assertTrue
 class PaperDamageValidationTest {
     @Test
     fun `zero player damage uses normal block destruction unless explicitly invulnerable`() {
-        for (protected in listOf(false, true)) PaperTestFixture(permissions = true).use { f ->
+        for (protected in listOf(false, true)) PaperTestFixture().use { f ->
             val type = Key("fornaxcitadel", if (protected) "invulnerable" else "reinforced")
             f.installer.permissions.add("fornaxcitadel.admin")
             f.place(type)
@@ -43,7 +42,7 @@ class PaperDamageValidationTest {
     @Test
     fun `unbounded healthless reinforcement is destroyed by player and explosion damage including zero`() {
         for (kind in listOf("missing", "unknown", "allow")) for (damage in listOf(0.0, 1.0)) {
-            for (explosion in listOf(false, true)) PaperTestFixture(permissions = true).use { f ->
+            for (explosion in listOf(false, true)) PaperTestFixture().use { f ->
                 f.place()
                 val target = assertNotNull(f.citadels.findProtecting(f.position))
                 assertNotNull(f.manager.findCitadel(f.worldId, 1, 64, 2)).removeComponent(Health::class.java)
@@ -52,32 +51,31 @@ class PaperDamageValidationTest {
                     "unknown" -> target.editComponent(CitadelKind::class.java) { it.definitionKey = Key("external", "unknown") }
                     "allow" -> f.coreGameplay.health.unregisterDefinition(ru.fornax.fornaxcitadel.paper.modules.placement.PaperCitadelTypes.REINFORCED)
                 }
-                val context = if (explosion) ActionContext(null, ExplosionSource.Block(
-                    ExplosionPosition(f.worldId, 1.0, 64.0, 2.0), 0.0f, Material.TNT)) else f.context(f.stranger)
-                val action = DamageAction(context, f.position, damage)
-                assertEquals(ActionResult.SUCCESS, f.actions.execute(action), "$kind $damage $explosion")
+                val context = if (explosion) ExplosionSource.Block(
+                    ExplosionPosition(f.worldId, 1.0, 64.0, 2.0), 0.0f, Material.TNT) else f.stranger.player
+                val action = DamageAction(f.position, damage)
+                assertTrue(f.actions.runAction(context, action).isSuccess, "$kind $damage $explosion")
                 assertFalse(target.isCurrent)
-                assertEquals(ActionResult.DENIED, f.actions.execute(action))
+                assertFalse(f.actions.runAction(context, action).isSuccess)
             }
         }
     }
 
     @Test
     fun `no health does not bypass deny policy permissions or vetoes`() {
-        for (reason in listOf("policy", "permission", "veto")) PaperTestFixture(permissions = true).use { f ->
+        for (reason in listOf("policy", "permission", "veto")) PaperTestFixture().use { f ->
             val type = Key("fornaxcitadel", if (reason == "policy") "invulnerable" else "reinforced")
             f.installer.permissions.add("fornaxcitadel.admin")
             f.place(type)
             assertNotNull(f.manager.findCitadel(f.worldId, 1, 64, 2)).removeComponent(Health::class.java)
             if (reason != "policy") f.coreGameplay.health.unregisterDefinition(type)
             if (reason == "permission") f.stranger.permissions.remove("fornaxcitadel.damage")
-            f.actions.registerValidator(object : ActionValidator<DamageAction> {
-                override val actionClass = DamageAction::class.java
-                override fun validate(action: DamageAction) = if (reason == "veto") ActionValidator.Result.Rejected else ActionValidator.Result.Success
-            })
+            f.actions.rule(DamageAction::class.java) { _, _ ->
+                if (reason == "veto") Vote.DENY else Vote.GRANT
+            }
             f.manager.saveAll().join()
             val saves = f.backend.saves
-            assertEquals(ActionResult.DENIED, f.actions.execute(DamageAction(f.context(f.stranger), f.position, 0.0)), reason)
+            assertFalse(f.actions.runAction(f.stranger.player, DamageAction(f.position, 0.0)).isSuccess, reason)
             val target = assertNotNull(f.citadels.findProtecting(f.position))
             assertNull(target.getComponent(Health::class.java))
             f.manager.saveAll().join()
@@ -87,39 +85,38 @@ class PaperDamageValidationTest {
 
     @Test
     fun `unknown types with a live maximum accept first player and explosion damage without saved health`() {
-        for (explosion in listOf(false, true)) PaperTestFixture(permissions = true).use { f ->
+        for (explosion in listOf(false, true)) PaperTestFixture().use { f ->
             val type = Key("external", "lazy_health")
             f.coreGameplay.registerDefinition(CitadelDefinition(type, emptyList()))
             f.place(type)
             val target = assertNotNull(f.citadels.findProtecting(f.position))
-            val context = if (explosion) ActionContext(null, ExplosionSource.Block(
-                ExplosionPosition(f.worldId, 1.0, 64.0, 2.0), 4.0f, Material.TNT)) else f.context(f.stranger)
-            val action = DamageAction(context, f.position, 10.0)
+            val context = if (explosion) ExplosionSource.Block(
+                ExplosionPosition(f.worldId, 1.0, 64.0, 2.0), 4.0f, Material.TNT) else f.stranger.player
+            val action = DamageAction(f.position, 10.0)
             assertNull(target.getComponent(Health::class.java))
             f.coreGameplay.health.registerDefinition(type, HealthDefinition(100.0))
-            assertTrue(f.actions.isAllowed(action))
+
             assertNull(target.getComponent(Health::class.java))
-            assertEquals(ActionResult.SUCCESS, f.actions.execute(action))
+            assertTrue(f.actions.runAction(context, action).isSuccess)
             assertEquals(90.0, target.getComponent(Health::class.java)?.health)
         }
     }
 
     @Test
     fun `damage policy vetoes first health creation even with a maximum and an external grant`() {
-        PaperTestFixture(permissions = true).use { f ->
+        PaperTestFixture().use { f ->
             val type = ru.fornax.fornaxcitadel.paper.modules.placement.PaperCitadelTypes.INVULNERABLE
             f.installer.permissions.add("fornaxcitadel.admin")
             f.place(type)
             val target = assertNotNull(f.citadels.findProtecting(f.position))
             f.coreGameplay.health.registerDefinition(type, HealthDefinition(100.0, invulnerable = true))
-            f.actions.registerValidator(object : ActionValidator<DamageAction> {
-                override val actionClass = DamageAction::class.java
-                override fun validate(action: DamageAction) = ActionValidator.Result.Success
-            })
+            f.actions.rule(DamageAction::class.java) { _, _ ->
+                Vote.GRANT
+            }
             f.manager.saveAll().join()
             val saves = f.backend.saves
             assertEquals(100.0, f.coreGameplay.health.currentHealth(target))
-            assertEquals(ActionResult.DENIED, f.actions.execute(DamageAction(f.context(f.stranger), f.position, 10.0)))
+            assertFalse(f.actions.runAction(f.stranger.player, DamageAction(f.position, 10.0)).isSuccess)
             assertNull(target.getComponent(Health::class.java))
             f.manager.saveAll().join()
             assertEquals(saves, f.backend.saves)
@@ -128,50 +125,45 @@ class PaperDamageValidationTest {
 
     @Test
     fun `unknown types with saved HP accept player and explosion damage without a maximum`() {
-        PaperTestFixture(permissions = true).use { fixture ->
+        PaperTestFixture().use { fixture ->
             val type = Key("external", "reinforcement")
             fixture.coreGameplay.registerDefinition(CitadelDefinition(type, emptyList()))
             fixture.place(type)
             assertNotNull(fixture.citadels.findProtecting(fixture.position)).putComponent(Health::class.java, Health(100.0))
-            val ordinary = DamageAction(fixture.context(fixture.stranger), fixture.position, 10.0)
+            val ordinary = DamageAction(fixture.position, 10.0)
             val source = ExplosionSource.Block(ExplosionPosition(fixture.worldId, 1.0, 64.0, 2.0),
                 4.0f, Material.TNT)
-            val explosion = DamageAction(ActionContext(null, source), fixture.position, 10.0)
+            val explosion = DamageAction(fixture.position, 10.0)
 
-            assertEquals(ActionResult.SUCCESS, fixture.actions.execute(ordinary))
-            assertEquals(ActionResult.SUCCESS, fixture.actions.execute(explosion))
+            assertTrue(fixture.actions.runAction(fixture.stranger.player, ordinary).isSuccess)
+            assertTrue(fixture.actions.runAction(source, explosion).isSuccess)
             assertEquals(80.0, fixture.health())
 
-            fixture.actions.registerValidator(object : ActionValidator<DamageAction> {
-                override val actionClass = DamageAction::class.java
-                override fun validate(action: DamageAction): ActionValidator.Result {
-                    val kind = fixture.citadels.findProtecting(action.position)
-                        ?.getComponent(CitadelKind::class.java)
-                    return if (action.mode == DamageAction.Mode.DAMAGE && kind?.definitionKey == type)
-                        ActionValidator.Result.Success else ActionValidator.Result.Neutral
-                }
-            })
+            fixture.actions.rule(DamageAction::class.java) { _, action ->
+                val kind = fixture.citadels.findProtecting(action.position)
+                    ?.getComponent(CitadelKind::class.java)
+                if (action.mode == DamageAction.Mode.DAMAGE && kind?.definitionKey == type)
+                    Vote.GRANT else Vote.ABSTAIN
+            }
 
-            assertEquals(ActionResult.SUCCESS, fixture.actions.execute(ordinary))
-            assertEquals(ActionResult.SUCCESS, fixture.actions.execute(explosion))
+            assertTrue(fixture.actions.runAction(fixture.stranger.player, ordinary).isSuccess)
+            assertTrue(fixture.actions.runAction(source, explosion).isSuccess)
             assertEquals(60.0, fixture.health())
         }
     }
 
     @Test
     fun `configured damage denial vetoes ordinary damage but allows authorized creative destruction even with health`() {
-        PaperTestFixture(permissions = true).use { fixture ->
+        PaperTestFixture().use { fixture ->
             val type = Key("fornaxcitadel", "reinforced")
             fixture.coreGameplay.health.registerDefinition(type, HealthDefinition(100.0, invulnerable = true))
             fixture.installer.permissions.add("fornaxcitadel.admin")
             fixture.place(type)
-            fixture.actions.registerValidator(object : ActionValidator<DamageAction> {
-                override val actionClass = DamageAction::class.java
-                override fun validate(action: DamageAction) = ActionValidator.Result.Success
-            })
+            fixture.actions.rule(DamageAction::class.java) { _, _ ->
+                Vote.GRANT
+            }
 
-            assertEquals(ActionResult.DENIED, fixture.actions.execute(
-                DamageAction(fixture.context(fixture.stranger), fixture.position, 10.0)))
+            assertFalse(fixture.actions.runAction(fixture.stranger.player, DamageAction(fixture.position, 10.0)).isSuccess)
             assertEquals(100.0, fixture.health())
 
             val target = checkNotNull(fixture.citadels.findProtecting(fixture.position))
@@ -179,53 +171,50 @@ class PaperDamageValidationTest {
                 error("Creative destruction must not calculate damage")
             })
             fixture.stranger.gameMode = GameMode.CREATIVE
-            assertEquals(ActionResult.SUCCESS, fixture.actions.execute(
-                DamageAction(fixture.context(fixture.stranger), fixture.position, 0.0, DamageAction.Mode.DESTROY)))
+            assertTrue(fixture.actions.runAction(fixture.stranger.player, DamageAction(fixture.position, 0.0, DamageAction.Mode.DESTROY)).isSuccess)
             assertFalse(target.isCurrent)
         }
     }
 
     @Test
     fun `damage authorization remains active when breaking listeners restart`() {
-        PaperTestFixture(permissions = true).use { fixture ->
+        PaperTestFixture().use { fixture ->
             fixture.place()
-            val action = DamageAction(fixture.context(fixture.stranger), fixture.position, 10.0)
+            val action = DamageAction(fixture.position, 10.0)
             val actions = fixture.actions
-            val external = object : ActionValidator<DamageAction> {
-                override val actionClass = DamageAction::class.java
-                override fun validate(action: DamageAction) = ActionValidator.Result.Neutral
-            }
-            actions.registerValidator(external)
+            val external = actions.rule(DamageAction::class.java) { _, _ -> Vote.ABSTAIN }
             fixture.breakingService.disable()
-            assertEquals(ActionResult.SUCCESS, fixture.actions.execute(action))
+            assertTrue(fixture.actions.runAction(fixture.stranger.player, action).isSuccess)
 
             repeat(2) {
                 fixture.breakingService.enable()
-                assertTrue(actions.isAllowed(action))
+
                 fixture.breakingService.disable()
-                assertTrue(actions.isAllowed(action))
+
             }
 
-            assertTrue(actions.unregisterValidator(external))
-            assertEquals(ActionResult.SUCCESS, fixture.actions.execute(action))
+            external.close()
+            assertTrue(fixture.actions.runAction(fixture.stranger.player, action).isSuccess)
             assertEquals(80.0, fixture.health())
         }
     }
 
     @Test
-    fun `damage validation rejects missing and unloaded targets without loading chunks`() {
+    fun `damage executor rejects missing and unloaded targets without loading chunks`() {
         PaperTestFixture(load = false).use { fixture ->
-            val validator = PaperDamageValidator(fixture.citadels, fixture.coreGameplay.healthFacade, true)
-            val action = DamageAction(fixture.context(fixture.stranger), fixture.position, 10.0)
-            assertSame(ActionValidator.Result.Rejected, validator.validate(action))
+            val validator = PaperDamageValidator(true)
+            val action = DamageAction(fixture.position, 10.0)
+            fun execute() = fixture.actions.runAction(fixture.stranger.player, action)
+            assertSame(Vote.GRANT, validator.handle(fixture.stranger.player, action))
+            assertEquals(DispatchResult.Failed.EXECUTOR_FAILED, execute())
             assertFalse(fixture.manager.isChunkLoaded(fixture.worldId, 0, 0))
 
             fixture.loadChunk(0, 0)
-            assertSame(ActionValidator.Result.Rejected, validator.validate(action))
+            assertEquals(DispatchResult.Failed.EXECUTOR_FAILED, execute())
             fixture.place()
-            assertSame(ActionValidator.Result.Success, validator.validate(action))
+            assertEquals(DispatchResult.Ok, execute())
             fixture.manager.unloadChunk(fixture.worldId, 0, 0).join()
-            assertSame(ActionValidator.Result.Rejected, validator.validate(action))
+            assertEquals(DispatchResult.Failed.EXECUTOR_FAILED, execute())
             assertFalse(fixture.manager.isChunkLoaded(fixture.worldId, 0, 0))
         }
     }

@@ -1,69 +1,69 @@
 package ru.fornax.fornaxcitadel.core.facade
 
-import ru.fornax.fornaxcitadel.core.systems.action.Action
-import ru.fornax.fornaxcitadel.core.systems.action.ActionHandler
-import ru.fornax.fornaxcitadel.core.systems.action.ActionMeta
-import ru.fornax.fornaxcitadel.core.systems.action.ActionProcessor
-import ru.fornax.fornaxcitadel.core.systems.action.ActionResult
-import ru.fornax.fornaxcitadel.core.systems.action.ActionValidator
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.Action
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.Dispatcher
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.EventPublisher
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.Executor
 import ru.fornax.fornaxcitadel.core.util.Key
-import java.util.function.BooleanSupplier
 
-class ActionFacade(
-    private val actionManager: ActionManager
-) {
-    /** Executes synchronously, including from a processor. Handlers run after the outermost action succeeds. */
-    fun execute(action: Action): ActionResult = actionManager.execute(action)
+/** Registers and executes actions on the owning game thread, keyed by the declared source type. */
+class ActionFacade(private val publisher: EventPublisher<Any>) {
+    private val dispatchers = mutableMapOf<Class<*>, Dispatcher<*>>()
+    private var registrationUndo: MutableList<() -> Unit>? = null
 
-    /** Runs a trusted batch synchronously. See [ActionManager.executeBatch] for the commit contract. */
-    fun executeBatch(actions: List<Action>, prepare: () -> Boolean, commit: () -> Unit): ActionResult =
-        actionManager.executeBatch(actions, prepare, commit)
+    fun <S : Any> execute(sourceType: Class<S>, source: S, action: Action): Dispatcher.DispatchResult =
+        dispatcher(sourceType)?.dispatch(source, action) ?: Dispatcher.DispatchResult.Failed.NO_FOUND_EXECUTOR
 
-    fun isAllowed(action: Action): Boolean = actionManager.isAllowed(action)
-
-    /**
-     * Queues a non-empty batch on the owning game thread, including from an action handler.
-     * The queue counts the whole batch as one entry and preserves the supplied action order.
-     * At execution time, all actions must pass validation both before and after [prepare] returns true.
-     * [commit] then applies the batch's changes once, followed by handler notifications for each action.
-     */
-    fun publish(actions: List<Action>, prepare: BooleanSupplier, commit: Runnable) {
-        require(actions.isNotEmpty()) { "A batch must contain an action" }
-        val snapshot = actions.toList()
-        actionManager.post { actionManager.executeBatch(snapshot, prepare::getAsBoolean, commit::run) }
+    /** One executor per source type and exact action class. A conflict preserves the current executor. */
+    fun <S : Any, A : Action> registerExecutor(sourceType: Class<S>, actionClass: Class<A>, executor: Executor<S, A>) {
+        dispatcherForRegistration(sourceType).registerExecutor(actionClass, executor)
+        registrationUndo?.add { unregisterExecutor(sourceType, actionClass) }
     }
 
-    /**
-     * Publishes on the owning game thread. Executes immediately when the manager is idle and
-     * its queue is empty. Otherwise the action joins the end of the queue.
-     */
-    fun publish(action: Action) {
-        if (actionManager.canStartExecution && !actionManager.hasPostedActions) {
-            actionManager.execute(action)
-        } else {
-            actionManager.post(action)
+    fun <S : Any> unregisterExecutor(sourceType: Class<S>, actionClass: Class<out Action>) {
+        val dispatcher = dispatchers[sourceType] ?: return
+        dispatcher.unregisterExecutor(actionClass)
+        if (dispatcher.isEmpty) dispatchers.remove(sourceType)
+    }
+
+    /** Handlers may be registered before an executor and also match subclasses of the action class. */
+    fun <S : Any, A : Action> registerHandler(
+        sourceType: Class<S>, key: Key, actionClass: Class<A>, handler: ActionHandler<S, A>
+    ) {
+        dispatcherForRegistration(sourceType).registerHandler(key, actionClass, handler)
+        registrationUndo?.add { unregisterHandler(sourceType, key) }
+    }
+
+    fun <S : Any> unregisterHandler(sourceType: Class<S>, key: Key) {
+        val dispatcher = dispatchers[sourceType] ?: return
+        dispatcher.unregisterHandler(key)
+        if (dispatcher.isEmpty) dispatchers.remove(sourceType)
+    }
+
+    // Entries are created only by dispatcherForRegistration with the same class token.
+    @Suppress("UNCHECKED_CAST")
+    private fun <S : Any> dispatcher(sourceType: Class<S>): Dispatcher<S>? = dispatchers[sourceType] as Dispatcher<S>?
+
+    private fun <S : Any> dispatcherForRegistration(sourceType: Class<S>): Dispatcher<S> =
+        dispatcher(sourceType) ?: Dispatcher<S>(publisher).also { dispatchers[sourceType] = it }
+
+    internal fun install(registrations: () -> Unit) {
+        val parent = registrationUndo
+        val undo = mutableListOf<() -> Unit>()
+        registrationUndo = undo
+        try {
+            registrations()
+            parent?.addAll(undo)
+        } catch (failure: Throwable) {
+            for (remove in undo.asReversed()) remove()
+            throw failure
+        } finally {
+            registrationUndo = parent
         }
     }
-
-    /** Registers a processor without changing the key's execution policy. */
-    fun registerAction(processor: ActionProcessor<*>) = actionManager.registerProcessor(processor)
-
-    /** Sets the policy for neutral validation unless the host already configured this key. */
-    fun registerDefaultActionMeta(key: Key, meta: ActionMeta) = actionManager.registerActionMetaIfAbsent(key, meta)
-
-    fun <T : Action> registerAction(processor: ActionProcessor<T>, meta: ActionMeta) {
-        registerAction(processor)
-        actionManager.registerActionMeta(processor.actionKey, meta)
-    }
-
-    fun <T : Action> registerValidator(validator: ActionValidator<T>) {
-        actionManager.registerValidator(validator)
-    }
-
-    fun registerHandler(handler: ActionHandler<*>) = actionManager.registerHandler(handler)
-
-    fun unregisterHandler(handler: ActionHandler<*>): Boolean = actionManager.unregisterHandler(handler)
-
-    @JvmSynthetic
-    internal fun drainPosted(limit: Int): Int = actionManager.drainPosted(limit)
 }
+
+/** Groups handler and executor additions during startup. A failed installation undoes its own additions. */
+@JvmSynthetic
+fun withActionRegistrations(actions: ActionFacade, registrations: () -> Unit) = actions.install(registrations)

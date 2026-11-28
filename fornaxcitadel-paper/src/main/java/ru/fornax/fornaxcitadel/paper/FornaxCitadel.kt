@@ -9,21 +9,18 @@ import ru.fornax.fornaxcitadel.addon.Addon
 import ru.fornax.fornaxcitadel.addon.CoreGameplay
 import ru.fornax.fornaxcitadel.core.component.TypeManager
 import ru.fornax.fornaxcitadel.core.facade.ActionFacade
-import ru.fornax.fornaxcitadel.core.facade.ActionManager
 import ru.fornax.fornaxcitadel.core.facade.CitadelFacade
 import ru.fornax.fornaxcitadel.core.facade.ComponentManager
 import ru.fornax.fornaxcitadel.core.facade.ObservationFacade
-import ru.fornax.fornaxcitadel.core.lifecycle.LifecycleService
 import ru.fornax.fornaxcitadel.core.serialization.ChunkCordSnapshotMapper
 import ru.fornax.fornaxcitadel.core.storage.ChunkBackendLifecycleCoordinator
 import ru.fornax.fornaxcitadel.core.storage.CitadelStorage
 import ru.fornax.fornaxcitadel.core.systems.observation.ObservationService
-import ru.fornax.fornaxcitadel.modules.queue.ActionQueueService
-import ru.fornax.fornaxcitadel.modules.queue.ActionSettings
 import ru.fornax.fornaxcitadel.paper.command.CitadelCommand
 import ru.fornax.fornaxcitadel.paper.command.CitadelCommandRegistration
 import ru.fornax.fornaxcitadel.paper.config.PaperMessages
 import ru.fornax.fornaxcitadel.paper.config.PaperSettingsReader
+import ru.fornax.fornaxcitadel.paper.event.CitadelActionEventPublisher
 import ru.fornax.fornaxcitadel.paper.material.CombineMaterialRegistry
 import ru.fornax.fornaxcitadel.paper.material.MaterialFacade
 import ru.fornax.fornaxcitadel.paper.modules.chunks.PaperChunkService
@@ -31,6 +28,7 @@ import ru.fornax.fornaxcitadel.paper.modules.observation.Full3DObservation
 import ru.fornax.fornaxcitadel.paper.modules.observation.PaperObservationService
 import ru.fornax.fornaxcitadel.paper.modules.placement.register
 import ru.fornax.fornaxcitadel.paper.modules.resolver.MaterialPlacementService
+import ru.fornax.fornaxcitadel.paper.modules.placement.isReinforceable
 import ru.fornax.fornaxcitadel.paper.scheduler.PaperScheduler
 import ru.fornax.fornaxcitadel.paper.storage.PersistContainerChunkStorage
 import java.util.concurrent.CompletionException
@@ -46,7 +44,6 @@ class FornaxCitadel : JavaPlugin() {
     private var citadelStorage: CitadelStorage? = null
     private var chunkBackend: PersistContainerChunkStorage? = null
     private var chunkService: PaperChunkService? = null
-    private var actionQueue: PluginActionQueue? = null
     private var observationService: PaperObservationService? = null
     private var commandRegistration: CitadelCommandRegistration? = null
 
@@ -72,26 +69,19 @@ class FornaxCitadel : JavaPlugin() {
             val manager = ComponentManager(storage, types)
             val materials = CombineMaterialRegistry()
             val materialPlacement = MaterialPlacementService(server, materials, manager::isChunkLoaded)
-            val actionManager = ActionManager()
-            val actions = ActionFacade(actionManager)
+            val actions = ActionFacade(CitadelActionEventPublisher(this))
             val citadels = CitadelFacade(manager, materialPlacement)
-            val coreGameplay = CoreGameplay(citadels, actions)
+            val coreGameplay = CoreGameplay(citadels, server::isReinforceable)
             settings.citadelTypes.register(coreGameplay)
-            val actionSettings = ActionSettings(maxActionsPerTick = settings.postedActionLimit) { failure ->
-                logger.log(Level.SEVERE, "Queued citadel action failed; remaining actions stay queued", failure)
-            }
-            val queue = PluginActionQueue(ActionQueueService(actions, scheduler, actionSettings), actionManager)
-                .also { actionQueue = it }
             val chunks = PaperChunkService(this, manager, backend, settings.saveIntervalTicks).also { chunkService = it }
             val observation = ObservationService<Player>(manager, scheduler, settings.observation.intervalTicks) { failure ->
                 logger.log(Level.SEVERE, "Citadel observation failed", failure)
             }
             paperGameplay = PaperGameplay(
                 this, settings, messages, actions, citadels,
-                coreGameplay.definitions, coreGameplay.healthFacade, coreGameplay.maturationFacade,
-                materials, materialPlacement, observation
+                coreGameplay, materials, materialPlacement, observation
             )
-            val observationSource = Full3DObservation(this, actions, citadels, chunks,
+            val observationSource = Full3DObservation(this, citadels, chunks,
                 settings.observation.full3D)
             val observers = PaperObservationService(this, observation, observationSource).also { observationService = it }
             val command = CitadelCommand(
@@ -103,7 +93,6 @@ class FornaxCitadel : JavaPlugin() {
 
             chunks.enableWithAddons(server.pluginManager.plugins, citadels, coreGameplay)
             paperGameplay.onEnable()
-            queue.enable()
             observers.enable()
             commands.enable()
             api = FornaxCitadelAPI(
@@ -134,8 +123,6 @@ class FornaxCitadel : JavaPlugin() {
         commandRegistration = null
         stop("player observation") { observationService?.disable() }
         observationService = null
-        stop("the action queue") { actionQueue?.disable() }
-        actionQueue = null
         stop("the Paper addon") {
             if (::paperGameplay.isInitialized) paperGameplay.onDisable()
         }
@@ -190,27 +177,4 @@ internal fun PaperChunkService.enableWithAddons(plugins: Array<out Plugin>, cita
         addon.registerDefinitions(core.definitions, core.healthFacade, core.maturationFacade)
     }
     enable()
-}
-
-/** Discards pending actions when the plugin stops. The queue itself can be paused independently. */
-internal class PluginActionQueue(
-    private val queue: ActionQueueService,
-    private val actionManager: ActionManager
-) : LifecycleService {
-    override fun enable() {
-        try {
-            queue.enable()
-        } catch (failure: Throwable) {
-            actionManager.clearPosted()
-            throw failure
-        }
-    }
-
-    override fun disable() {
-        try {
-            queue.disable()
-        } finally {
-            actionManager.clearPosted()
-        }
-    }
 }

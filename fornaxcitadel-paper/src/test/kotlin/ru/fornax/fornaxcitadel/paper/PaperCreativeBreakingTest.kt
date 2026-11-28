@@ -5,12 +5,10 @@ import org.bukkit.Material
 import org.bukkit.event.block.BlockBreakEvent
 import ru.fornax.fornaxcitadel.core.citadel.CitadelDefinition
 import ru.fornax.fornaxcitadel.core.facade.CitadelHandle
-import ru.fornax.fornaxcitadel.core.systems.action.ActionContext
-import ru.fornax.fornaxcitadel.core.systems.action.Action
-import ru.fornax.fornaxcitadel.core.systems.action.ActionHandler
-import ru.fornax.fornaxcitadel.core.systems.action.ActionResult
-import ru.fornax.fornaxcitadel.core.systems.action.ActionValidator
-import ru.fornax.fornaxcitadel.core.systems.action.NamedActionSource
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.Action
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler.Result as Vote
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.NamedSource
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.SystemSource
 import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.modules.health.DamageAction
 import ru.fornax.fornaxcitadel.modules.health.Health
@@ -18,7 +16,6 @@ import ru.fornax.fornaxcitadel.modules.health.HealthDefinition
 import ru.fornax.fornaxcitadel.modules.health.HealthInitializer
 import ru.fornax.fornaxcitadel.paper.modules.breaking.damage.PlayerDamageModifier
 import ru.fornax.fornaxcitadel.paper.modules.placement.PaperCitadelTypes
-import ru.fornax.fornaxcitadel.paper.scheduler.PaperScheduler
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -32,7 +29,7 @@ class PaperCreativeBreakingTest {
         val protectedHealth = Key("test", "protected_health")
         for (type in listOf(PaperCitadelTypes.REINFORCED, PaperCitadelTypes.MATURING,
             PaperCitadelTypes.INVULNERABLE, protectedHealth)) {
-            PaperTestFixture(permissions = true).use { fixture ->
+            PaperTestFixture().use { fixture ->
                 fixture.coreGameplay.health.registerDefinition(protectedHealth, HealthDefinition(100.0, invulnerable = true))
                 fixture.coreGameplay.registerDefinition(CitadelDefinition(protectedHealth, listOf(HealthInitializer(fixture.coreGameplay.healthFacade))))
                 fixture.installer.permissions.add("fornaxcitadel.admin")
@@ -46,13 +43,10 @@ class PaperCreativeBreakingTest {
                     error("Creative destruction must not calculate damage")
                 })
                 val completed = mutableListOf<DamageAction>()
-                fixture.actions.registerHandler(object : ActionHandler<DamageAction> {
-                    override val actionClass = DamageAction::class.java
-                    override fun handle(action: DamageAction) {
-                        assertFalse(target.isCurrent)
-                        completed.add(action)
-                    }
-                })
+                fixture.onExecuted(DamageAction::class.java) { _, action ->
+                    assertFalse(target.isCurrent)
+                    completed.add(action)
+                }
 
                 val first = fixture.breakAsCreative()
 
@@ -76,26 +70,19 @@ class PaperCreativeBreakingTest {
     }
 
     @Test
-    fun `creative destruction delegates damage permission checks to the permission service`() {
-        for (permissions in listOf(false, true)) {
-            PaperTestFixture(permissions = permissions).use { fixture ->
+    fun `creative destruction requires damage permission or admin`() {
+        for (permission in listOf("fornaxcitadel.damage", "fornaxcitadel.admin")) {
+            PaperTestFixture().use { fixture ->
                 fixture.prepareInvulnerable()
-                fixture.stranger.permissions.add("fornaxcitadel.admin")
                 fixture.stranger.permissions.remove("fornaxcitadel.damage")
-
                 assertTrue(fixture.breakAsCreative().isCancelled)
-                if (permissions) assertNotNull(fixture.target()) else {
-                    assertNull(fixture.target())
-                    fixture.material(Material.STONE)
-                    fixture.place(PaperCitadelTypes.INVULNERABLE)
-                }
-
-                fixture.stranger.permissions.add("fornaxcitadel.damage")
+                assertNotNull(fixture.target())
+                fixture.stranger.permissions.add(permission)
                 assertTrue(fixture.breakAsCreative().isCancelled)
                 assertNull(fixture.target())
                 assertEquals(Material.AIR, fixture.block().type)
-                assertEquals(if (permissions) 1 else 2, fixture.playerBreaks.size)
-                assertEquals(if (permissions) 1 else 2, fixture.vanillaBlockChanges)
+                assertEquals(1, fixture.playerBreaks.size)
+                assertEquals(1, fixture.vanillaBlockChanges)
             }
         }
     }
@@ -103,7 +90,7 @@ class PaperCreativeBreakingTest {
     @Test
     fun `disabled creative option uses ordinary modifiers and keeps invulnerable reinforcement protected`() {
         for (type in listOf(PaperCitadelTypes.REINFORCED, PaperCitadelTypes.INVULNERABLE)) {
-            PaperTestFixture(permissions = true, creativeModeEnabled = false).use { fixture ->
+            PaperTestFixture(creativeModeEnabled = false).use { fixture ->
                 fixture.installer.permissions.add("fornaxcitadel.admin")
                 fixture.place(type)
                 fixture.stranger.gameMode = GameMode.CREATIVE
@@ -115,7 +102,7 @@ class PaperCreativeBreakingTest {
                 assertEquals(1, modifierCalls)
                 assertNotNull(fixture.target())
                 if (type == PaperCitadelTypes.REINFORCED) assertEquals(97.0, fixture.health())
-                assertEquals(ActionResult.DENIED, fixture.actions.execute(fixture.destroyAction()))
+                assertFalse(fixture.actions.runAction(fixture.stranger.player, fixture.destroyAction()).isSuccess)
                 assertNotNull(fixture.target())
                 assertEquals(0, fixture.vanillaBlockChanges)
                 if (type == PaperCitadelTypes.REINFORCED) {
@@ -138,16 +125,13 @@ class PaperCreativeBreakingTest {
 
     @Test
     fun `cancelled breaks and unavailable world or core chunks do not remove creative targets`() {
-        PaperTestFixture(permissions = true).use { fixture ->
+        PaperTestFixture().use { fixture ->
             fixture.prepareInvulnerable()
             var actionCalls = 0
-            fixture.actions.registerValidator(object : ActionValidator<DamageAction> {
-                override val actionClass = DamageAction::class.java
-                override fun validate(action: DamageAction): ActionValidator.Result {
-                    actionCalls++
-                    return ActionValidator.Result.Success
-                }
-            })
+            fixture.actions.rule(DamageAction::class.java) { _, _ ->
+                actionCalls++
+                Vote.GRANT
+            }
             val cancelled = BlockBreakEvent(fixture.block(), fixture.stranger.player).apply { isCancelled = true }
 
             dispatch(fixture.breakingListener, cancelled, fixture.plugin)
@@ -169,7 +153,7 @@ class PaperCreativeBreakingTest {
     }
 
     @Test
-    fun `queued creative destruction rechecks live mode presence and damage permission`() {
+    fun `creative destruction checks live mode presence and damage permission`() {
         val revoke = listOf<Pair<String, (PaperTestFixture) -> Unit>>(
             "survival" to { it.stranger.gameMode = GameMode.SURVIVAL },
             "adventure" to { it.stranger.gameMode = GameMode.ADVENTURE },
@@ -178,20 +162,18 @@ class PaperCreativeBreakingTest {
             "permission revoked" to { it.stranger.permissions.remove("fornaxcitadel.damage") }
         )
         for ((reason, change) in revoke) {
-            PaperTestFixture(permissions = true, queueSchedulerFactory = ::PaperScheduler).use { fixture ->
+            PaperTestFixture().use { fixture ->
                 fixture.prepareInvulnerable()
-                fixture.actions.post(fixture.destroyAction())
+                val intent = fixture.destroyAction()
                 change(fixture)
-
-                fixture.runScheduledTasks()
+                assertFalse(fixture.actions.runAction(fixture.stranger.player, intent).isSuccess)
 
                 assertNotNull(fixture.target(), reason)
                 fixture.players[fixture.stranger.id] = fixture.stranger
                 fixture.stranger.online = true
                 fixture.stranger.gameMode = GameMode.CREATIVE
                 fixture.stranger.permissions.add("fornaxcitadel.damage")
-                fixture.actions.post(fixture.destroyAction())
-                fixture.runScheduledTasks()
+                assertTrue(fixture.actions.runAction(fixture.stranger.player, intent).isSuccess)
                 assertNull(fixture.target(), reason)
                 assertEquals(0, fixture.vanillaBlockChanges)
             }
@@ -199,25 +181,17 @@ class PaperCreativeBreakingTest {
     }
 
     @Test
-    fun `queued destruction retains the original player reference when the same UUID reconnects`() {
-        for (permissions in listOf(false, true)) {
-            PaperTestFixture(permissions = permissions, queueSchedulerFactory = ::PaperScheduler).use { fixture ->
-                fixture.prepareInvulnerable()
-                fixture.actions.post(fixture.destroyAction())
-                fixture.stranger.online = false
-                val replacement = fixture.player(fixture.stranger.id, "reconnected").apply {
-                    gameMode = GameMode.CREATIVE
-                }
+    fun `destruction validates the supplied player even after the same UUID reconnects`() = PaperTestFixture().use { fixture ->
+        fixture.prepareInvulnerable()
+        val intent = fixture.destroyAction()
+        val original = fixture.stranger.player
+        fixture.stranger.online = false
+        val replacement = fixture.player(fixture.stranger.id, "reconnected").apply { gameMode = GameMode.CREATIVE }
 
-                fixture.runScheduledTasks()
-
-                assertNotNull(fixture.target())
-                fixture.actions.post(DamageAction(fixture.context(replacement), fixture.position,
-                    0.0, DamageAction.Mode.DESTROY))
-                fixture.runScheduledTasks()
-                assertNull(fixture.target())
-            }
-        }
+        assertFalse(fixture.actions.runAction(original, intent).isSuccess)
+        assertNotNull(fixture.target())
+        assertTrue(fixture.actions.runAction(replacement.player, intent).isSuccess)
+        assertNull(fixture.target())
     }
 
     @Test
@@ -226,39 +200,29 @@ class PaperCreativeBreakingTest {
             fixture.prepareInvulnerable()
             for (mode in listOf(GameMode.SURVIVAL, GameMode.ADVENTURE, GameMode.SPECTATOR)) {
                 fixture.stranger.gameMode = mode
-                assertEquals(ActionResult.DENIED, fixture.actions.execute(fixture.destroyAction()), mode.name)
+                assertFalse(fixture.actions.runAction(fixture.stranger.player, fixture.destroyAction()).isSuccess, mode.name)
             }
-            assertEquals(ActionResult.DENIED, fixture.actions.execute(
-                DamageAction(ActionContext.SYSTEM, fixture.position, Double.MAX_VALUE, DamageAction.Mode.DESTROY)
-            ))
+            assertFalse(fixture.actions.runAction(SystemSource, DamageAction(fixture.position, Double.MAX_VALUE, DamageAction.Mode.DESTROY)).isSuccess)
             fixture.stranger.gameMode = GameMode.CREATIVE
-            assertEquals(ActionResult.DENIED, fixture.actions.execute(
-                DamageAction(ActionContext(fixture.stranger.id, NamedActionSource(Key("test", "untyped"))),
-                    fixture.position, 0.0, DamageAction.Mode.DESTROY)
-            ))
-            assertEquals(ActionResult.DENIED, fixture.actions.execute(
-                DamageAction(fixture.context(fixture.stranger), fixture.position, Double.MAX_VALUE)
-            ))
+            assertFalse(fixture.actions.runAction(NamedSource(Key("test", "untyped")), DamageAction(fixture.position, 0.0, DamageAction.Mode.DESTROY)).isSuccess)
+            assertFalse(fixture.actions.runAction(fixture.stranger.player, DamageAction(fixture.position, Double.MAX_VALUE)).isSuccess)
             assertNotNull(fixture.target())
-            assertEquals(ActionResult.SUCCESS, fixture.actions.execute(fixture.destroyAction()))
+            assertTrue(fixture.actions.runAction(fixture.stranger.player, fixture.destroyAction()).isSuccess)
             assertNull(fixture.target())
         }
     }
 
     private fun <T : Action> assertExternalRejection(acceptedClass: Class<T>) {
-        PaperTestFixture(permissions = true).use { fixture ->
+        PaperTestFixture().use { fixture ->
             fixture.prepareInvulnerable()
             val event = BlockBreakEvent(fixture.block(), fixture.stranger.player)
             var validationCalls = 0
-            fixture.actions.registerValidator(object : ActionValidator<T> {
-                override val actionClass = acceptedClass
-                override fun validate(action: T): ActionValidator.Result {
-                    validationCalls++
-                    assertTrue(event.isCancelled)
-                    assertEquals(DamageAction.Mode.DESTROY, (action as DamageAction).mode)
-                    return ActionValidator.Result.Rejected
-                }
-            })
+            fixture.actions.rule(acceptedClass) { _, action ->
+                validationCalls++
+                assertTrue(event.isCancelled)
+                assertEquals(DamageAction.Mode.DESTROY, (action as DamageAction).mode)
+                Vote.DENY
+            }
 
             dispatch(fixture.breakingListener, event, fixture.plugin)
 
@@ -279,7 +243,7 @@ class PaperCreativeBreakingTest {
         BlockBreakEvent(block(), stranger.player).also { dispatch(breakingListener, it, plugin) }
 
     private fun PaperTestFixture.destroyAction() =
-        DamageAction(context(stranger), position, Double.MAX_VALUE, DamageAction.Mode.DESTROY)
+        DamageAction(position, Double.MAX_VALUE, DamageAction.Mode.DESTROY)
 
     private fun PaperTestFixture.target(): CitadelHandle? =
         manager.findCitadel(worldId, position.x, position.y, position.z)

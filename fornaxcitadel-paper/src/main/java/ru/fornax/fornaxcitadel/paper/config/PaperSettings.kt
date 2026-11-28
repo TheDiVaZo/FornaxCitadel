@@ -9,7 +9,6 @@ import ru.fornax.fornaxcitadel.paper.modules.placement.CitadelTypesSettings
 import ru.fornax.fornaxcitadel.paper.modules.placement.PlacementSettings
 
 data class PaperSettings(
-    val postedActionLimit: Int = 1024,
     val saveIntervalTicks: Long = 1200,
     val playerDamage: PlayerDamageSettings = PlayerDamageSettings(),
     val explosionPowers: ExplosionPowerSettings = ExplosionPowerSettings(),
@@ -21,7 +20,6 @@ data class PaperSettings(
     val acidConfigurationError: String? = null
 ) {
     init {
-        require(postedActionLimit > 0) { "actions.max-per-tick must be positive" }
         require(saveIntervalTicks > 0) { "storage.save-interval-ticks must be positive" }
     }
 }

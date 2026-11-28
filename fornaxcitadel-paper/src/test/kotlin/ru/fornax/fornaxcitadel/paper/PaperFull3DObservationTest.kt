@@ -1,5 +1,7 @@
 package ru.fornax.fornaxcitadel.paper
 
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler.Result as Vote
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.SystemSource
 import ru.fornax.fornaxcitadel.paper.modules.placement.register
 
 import org.bukkit.Location
@@ -19,7 +21,7 @@ import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
 import ru.fornax.fornaxcitadel.core.component.TypeManager
 import ru.fornax.fornaxcitadel.core.facade.ReadableHandle
 import ru.fornax.fornaxcitadel.core.facade.ActionFacade
-import ru.fornax.fornaxcitadel.core.facade.ActionManager
+import ru.fornax.fornaxcitadel.paper.modules.placement.PlacementSettings
 import ru.fornax.fornaxcitadel.core.facade.CitadelFacade
 import ru.fornax.fornaxcitadel.core.facade.ComponentManager
 import ru.fornax.fornaxcitadel.core.serialization.ChunkCordSnapshotMapper
@@ -27,9 +29,6 @@ import ru.fornax.fornaxcitadel.core.storage.ChunkBackendLifecycleCoordinator
 import ru.fornax.fornaxcitadel.core.storage.ChunkCord
 import ru.fornax.fornaxcitadel.core.storage.CitadelStorage
 import ru.fornax.fornaxcitadel.core.storage.WXZCord
-import ru.fornax.fornaxcitadel.core.systems.action.ActionResult
-import ru.fornax.fornaxcitadel.core.systems.action.ActionContext
-import ru.fornax.fornaxcitadel.core.systems.action.ActionValidator
 import ru.fornax.fornaxcitadel.core.systems.observation.ObservationPublisher
 import ru.fornax.fornaxcitadel.core.systems.observation.ObservationSubscription
 import ru.fornax.fornaxcitadel.core.util.Key
@@ -242,11 +241,12 @@ class PaperFull3DObservationTest {
 
     @Test
     fun `placement through another linked section refreshes the actual reinforcement area`() {
-        PaperTestFixture(initializeSystems = false).use { paper ->
+        PaperTestFixture(initializeSystems = false, trackListenerLifecycle = true,
+            placementSettings = PlacementSettings(blocks = setOf(Key("minecraft", "oak_door")))).use { paper ->
             val scheduler = PaperScheduler(paper.plugin)
             val backend = PersistContainerChunkStorage(paper.plugin, scheduler)
             val chunks = PaperChunkService(paper.plugin, paper.manager, backend, 100)
-            val provider = Full3DObservation(paper.plugin, paper.actionFacade, paper.citadels, chunks,
+            val provider = Full3DObservation(paper.plugin, paper.citadels, chunks,
                 Full3DObservationSettings(0, 0))
             try {
                 val (lower, upper) = paper.door(y = 79)
@@ -256,8 +256,7 @@ class PaperFull3DObservationTest {
                 })
                 assertEquals(listOf(emptySet()), publications)
 
-                assertEquals(ActionResult.SUCCESS, paper.actions.execute(PlaceAction(
-                    paper.context(paper.installer), upper.testPosition(), PaperCitadelTypes.REINFORCED)))
+                assertTrue(paper.actions.runAction(paper.installer.player, PlaceAction(upper.testPosition(), PaperCitadelTypes.REINFORCED)).isSuccess)
                 paper.runScheduledTasks()
 
                 assertEquals(listOf(emptySet(), setOf(lower.testPosition())), publications)
@@ -421,26 +420,25 @@ class PaperFull3DObservationTest {
 
     private class PersistenceFixture : AutoCloseable {
         val paper = PaperTestFixture(load = false, registerTypes = false, initializeSystems = false,
-            startQueue = false, trackListenerLifecycle = true)
+            trackListenerLifecycle = true)
         private val scheduler = PaperScheduler(paper.plugin)
         private val types = TypeManager()
         private val backend = PersistContainerChunkStorage(paper.plugin, scheduler)
         private val storage = ChunkBackendLifecycleCoordinator(backend, scheduler,
             ChunkCordSnapshotMapper(types), Executor(Runnable::run))
         private val manager = ComponentManager(storage, types)
-        private val actions = ActionFacade(ActionManager())
         private val citadels = CitadelFacade(manager, ExactTestCitadelResolver)
-        private val coreGameplay = CoreGameplay(citadels, actions)
+        private val coreGameplay = CoreGameplay(citadels)
+        private val actions = observationActions(paper, coreGameplay)
         val chunks = PaperChunkService(paper.plugin, manager, backend, 100)
-        private val provider = Full3DObservation(paper.plugin, actions, citadels, chunks,
+        private val provider = Full3DObservation(paper.plugin, citadels, chunks,
             Full3DObservationSettings(0, 0))
 
         init {
             val type = Key("test", "observed")
             coreGameplay.registerDefinition(CitadelDefinition(type, emptyList()))
             chunks.enable()
-            assertEquals(ActionResult.SUCCESS, actions.execute(PlaceAction(
-                ActionContext.SYSTEM, paper.position, type)))
+            assertTrue(actions.runAction(SystemSource, PlaceAction(paper.position, type)).isSuccess)
         }
 
         fun observe() = mutableListOf<List<ReadableHandle>>().also { publications ->
@@ -459,7 +457,7 @@ class PaperFull3DObservationTest {
 
     private class Fixture(settings: Full3DObservationSettings = Full3DObservationSettings()) : AutoCloseable {
         val paper = PaperTestFixture(load = false, registerTypes = false, initializeSystems = false,
-            startQueue = false, trackListenerLifecycle = true)
+            trackListenerLifecycle = true)
         val queries = mutableListOf<WXZCord>()
         private var recordQueries = true
         private val types = TypeManager()
@@ -472,22 +470,18 @@ class PaperFull3DObservationTest {
             }
         }
         private val manager = ComponentManager(observedStorage, types)
-        private val actions = ActionFacade(ActionManager())
         private val citadels = CitadelFacade(manager, ExactTestCitadelResolver)
-        private val coreGameplay = CoreGameplay(citadels, actions)
+        private val coreGameplay = CoreGameplay(citadels)
+        private val actions = observationActions(paper, coreGameplay)
         private val scheduler = PaperScheduler(paper.plugin)
         private val backend = PersistContainerChunkStorage(paper.plugin, scheduler)
         val chunks = PaperChunkService(paper.plugin, manager, backend, 100)
-        val provider = Full3DObservation(paper.plugin, actions, citadels, chunks, settings)
+        val provider = Full3DObservation(paper.plugin, citadels, chunks, settings)
         private val subscriptions = mutableListOf<ObservationSubscription>()
 
         init {
             paper.citadelSettings.register(coreGameplay)
             manager.loadChunk(paper.worldId, 0, 0).join()
-            actions.registerValidator(object : ActionValidator<RemoveAction> {
-                override val actionClass = RemoveAction::class.java
-                override fun validate(action: RemoveAction) = ActionValidator.Result.Success
-            })
         }
 
         fun place(x: Int, y: Int, z: Int, world: UUID = paper.worldId): CitadelPosition {
@@ -495,19 +489,17 @@ class PaperFull3DObservationTest {
             val position = CitadelPosition(world, x, y, z)
             // Use the core action pipeline without requiring Bukkit chunks for observation fixtures.
             withoutRecordingQueries {
-                assertEquals(ActionResult.SUCCESS, actions.execute(PlaceAction(
-                    paper.context(paper.installer), position, PaperCitadelTypes.REINFORCED)))
+                assertTrue(actions.runAction(SystemSource, PlaceAction(position, PaperCitadelTypes.REINFORCED)).isSuccess)
             }
             return position
         }
 
         fun remove(position: CitadelPosition) = withoutRecordingQueries {
-            assertEquals(ActionResult.SUCCESS, actions.execute(RemoveAction(ActionContext.SYSTEM, position)))
+            assertTrue(actions.runAction(SystemSource, RemoveAction(position)).isSuccess)
         }
 
         fun placeDirect(position: CitadelPosition) = withoutRecordingQueries {
-            assertEquals(ActionResult.SUCCESS, coreGameplay.place.place(PlaceAction(
-                ActionContext.SYSTEM, position, PaperCitadelTypes.REINFORCED)))
+            assertTrue(coreGameplay.place.place(PlaceAction(position, PaperCitadelTypes.REINFORCED), null))
         }
 
         private fun <T> withoutRecordingQueries(operation: () -> T): T {
@@ -553,4 +545,11 @@ class PaperFull3DObservationTest {
             paper.close()
         }
     }
+}
+
+private fun observationActions(paper: PaperTestFixture, core: CoreGameplay): ActionFacade {
+    val actions = ActionFacade(paper.publisher)
+    core.registerSystemActions(actions)
+    actions.registerHandler(SystemSource::class.java, Key("test", "remove"), RemoveAction::class.java) { _, _ -> Vote.GRANT }
+    return actions
 }

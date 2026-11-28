@@ -1,5 +1,8 @@
 package ru.fornax.fornaxcitadel.paper
 
+import kotlin.test.assertFalse
+import kotlin.test.assertTrue
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler.Result as Vote
 import org.bukkit.GameMode
 import org.bukkit.Material
 import org.bukkit.block.Block
@@ -18,10 +21,7 @@ import ru.fornax.fornaxcitadel.core.citadel.CitadelOwner
 import ru.fornax.fornaxcitadel.core.component.Component
 import ru.fornax.fornaxcitadel.core.component.ReadableComponent
 import ru.fornax.fornaxcitadel.core.facade.CitadelHandle
-import ru.fornax.fornaxcitadel.core.systems.action.Action
-import ru.fornax.fornaxcitadel.core.systems.action.ActionHandler
-import ru.fornax.fornaxcitadel.core.systems.action.ActionResult
-import ru.fornax.fornaxcitadel.core.systems.action.ActionValidator
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.Action
 import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.modules.health.Health
 import ru.fornax.fornaxcitadel.modules.health.HealthDefinition
@@ -57,10 +57,10 @@ class PaperUpgradeServiceTest {
             f.place()
             f.installer.held = f.reinforcementStack(HEAVY)
             val action = f.action()
-            assertTrue(f.actions.isAllowed(action))
+
             assertEquals(0, heldLookups)
 
-            assertEquals(ActionResult.SUCCESS, f.upgradeService.upgrade(action))
+            assertTrue(f.upgradeService.upgrade(f.installer.player, action))
 
             assertEquals(1, heldLookups)
             assertEquals(HEAVY, f.citadel().getComponent(CitadelKind::class.java)?.definitionKey)
@@ -84,19 +84,16 @@ class PaperUpgradeServiceTest {
                 f.installer.gameMode = mode
                 f.installer.held = f.reinforcementStack(HEAVY, amount)
                 var completed = 0
-                f.actions.registerHandler(object : ActionHandler<ru.fornax.fornaxcitadel.core.systems.action.Action> {
-                    override val actionClass = Action::class.java
-                    override fun handle(action: ru.fornax.fornaxcitadel.core.systems.action.Action) {
-                        assertIs<UpgradeAction>(action)
-                        assertTrue(original.isCurrent)
-                        assertEquals(original.runtimeId, f.citadel().runtimeId)
-                        assertEquals(HEAVY, f.citadel().getComponent(CitadelKind::class.java)?.definitionKey)
-                        assertEquals(30.0, f.health())
-                        assertEquals(amount - if (mode == GameMode.CREATIVE) 0 else 1, f.installer.held.amount)
-                        assertEquals(Material.IRON_INGOT, f.droppedItems.single().second.type)
-                        completed++
-                    }
-                })
+                f.onExecuted(Action::class.java) { _, action ->
+                    assertIs<UpgradeAction>(action)
+                    assertTrue(original.isCurrent)
+                    assertEquals(original.runtimeId, f.citadel().runtimeId)
+                    assertEquals(HEAVY, f.citadel().getComponent(CitadelKind::class.java)?.definitionKey)
+                    assertEquals(30.0, f.health())
+                    assertEquals(amount - if (mode == GameMode.CREATIVE) 0 else 1, f.installer.held.amount)
+                    assertEquals(Material.IRON_INGOT, f.droppedItems.single().second.type)
+                    completed++
+                }
 
                 val earliest = System.currentTimeMillis()
                 val event = f.click()
@@ -112,7 +109,7 @@ class PaperUpgradeServiceTest {
                 assertEquals(0, f.vanillaBlockChanges)
                 assertTrue(f.playerBreaks.isEmpty())
                 assertEquals<Any?>(PaperMessages.defaults().render("upgrade.success"), f.installer.actionBarMessages.single())
-                assertEquals(ActionResult.DENIED, f.actions.execute(f.action()))
+                assertFalse(f.actions.runAction(f.installer.player, f.action()).isSuccess)
                 assertEquals(1, completed)
                 assertEquals(1, f.droppedItems.size)
             }
@@ -121,7 +118,7 @@ class PaperUpgradeServiceTest {
 
     @Test
     fun `upgrade runs only destination updates in definition order on the existing citadel`() {
-        PaperTestFixture(load = false, permissions = true, registerTypes = false,
+        PaperTestFixture(load = false, registerTypes = false,
             citadelSettings = CitadelTypesSettings()).use { f ->
             val calls = mutableListOf<String>()
             val marker = Marker()
@@ -149,7 +146,7 @@ class PaperUpgradeServiceTest {
             val original = f.citadel()
             f.installer.held = f.reinforcementStack(HEAVY)
 
-            assertEquals(ActionResult.SUCCESS, f.actions.execute(f.action()))
+            assertTrue(f.actions.runAction(f.installer.player, f.action()).isSuccess)
 
             assertEquals(listOf("initialize source", "update first", "update second"), calls)
             assertEquals(original.runtimeId, f.citadel().runtimeId)
@@ -168,7 +165,7 @@ class PaperUpgradeServiceTest {
         )) {
             val types = CitadelTypesSettings.DEFAULT_TYPES.toMutableMap()
             types[HEAVY.key] = types.getValue(HEAVY.key).copy(lvl = level, health = HealthDefinition(maximum))
-            PaperTestFixture(permissions = true, citadelSettings = CitadelTypesSettings(types)).use { f ->
+            PaperTestFixture(citadelSettings = CitadelTypesSettings(types)).use { f ->
                 f.place()
                 val original = f.citadel()
                 original.editComponent(Health::class.java) { it.health = savedHealth }
@@ -177,8 +174,8 @@ class PaperUpgradeServiceTest {
                 val maturing = original.getComponent(Maturing::class.java)
                 f.installer.held = f.reinforcementStack(HEAVY)
 
-                assertEquals(if (allowed) ActionResult.SUCCESS else ActionResult.DENIED,
-                    f.actions.execute(f.action()), "$level / $maximum from $savedHealth HP")
+                assertEquals(allowed,
+                    f.actions.runAction(f.installer.player, f.action()).isSuccess, "$level / $maximum from $savedHealth HP")
 
                 assertEquals(if (allowed) maximum else savedHealth, f.health())
                 assertEquals(if (allowed) 1 else 2, f.installer.held.amount)
@@ -208,8 +205,7 @@ class PaperUpgradeServiceTest {
             assertNull(f.citadelTypes.level(original))
             f.installer.held = f.reinforcementStack(HEAVY)
 
-            assertFalse(f.actions.isAllowed(f.action()))
-            assertEquals(ActionResult.DENIED, f.actions.execute(f.action()), "$missing / $savedHealth")
+            assertFalse(f.actions.runAction(f.installer.player, f.action()).isSuccess, "$missing / $savedHealth")
 
             assertTrue(original.isCurrent)
             assertEquals(original.runtimeId, f.citadel().runtimeId)
@@ -230,7 +226,7 @@ class PaperUpgradeServiceTest {
             original.editComponent(Health::class.java) { it.health = 80.0 }
             f.installer.held = f.reinforcementStack(HEAVY)
 
-            assertEquals(ActionResult.SUCCESS, f.actions.execute(f.action()))
+            assertTrue(f.actions.runAction(f.installer.player, f.action()).isSuccess)
 
             assertTrue(original.isCurrent)
             assertEquals(HEAVY, original.getComponent(CitadelKind::class.java)?.definitionKey)
@@ -252,9 +248,8 @@ class PaperUpgradeServiceTest {
                 f.installer.held = f.reinforcementStack(destination)
                 val action = f.action(destination)
 
-                assertFalse(f.actions.isAllowed(action))
-                assertEquals(ActionResult.DENIED, f.actions.execute(action))
-                assertEquals(ActionResult.DENIED, f.upgradeService.upgrade(action))
+                assertFalse(f.actions.runAction(f.installer.player, action).isSuccess)
+                assertFalse(f.upgradeService.upgrade(f.installer.player, action))
                 assertEquals(source, f.citadel().getComponent(CitadelKind::class.java)?.definitionKey)
                 assertEquals(2, f.installer.held.amount)
                 assertTrue(f.droppedItems.isEmpty())
@@ -272,7 +267,7 @@ class PaperUpgradeServiceTest {
             assertFalse(f.coreGameplay.health.isInvulnerable(HEAVY))
             f.installer.held = f.reinforcementStack(HEAVY)
 
-            assertEquals(ActionResult.SUCCESS, f.actions.execute(f.action()))
+            assertTrue(f.actions.runAction(f.installer.player, f.action()).isSuccess)
 
             assertTrue(original.isCurrent)
             assertEquals(original.runtimeId, f.citadel().runtimeId)
@@ -296,7 +291,7 @@ class PaperUpgradeServiceTest {
         val destination = Key("fornaxcitadel", "reinforced_light")
         f.installer.held = f.reinforcementStack(destination)
 
-        assertEquals(ActionResult.DENIED, f.actions.execute(f.action(destination)))
+        assertFalse(f.actions.runAction(f.installer.player, f.action(destination)).isSuccess)
 
         assertTrue(original.isCurrent)
         assertEquals(original.runtimeId, f.citadel().runtimeId)
@@ -319,8 +314,7 @@ class PaperUpgradeServiceTest {
                     if (!hasMaximum) f.coreGameplay.health.unregisterDefinition(HEAVY)
                     f.installer.held = f.reinforcementStack(HEAVY)
 
-                    assertEquals(ActionResult.SUCCESS, f.actions.execute(f.action()),
-                        "$savedHealth / chance $chance / maximum $hasMaximum")
+                    assertTrue(f.actions.runAction(f.installer.player, f.action()).isSuccess, "$savedHealth / chance $chance / maximum $hasMaximum")
 
                     assertTrue(original.isCurrent)
                     assertEquals(original.runtimeId, f.citadel().runtimeId)
@@ -352,7 +346,7 @@ class PaperUpgradeServiceTest {
             val owner = original.getComponent(CitadelOwner::class.java)
             f.installer.held = f.reinforcementStack(HEAVY)
 
-            assertEquals(ActionResult.DENIED, f.actions.execute(f.action(Key("test", "missing"))), knownLevel.toString())
+            assertFalse(f.actions.runAction(f.installer.player, f.action(Key("test", "missing"))).isSuccess, knownLevel.toString())
 
             assertTrue(original.isCurrent)
             assertSame(kind, original.getComponent(CitadelKind::class.java))
@@ -377,7 +371,7 @@ class PaperUpgradeServiceTest {
                 f.place()
                 f.citadel().editComponent(Health::class.java) { it.health = health }
                 f.installer.held = f.reinforcementStack(HEAVY)
-                assertEquals(ActionResult.SUCCESS, f.actions.execute(f.action()))
+                assertTrue(f.actions.runAction(f.installer.player, f.action()).isSuccess)
                 assertEquals(if (drop) 1 else 0, f.droppedItems.size)
                 assertEquals(if (health < 20 && chance > 0 && chance < 1) 1 else 0, rolls)
             }
@@ -395,7 +389,7 @@ class PaperUpgradeServiceTest {
                     }
                 }
                 f.installer.held = f.reinforcementStack(HEAVY)
-                assertEquals(ActionResult.SUCCESS, f.actions.execute(f.action()), missing)
+                assertTrue(f.actions.runAction(f.installer.player, f.action()).isSuccess, missing)
                 assertEquals(if (missing == "health") 1 else 0, f.droppedItems.size, missing)
                 if (missing == "health") {
                     assertEquals(Material.IRON_INGOT, f.droppedItems.single().second.type)
@@ -412,21 +406,20 @@ class PaperUpgradeServiceTest {
             f.installer.held = f.reinforcementStack(HEAVY)
             for (permission in listOf("fornaxcitadel.place", "fornaxcitadel.repair")) {
                 f.installer.permissions.remove(permission)
-                assertEquals(ActionResult.DENIED, f.actions.execute(f.action()))
+                assertFalse(f.actions.runAction(f.installer.player, f.action()).isSuccess)
                 f.installer.permissions.add(permission)
             }
             f.stranger.held = f.reinforcementStack(HEAVY)
-            f.stranger.permissions.add("fornaxcitadel.admin")
-            val request = UpgradeAction(f.context(f.stranger), f.position, HEAVY)
-            assertEquals(ActionResult.DENIED, f.actions.execute(request))
-            f.validate { ActionValidator.Result.Success }
-            val veto = f.validate { ActionValidator.Result.Rejected }
-            assertEquals(ActionResult.DENIED, f.actions.execute(request))
+            val request = UpgradeAction(f.position, HEAVY)
+            assertFalse(f.actions.runAction(f.stranger.player, request).isSuccess)
+            f.validate { Vote.GRANT }
+            val veto = f.validate { Vote.DENY }
+            assertFalse(f.actions.runAction(f.stranger.player, request).isSuccess)
             assertEquals(20.0, f.health())
             assertEquals(2, f.stranger.held.amount)
             assertTrue(f.droppedItems.isEmpty())
-            f.actions.unregisterValidator(veto)
-            assertEquals(ActionResult.SUCCESS, f.actions.execute(request))
+            veto.close()
+            assertTrue(f.actions.runAction(f.stranger.player, request).isSuccess)
             assertEquals(f.installer.id, f.citadel().getComponent(CitadelOwner::class.java)?.playerId)
         }
     }
@@ -435,13 +428,13 @@ class PaperUpgradeServiceTest {
     fun `invulnerable destination needs admin and a higher level may restore damageable health`() {
         val types = CitadelTypesSettings.DEFAULT_TYPES.toMutableMap()
         types[HEAVY.key] = types.getValue(HEAVY.key).copy(lvl = 1000, health = HealthDefinition(1000.0))
-        PaperTestFixture(permissions = true, citadelSettings = CitadelTypesSettings(types)).use { f ->
+        PaperTestFixture(citadelSettings = CitadelTypesSettings(types)).use { f ->
             f.place()
             val original = f.citadel()
             val health = original.getComponent(Health::class.java)
             val maturing = original.getComponent(Maturing::class.java)
             f.installer.held = f.reinforcementStack(PaperCitadelTypes.INVULNERABLE)
-            assertEquals(ActionResult.DENIED, f.actions.execute(f.action(PaperCitadelTypes.INVULNERABLE)))
+            assertFalse(f.actions.runAction(f.installer.player, f.action(PaperCitadelTypes.INVULNERABLE)).isSuccess)
             assertEquals(20.0, f.health())
             assertSame(health, original.getComponent(Health::class.java))
             assertSame(maturing, original.getComponent(Maturing::class.java))
@@ -450,14 +443,14 @@ class PaperUpgradeServiceTest {
             assertTrue(f.droppedItems.isEmpty())
 
             f.installer.permissions.add("fornaxcitadel.admin")
-            assertEquals(ActionResult.SUCCESS, f.actions.execute(f.action(PaperCitadelTypes.INVULNERABLE)))
+            assertTrue(f.actions.runAction(f.installer.player, f.action(PaperCitadelTypes.INVULNERABLE)).isSuccess)
             assertNull(original.getComponent(Health::class.java))
             assertEquals(PaperCitadelTypes.INVULNERABLE, original.getComponent(CitadelKind::class.java)?.definitionKey)
             assertEquals(1, f.droppedItems.size)
 
             f.installer.permissions.remove("fornaxcitadel.admin")
             f.installer.held = f.reinforcementStack(HEAVY)
-            assertEquals(ActionResult.SUCCESS, f.actions.execute(f.action()))
+            assertTrue(f.actions.runAction(f.installer.player, f.action()).isSuccess)
             assertTrue(original.isCurrent)
             assertEquals(HEAVY, original.getComponent(CitadelKind::class.java)?.definitionKey)
             assertEquals(1000.0, f.health())
@@ -473,7 +466,7 @@ class PaperUpgradeServiceTest {
             f.installer.permissions.add("fornaxcitadel.admin")
             f.installer.held = f.reinforcementStack(PaperCitadelTypes.INVULNERABLE)
 
-            assertEquals(ActionResult.DENIED, f.actions.execute(f.action(PaperCitadelTypes.INVULNERABLE)))
+            assertFalse(f.actions.runAction(f.installer.player, f.action(PaperCitadelTypes.INVULNERABLE)).isSuccess)
 
             assertTrue(original.isCurrent)
             assertEquals(original.runtimeId, f.citadel().runtimeId)
@@ -487,14 +480,14 @@ class PaperUpgradeServiceTest {
     }
 
     @Test
-    fun `queued actions recheck player world item chunk thread and placement restrictions`() {
+    fun `execution checks current player world item chunk thread and placement restrictions`() {
         for (reason in listOf("offline", "spectator", "item", "chunk", "storage", "thread", "air", "piston", "list", "permission")) {
             fixture().use { f ->
                 f.place()
                 val original = f.citadel()
                 f.installer.held = f.reinforcementStack(HEAVY)
-                f.validate { ActionValidator.Result.Success }
-                f.actions.post(f.action())
+                f.validate { Vote.GRANT }
+                val request = f.action()
                 when (reason) {
                     "offline" -> f.installer.online = false
                     "spectator" -> f.installer.gameMode = GameMode.SPECTATOR
@@ -508,11 +501,10 @@ class PaperUpgradeServiceTest {
                     "permission" -> f.installer.permissions.remove("fornaxcitadel.repair")
                 }
                 var completed = 0
-                f.actions.registerHandler(object : ActionHandler<UpgradeAction> {
-                    override val actionClass = UpgradeAction::class.java
-                    override fun handle(action: UpgradeAction) { completed++ }
-                })
-                assertEquals(1, f.actions.drainPosted())
+                f.onExecuted(UpgradeAction::class.java) { _, _ ->
+                    completed++
+                }
+                assertFalse(f.actions.runAction(f.installer.player, request).isSuccess, reason)
                 assertEquals(0, completed, reason)
                 if (original.isCurrent) assertEquals(20.0, original.getComponent(Health::class.java)?.health)
                 assertEquals(2, f.installer.held.amount)
@@ -528,7 +520,7 @@ class PaperUpgradeServiceTest {
             val original = f.citadel()
             original.editComponent(Maturing::class.java) { it.startedAtMillis = 1L }
             f.installer.held = f.reinforcementStack(PaperCitadelTypes.MATURING)
-            assertEquals(ActionResult.SUCCESS, f.actions.execute(f.action(PaperCitadelTypes.MATURING)))
+            assertTrue(f.actions.runAction(f.installer.player, f.action(PaperCitadelTypes.MATURING)).isSuccess)
             val started = original.getComponent(Maturing::class.java)!!.startedAtMillis
             assertTrue(started > 1L)
             assertFalse(f.coreGameplay.maturation.isMature(original))
@@ -545,13 +537,13 @@ class PaperUpgradeServiceTest {
 
     @Test
     fun `upgraded acid retains its multiplier and uses the new reinforcement tier`() {
-        PaperTestFixture(permissions = true, citadelSettings = CitadelTypesSettings(), acidSettings = AcidSettings()).use { f ->
+        PaperTestFixture(citadelSettings = CitadelTypesSettings(), acidSettings = AcidSettings()).use { f ->
             f.material(Material.GOLD_BLOCK)
             f.place()
             val acid = assertNotNull(f.acidService)
             assertTrue(assertIs<AcidResult.Information>(acid.inspect(f.installer.player, f.block())).mature)
             f.installer.held = f.reinforcementStack(PaperCitadelTypes.MATURING)
-            assertEquals(ActionResult.SUCCESS, f.actions.execute(f.action(PaperCitadelTypes.MATURING)))
+            assertTrue(f.actions.runAction(f.installer.player, f.action(PaperCitadelTypes.MATURING)).isSuccess)
             val target = f.citadel()
             // The new base duration is 600 seconds; gold's x2 multiplier makes it 1200 seconds.
             target.editComponent(Maturing::class.java) { it.startedAtMillis = System.currentTimeMillis() - 700_000L }
@@ -568,15 +560,14 @@ class PaperUpgradeServiceTest {
     @Test
     fun `multipart interaction upgrades only its existing responsible entity when sneaking`() {
         for (kind in listOf("door", "bed", "chest")) {
-            PaperTestFixture(permissions = true, citadelSettings = CitadelTypesSettings(),
+            PaperTestFixture(citadelSettings = CitadelTypesSettings(),
                 placementSettings = PlacementSettings(BlockListType.BLACKLIST, emptySet())).use { f ->
                 val (first, second) = when (kind) {
                     "door" -> f.door()
                     "bed" -> f.bed()
                     else -> f.doubleChest()
                 }
-                assertEquals(ActionResult.SUCCESS, f.actions.execute(PlaceAction(
-                    f.context(f.installer), first.testPosition(), PaperCitadelTypes.REINFORCED)))
+                assertTrue(f.actions.runAction(f.installer.player, PlaceAction(first.testPosition(), PaperCitadelTypes.REINFORCED)).isSuccess)
                 val original = assertNotNull(f.citadels.findProtecting(first.testPosition()))
                 f.installer.held = f.reinforcementStack(HEAVY)
                 dispatch(f.placementListener, f.click(second), f.plugin)
@@ -616,7 +607,7 @@ class PaperUpgradeServiceTest {
         for (reason in listOf("missing", "throw", "empty", "two")) {
             val types = CitadelTypesSettings.DEFAULT_TYPES.toMutableMap()
             types["reinforced"] = types.getValue("reinforced").copy(item = key)
-            PaperTestFixture(permissions = true, citadelSettings = CitadelTypesSettings(types)).use { f ->
+            PaperTestFixture(citadelSettings = CitadelTypesSettings(types)).use { f ->
                 f.place()
                 f.installer.held = f.reinforcementStack(HEAVY)
                 if (reason != "missing") f.materials.register("custom", TestMaterialRegistry(object : MaterialAdapter {
@@ -630,7 +621,7 @@ class PaperUpgradeServiceTest {
                         else -> TestItemStack(Material.IRON_INGOT, 2)
                     }
                 }))
-                assertEquals(ActionResult.DENIED, f.actions.execute(f.action()), reason)
+                assertFalse(f.actions.runAction(f.installer.player, f.action()).isSuccess, reason)
                 assertEquals(PaperCitadelTypes.REINFORCED, f.citadel().getComponent(CitadelKind::class.java)?.definitionKey)
                 assertEquals(20.0, f.health())
                 assertEquals(2, f.installer.held.amount)
@@ -646,17 +637,24 @@ class PaperUpgradeServiceTest {
         types[HEAVY.key] = types.getValue(HEAVY.key).copy(item = adapter.getKey())
         for (channel in listOf("CHAT", "NONE")) {
             val messages = PaperMessages.read(YamlConfiguration().apply { set("upgrade.success.channel", channel) })
-            PaperTestFixture(permissions = true, citadelSettings = CitadelTypesSettings(types), messages = messages).use { f ->
+            PaperTestFixture(citadelSettings = CitadelTypesSettings(types), messages = messages).use { f ->
                 f.place()
                 f.installer.held = adapter.createItemStack(2)
-                assertEquals(ActionResult.DENIED, f.actions.execute(f.action()))
+                assertFalse(f.actions.runAction(f.installer.player, f.action()).isSuccess)
+                val denied = messages.render("upgrade.denied")
+                assertEquals<Any?>(denied, f.installer.actionBarMessages.single())
+                assertTrue(f.installer.chatMessages.isEmpty())
                 f.materials.register("custom", TestMaterialRegistry(adapter))
                 dispatch(f.placementListener, f.click(), f.plugin)
                 assertEquals(30.0, f.health())
                 assertEquals(1, f.installer.held.amount)
                 assertTrue(adapter.isConsists(f.installer.held))
-                assertEquals(if (channel == "CHAT") 1 else 0, f.installer.chatMessages.size)
-                assertTrue(f.installer.actionBarMessages.isEmpty())
+                if (channel == "CHAT") {
+                    assertEquals<Any?>(messages.render("upgrade.success"), f.installer.chatMessages.single())
+                } else {
+                    assertTrue(f.installer.chatMessages.isEmpty())
+                }
+                assertEquals<Any?>(denied, f.installer.actionBarMessages.single())
             }
         }
     }
@@ -667,10 +665,10 @@ class PaperUpgradeServiceTest {
             f.place()
             f.installer.held = f.reinforcementStack(HEAVY)
             f.upgradeService.disable()
-            assertEquals(ActionResult.DENIED, f.actions.execute(f.action()))
+            assertFalse(f.actions.runAction(f.installer.player, f.action()).isSuccess)
             f.upgradeService.enable()
             f.upgradeService.enable()
-            assertEquals(ActionResult.SUCCESS, f.actions.execute(f.action()))
+            assertTrue(f.actions.runAction(f.installer.player, f.action()).isSuccess)
             assertEquals(1, f.droppedItems.size)
             assertEquals(1, f.installer.held.amount)
         }
@@ -680,18 +678,15 @@ class PaperUpgradeServiceTest {
         dismantleSettings: DismantleSettings = DismantleSettings(),
         serviceMaterials: (MaterialRegistry) -> MaterialRegistry = { it },
         random: () -> Double = { 0.0 }
-    ) = PaperTestFixture(permissions = true, citadelSettings = CitadelTypesSettings(),
+    ) = PaperTestFixture(citadelSettings = CitadelTypesSettings(),
         dismantleSettings = dismantleSettings, dismantleRandom = random, serviceMaterials = serviceMaterials)
 
     private fun PaperTestFixture.citadel() = assertNotNull(citadels.findProtecting(position))
-    private fun PaperTestFixture.action(type: Key = HEAVY) = UpgradeAction(context(installer), position, type)
+    private fun PaperTestFixture.action(type: Key = HEAVY) = UpgradeAction(position, type)
     private fun PaperTestFixture.click(block: Block = block(), hand: EquipmentSlot = EquipmentSlot.HAND) =
         PlayerInteractEvent(installer.player, BukkitAction.RIGHT_CLICK_BLOCK, installer.held, block, BlockFace.UP, hand)
-    private fun PaperTestFixture.validate(check: (UpgradeAction) -> ActionValidator.Result) =
-        object : ActionValidator<UpgradeAction> {
-            override val actionClass = UpgradeAction::class.java
-            override fun validate(action: UpgradeAction) = check(action)
-        }.also(actions::registerValidator)
+    private fun PaperTestFixture.validate(check: (UpgradeAction) -> Vote) =
+        actions.rule(UpgradeAction::class.java) { _, action -> check(action) }
 
     interface ReadableMarker : ReadableComponent {
         val value: Int

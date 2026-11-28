@@ -1,5 +1,7 @@
 package ru.fornax.fornaxcitadel.paper
 
+import ru.fornax.fornaxcitadel.paper.event.CitadelActionExecutedEvent
+import ru.fornax.fornaxcitadel.paper.event.CitadelActionEventPublisher
 import org.bukkit.Chunk
 import org.bukkit.GameMode
 import org.bukkit.Location
@@ -41,7 +43,6 @@ import ru.fornax.fornaxcitadel.addon.CoreGameplay
 import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
 import ru.fornax.fornaxcitadel.core.component.TypeManager
 import ru.fornax.fornaxcitadel.core.facade.ActionFacade
-import ru.fornax.fornaxcitadel.core.facade.ActionManager
 import ru.fornax.fornaxcitadel.core.facade.CitadelFacade
 import ru.fornax.fornaxcitadel.core.facade.ComponentManager
 import ru.fornax.fornaxcitadel.core.resolver.CitadelResolver
@@ -52,14 +53,10 @@ import ru.fornax.fornaxcitadel.core.storage.ChunkBackendLifecycleCoordinator
 import ru.fornax.fornaxcitadel.core.storage.ChunkCordSnapshot
 import ru.fornax.fornaxcitadel.core.storage.DBStorage
 import ru.fornax.fornaxcitadel.core.storage.WXZCord
-import ru.fornax.fornaxcitadel.core.systems.action.ActionContext
-import ru.fornax.fornaxcitadel.core.systems.action.ActionResult
 import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.modules.health.Health
 import ru.fornax.fornaxcitadel.modules.health.HealthDefinition
 import ru.fornax.fornaxcitadel.modules.place.PlaceAction
-import ru.fornax.fornaxcitadel.modules.queue.ActionQueueService
-import ru.fornax.fornaxcitadel.paper.action.PlayerSource
 import ru.fornax.fornaxcitadel.paper.material.CombineMaterialRegistry
 import ru.fornax.fornaxcitadel.paper.material.MaterialAdapter
 import ru.fornax.fornaxcitadel.paper.material.MaterialFacade
@@ -74,8 +71,6 @@ import ru.fornax.fornaxcitadel.paper.modules.environment.PaperEnvironmentService
 import ru.fornax.fornaxcitadel.paper.modules.explosion.PaperExplosionListener
 import ru.fornax.fornaxcitadel.paper.modules.explosion.PaperExplosionService
 import ru.fornax.fornaxcitadel.paper.modules.explosion.ExplosionPowerSettings
-import ru.fornax.fornaxcitadel.paper.modules.health.PaperDamageValidator
-import ru.fornax.fornaxcitadel.paper.modules.permission.PaperPermissionValidator
 import ru.fornax.fornaxcitadel.paper.modules.placement.CitadelTypeSettings
 import ru.fornax.fornaxcitadel.paper.modules.placement.CitadelTypesSettings
 import ru.fornax.fornaxcitadel.paper.modules.placement.register
@@ -86,8 +81,8 @@ import ru.fornax.fornaxcitadel.paper.modules.upgrade.PaperUpgradeService
 import ru.fornax.fornaxcitadel.paper.modules.placement.PaperCitadelTypes
 import ru.fornax.fornaxcitadel.paper.modules.placement.PaperPlacementListener
 import ru.fornax.fornaxcitadel.paper.modules.placement.PaperPlacementService
+import ru.fornax.fornaxcitadel.paper.modules.placement.isReinforceable
 import ru.fornax.fornaxcitadel.paper.modules.placement.PlacementSettings
-import ru.fornax.fornaxcitadel.paper.modules.validation.PaperActionStateValidator
 import java.lang.reflect.Method
 import java.lang.reflect.Proxy
 import java.util.UUID
@@ -106,7 +101,6 @@ internal object ExactTestCitadelResolver : CitadelResolver {
 /** Real core lifecycle with a deliberately small Bukkit interface boundary. */
 internal class PaperTestFixture(
     load: Boolean = true,
-    permissions: Boolean = false,
     registerTypes: Boolean = true,
     initializeSystems: Boolean = true,
     private val trackListenerLifecycle: Boolean = false,
@@ -128,9 +122,6 @@ internal class PaperTestFixture(
             )
         )
     ),
-    queueSchedulerFactory: (Plugin) -> Scheduler = { ManualScheduler() },
-    startQueue: Boolean = true,
-    maxActionsPerTick: Int = 1024,
     messages: PaperMessages = PaperMessages.defaults(),
     creativeModeEnabled: Boolean = true,
     resolveMaterials: Boolean = true,
@@ -246,6 +237,14 @@ internal class PaperTestFixture(
                 calledEvents.add(event)
                 beforeEvent(event)
                 if (event is BlockBreakEvent) dispatch(breakingListener, event, plugin)
+                if (event is CitadelActionExecutedEvent) {
+                    for ((listener, owner) in listenerRegistrations.toList()) {
+                        if (listener.javaClass.methods.any {
+                            it.isAnnotationPresent(EventHandler::class.java) &&
+                                it.parameterTypes.contentEquals(arrayOf(event.javaClass))
+                        }) dispatch(listener, event, owner)
+                    }
+                }
                 afterEvent(event)
                 null
             }
@@ -274,29 +273,20 @@ internal class PaperTestFixture(
             else -> unsupported(method)
         }
     }
+    val publisher = CitadelActionEventPublisher(plugin)
     val types = TypeManager()
     val backend = MemoryBackend()
     val storage = ChunkBackendLifecycleCoordinator(backend, DirectScheduler, ChunkCordSnapshotMapper(types), Executor(Runnable::run))
     val manager = ComponentManager(storage, types)
-    private val queueScheduler = queueSchedulerFactory(plugin)
     val materials = CombineMaterialRegistry()
     val materialPlacement = MaterialPlacementService(server, materials, manager::isChunkLoaded)
-    val actions = ActionManager()
-    val actionFacade = ActionFacade(actions)
+    val actions = ActionFacade(publisher)
     val citadels = CitadelFacade(manager, if (resolveMaterials) materialPlacement else ExactTestCitadelResolver)
-    val coreGameplay = CoreGameplay(citadels, actionFacade)
+    val coreGameplay = CoreGameplay(citadels, server::isReinforceable)
     val citadelTypes = coreGameplay.definitions
-    val actionQueue = ActionQueueService(actionFacade, queueScheduler, maxActionsPerTick)
-    val pluginQueue = PluginActionQueue(actionQueue, actions)
-    init {
-        PaperGameplay.registerProtectedActionDefaults(actionFacade)
-        actionFacade.registerValidator(PaperActionStateValidator(server))
-        if (permissions) actionFacade.registerValidator(PaperPermissionValidator(coreGameplay.healthFacade))
-        actionFacade.registerValidator(PaperDamageValidator(citadels, coreGameplay.healthFacade, creativeModeEnabled))
-    }
 
     val placementService = PaperPlacementService(
-        plugin, actionFacade, citadels, coreGameplay.healthFacade,
+        plugin, actions, citadels, coreGameplay.healthFacade,
         citadelTypes, materials, placementSettings, messages
     )
     val materialFacade = MaterialFacade(materials, materialPlacement, placementService)
@@ -319,27 +309,27 @@ internal class PaperTestFixture(
         }
     }
     val dismantleService = PaperDismantleService(
-        plugin, actionFacade, citadels, coreGameplay.healthFacade,
+        plugin, citadels, coreGameplay.healthFacade,
         citadelTypes, serviceMaterials(dismantleMaterials), dismantleSettings, dismantleRandom
     )
     val repairService = PaperRepairService(
-        actionFacade, citadels, coreGameplay.healthFacade, citadelTypes, serviceMaterials(materials)
+        server, citadels, coreGameplay.healthFacade, citadelTypes, serviceMaterials(materials)
     )
     val upgradeService = PaperUpgradeService(
-        plugin, actionFacade, citadels, coreGameplay.definitions, coreGameplay.healthFacade,
+        plugin, citadels, coreGameplay.definitions, coreGameplay.healthFacade,
         serviceMaterials(dismantleMaterials), dismantleSettings, dismantleRandom
     )
     val breakingService = PaperBreakingService(
-        plugin, actionFacade, citadels, playerDamage, messages, creativeModeEnabled
+        plugin, actions, citadels, playerDamage, messages, creativeModeEnabled
     )
     val acidService = acidSettings?.let {
         AcidService(
-            plugin, actionFacade, citadels, coreGameplay.maturationFacade,
+            plugin, citadels, coreGameplay.maturationFacade,
             citadelTypes, dismantleMaterials, materialPlacement, AcidRegistry(it)
         )
     }
     val explosionService = PaperExplosionService(
-        plugin, actionFacade, citadels, explosionPowers
+        plugin, actions, citadels, explosionPowers
     )
     val environmentService = PaperEnvironmentService(plugin, citadels)
     val placementListener get() = listenerRegistrations.map { it.first }.filterIsInstance<PaperPlacementListener>().single()
@@ -351,7 +341,8 @@ internal class PaperTestFixture(
 
     init {
         if (registerTypes) citadelSettings.register(coreGameplay)
-        if (startQueue) pluginQueue.enable()
+        PaperActionRegistration(plugin, messages, actions, coreGameplay, citadels, placementService,
+            dismantleService, repairService, upgradeService, acidService, creativeModeEnabled).register()
         if (initializeSystems) {
             dismantleService.enable()
             repairService.enable()
@@ -370,7 +361,7 @@ internal class PaperTestFixture(
         messages: PaperMessages = PaperMessages.defaults(),
         acid: AcidService? = null,
         save: () -> Unit = {}
-    ) = CitadelCommand(plugin, actionFacade, citadels, coreGameplay.healthFacade,
+    ) = CitadelCommand(plugin, actions, citadels, coreGameplay.healthFacade,
         materials, citadelTypes, messages, acid, save)
 
     fun player(id: UUID, name: String): TestPlayer = TestPlayer(id, name, world).also { player ->
@@ -512,11 +503,9 @@ internal class PaperTestFixture(
     }
 
     fun place(type: Key = PaperCitadelTypes.REINFORCED) {
-        assertEquals(ActionResult.SUCCESS, actions.execute(
-            PlaceAction(context(installer), position, type)))
+        assertEquals(true, coreGameplay.place.place(PlaceAction(position, type), installer.id))
     }
 
-    fun context(player: TestPlayer) = ActionContext(player.id, PlayerSource(player.player, Key("test", "player")))
     fun health(): Double = assertNotNull(manager.findCitadel(worldId, position.x, position.y, position.z))
         .getComponent(Health::class.java)!!.health
 
@@ -558,8 +547,6 @@ internal class PaperTestFixture(
         upgradeService.disable()
         dismantleService.disable()
         placementService.disable()
-        pluginQueue.disable()
-        (queueScheduler as? AutoCloseable)?.close()
         HandlerList.unregisterAll(plugin)
     }
 }

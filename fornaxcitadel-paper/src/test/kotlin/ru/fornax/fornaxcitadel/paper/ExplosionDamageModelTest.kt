@@ -6,15 +6,13 @@ import org.bukkit.block.BlockState
 import org.bukkit.configuration.file.YamlConfiguration
 import org.bukkit.entity.Entity
 import org.bukkit.entity.EntityType
-import ru.fornax.fornaxcitadel.core.systems.action.ActionContext
-import ru.fornax.fornaxcitadel.core.systems.action.ActionValidator
-import ru.fornax.fornaxcitadel.core.util.Key
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler.Result as Vote
 import ru.fornax.fornaxcitadel.modules.health.DamageAction
 import ru.fornax.fornaxcitadel.paper.config.ExplosionPowerSettingsReader
 import ru.fornax.fornaxcitadel.paper.config.PaperSettingsReader
 import ru.fornax.fornaxcitadel.paper.modules.explosion.ExplosionPosition
-import ru.fornax.fornaxcitadel.paper.modules.explosion.ExplosionSource
 import ru.fornax.fornaxcitadel.paper.modules.explosion.ExplosionPowerSettings
+import ru.fornax.fornaxcitadel.paper.modules.explosion.ExplosionSource
 import ru.fornax.fornaxcitadel.paper.modules.explosion.PaperExplosionService
 import java.util.UUID
 import kotlin.test.Test
@@ -112,7 +110,7 @@ class ExplosionDamageModelTest {
     }
 
     @Test
-    fun `queued damage retains explosion snapshots after live source data changes`() {
+    fun `damage retains explosion snapshots after live source data changes`() {
         val fixture = PaperTestFixture()
         fixture.place()
         val center = Location(fixture.world, 1.0, 64.0, 2.0)
@@ -138,16 +136,11 @@ class ExplosionDamageModelTest {
             ExplosionSource.fromEntity(entity, center, 4.0f),
             ExplosionSource.fromBlock(blockState, 5.0f)
         )
-        val observed = mutableListOf<DamageAction>()
-        fixture.actions.registerValidator(object : ActionValidator<DamageAction> {
-            override val actionClass = DamageAction::class.java
-            override fun validate(action: DamageAction): ActionValidator.Result {
-                observed.add(action)
-                return ActionValidator.Result.Neutral
-            }
-        })
-        for (source in sources) {
-            fixture.actions.post(DamageAction(ActionContext(fixture.installer.id, source), fixture.position, 12.0))
+        val observed = mutableListOf<ExplosionSource>()
+        fixture.actions.rule(DamageAction::class.java) { source, action ->
+            assertEquals(DamageAction.KEY, action.key)
+            observed.add(assertIs<ExplosionSource>(source))
+            Vote.ABSTAIN
         }
 
         center.x = 1000.0
@@ -156,18 +149,17 @@ class ExplosionDamageModelTest {
         entityType = EntityType.COW
         material = Material.AIR
 
-        assertEquals(2, fixture.actions.drainPosted())
+        for (source in sources) {
+            assertTrue(fixture.actions.runAction(source, DamageAction(fixture.position, 12.0)).isSuccess)
+        }
         assertEquals(76.0, fixture.health())
         assertEquals(2, observed.size)
-        assertTrue(observed.all { it.javaClass == DamageAction::class.java && it.type == DamageAction.KEY })
-        assertTrue(observed.all { it.context.actorId == fixture.installer.id })
-        val entitySource = assertIs<ExplosionSource.Entity>(observed[0].context.source)
-        val blockSource = assertIs<ExplosionSource.Block>(observed[1].context.source)
+        val entitySource = assertIs<ExplosionSource.Entity>(observed[0])
+        val blockSource = assertIs<ExplosionSource.Block>(observed[1])
         assertEquals(originalEntityId, entitySource.entityId)
         assertEquals(EntityType.CREEPER, entitySource.entityType)
         assertEquals(Material.TNT, blockSource.material)
         assertEquals(listOf(4.0f, 5.0f), sources.map { it.power })
-        assertTrue(sources.all { it.key == Key("paper", "explosion") })
         assertTrue(sources.all { it.position == ExplosionPosition(fixture.worldId, 1.0, 64.0, 2.0) })
     }
 

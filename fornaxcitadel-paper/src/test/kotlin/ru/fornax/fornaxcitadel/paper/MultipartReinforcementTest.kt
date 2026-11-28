@@ -1,5 +1,6 @@
 package ru.fornax.fornaxcitadel.paper
 
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler.Result as Vote
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.GameMode
@@ -22,8 +23,6 @@ import org.bukkit.event.entity.EntityExplodeEvent
 import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.inventory.EquipmentSlot
 import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
-import ru.fornax.fornaxcitadel.core.systems.action.ActionResult
-import ru.fornax.fornaxcitadel.core.systems.action.ActionValidator
 import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.modules.health.DamageAction
 import ru.fornax.fornaxcitadel.modules.health.Health
@@ -69,34 +68,28 @@ class MultipartReinforcementTest {
     }
 
     @Test
-    fun `raw and queued actions keep original coordinates and reach the linked reinforcement`() {
+    fun `actions keep original coordinates and reach the linked reinforcement`() {
         fixture().use { fixture ->
             val (lower, upper) = fixture.door()
             val source = upper.testPosition()
             val observed = mutableListOf<CitadelPosition>()
-            fixture.actions.registerValidator(object : ActionValidator<DamageAction> {
-                override val actionClass = DamageAction::class.java
-                override fun validate(action: DamageAction): ActionValidator.Result {
-                    observed.add(action.position)
-                    return ActionValidator.Result.Neutral
-                }
-            })
-            assertEquals(ActionResult.SUCCESS, fixture.actions.execute(PlaceAction(
-                fixture.context(fixture.installer), source, PaperCitadelTypes.REINFORCED)))
+            fixture.actions.rule(DamageAction::class.java) { _, action ->
+                observed.add(action.position)
+                Vote.ABSTAIN
+            }
+            assertTrue(fixture.actions.runAction(fixture.installer.player, PlaceAction(source, PaperCitadelTypes.REINFORCED)).isSuccess)
             val handle = assertNotNull(fixture.citadels.findProtecting(source))
             assertEquals(lower.testPosition(), handle.position)
 
-            val direct = DamageAction(fixture.context(fixture.stranger), source, 8.0)
-            assertEquals(ActionResult.SUCCESS, fixture.actions.execute(direct))
-            fixture.actions.post(DamageAction(fixture.context(fixture.stranger), source, 7.0))
-            assertEquals(1, fixture.actions.drainPosted())
+            val direct = DamageAction(source, 8.0)
+            assertTrue(fixture.actions.runAction(fixture.stranger.player, direct).isSuccess)
+            fixture.actions.runAction(fixture.stranger.player, DamageAction(source, 7.0))
             assertEquals(listOf(source, source), observed)
             assertEquals(source, direct.position)
             assertEquals(85.0, handle.getComponent(Health::class.java)?.health)
 
             fixture.installer.permissions.add("fornaxcitadel.admin")
-            assertEquals(ActionResult.SUCCESS, fixture.actions.execute(RemoveAction(
-                fixture.context(fixture.installer), source)))
+            assertTrue(fixture.actions.runAction(fixture.installer.player, RemoveAction(source)).isSuccess)
             assertFalse(handle.isCurrent)
         }
     }
@@ -106,8 +99,7 @@ class MultipartReinforcementTest {
         fixture().use { fixture ->
             val (lower, upper) = fixture.door()
             val handle = fixture.placeExact(lower, PaperCitadelTypes.INVULNERABLE)
-            assertEquals(ActionResult.DENIED, fixture.actions.execute(DamageAction(
-                fixture.context(fixture.stranger), upper.testPosition(), 100.0)))
+            assertFalse(fixture.actions.runAction(fixture.stranger.player, DamageAction(upper.testPosition(), 100.0)).isSuccess)
             assertEquals(100.0, handle.getComponent(Health::class.java)?.health)
 
             fixture.stranger.gameMode = GameMode.CREATIVE
@@ -130,16 +122,14 @@ class MultipartReinforcementTest {
             val legacyUpper = fixture.placeExact(upper)
             assertEquals(legacyUpper.runtimeId,
                 assertNotNull(fixture.citadels.findProtecting(lower.testPosition())).runtimeId)
-            assertEquals(ActionResult.DENIED, fixture.actions.execute(PlaceAction(
-                fixture.context(fixture.installer), lower.testPosition(), PaperCitadelTypes.REINFORCED)))
+            assertFalse(fixture.actions.runAction(fixture.installer.player, PlaceAction(lower.testPosition(), PaperCitadelTypes.REINFORCED)).isSuccess)
             val legacyLower = fixture.placeExact(lower)
             assertEquals(legacyLower.runtimeId,
                 assertNotNull(fixture.citadels.findProtecting(lower.testPosition())).runtimeId)
             assertEquals(legacyUpper.runtimeId,
                 assertNotNull(fixture.citadels.findProtecting(upper.testPosition())).runtimeId)
 
-            assertEquals(ActionResult.SUCCESS, fixture.actions.execute(DamageAction(
-                fixture.context(fixture.stranger), upper.testPosition(), 100.0)))
+            assertTrue(fixture.actions.runAction(fixture.stranger.player, DamageAction(upper.testPosition(), 100.0)).isSuccess)
             assertFalse(legacyUpper.isCurrent)
             assertEquals(100.0, legacyLower.getComponent(Health::class.java)?.health)
             assertEquals(legacyLower.runtimeId,
@@ -171,7 +161,7 @@ class MultipartReinforcementTest {
 
     @Test
     fun `placement validators examine the responsible material`() {
-        PaperTestFixture(permissions = true).use { fixture ->
+        PaperTestFixture().use { fixture ->
             val source = fixture.block()
             val target = fixture.block(3, 64, 2)
             fixture.material(Material.SAND, target.testPosition())
@@ -180,8 +170,7 @@ class MultipartReinforcementTest {
                     override fun getResponsibleBlock(block: Block): Block = target
                     override fun getRelatedBlock(block: Block): Block = target
                 })
-            assertEquals(ActionResult.DENIED, fixture.actions.execute(PlaceAction(
-                fixture.context(fixture.installer), source.testPosition(), PaperCitadelTypes.REINFORCED)))
+            assertFalse(fixture.actions.runAction(fixture.installer.player, PlaceAction(source.testPosition(), PaperCitadelTypes.REINFORCED)).isSuccess)
             assertNull(fixture.manager.findCitadel(fixture.worldId, target.x, target.y, target.z))
         }
     }
@@ -194,8 +183,7 @@ class MultipartReinforcementTest {
             dispatch(fixture.breakingListener, breaking, fixture.plugin)
             assertTrue(breaking.isCancelled)
             assertFalse(fixture.breakingService.canStartBreaking(fixture.stranger.player, foot))
-            assertEquals(ActionResult.DENIED, fixture.actions.execute(PlaceAction(
-                fixture.context(fixture.installer), foot.testPosition(), PaperCitadelTypes.REINFORCED)))
+            assertFalse(fixture.actions.runAction(fixture.installer.player, PlaceAction(foot.testPosition(), PaperCitadelTypes.REINFORCED)).isSuccess)
             val burn = BlockBurnEvent(foot, null)
             dispatch(fixture.environmentListener, burn, fixture.plugin)
             assertTrue(burn.isCancelled)
@@ -210,13 +198,10 @@ class MultipartReinforcementTest {
                 val (lower, upper) = fixture.door()
                 val handle = fixture.placeExact(lower)
                 var hits = 0
-                fixture.actions.registerValidator(object : ActionValidator<DamageAction> {
-                    override val actionClass = DamageAction::class.java
-                    override fun validate(action: DamageAction): ActionValidator.Result {
-                        hits++
-                        return ActionValidator.Result.Neutral
-                    }
-                })
+                fixture.actions.rule(DamageAction::class.java) { _, _ ->
+                    hits++
+                    Vote.ABSTAIN
+                }
                 val entity = paperProxy<Entity>("exploding entity") { method, _ ->
                     when (method.name) {
                         "getUniqueId" -> UUID(30, 40)
@@ -285,8 +270,7 @@ class MultipartReinforcementTest {
         }
     }
 
-    private fun fixture() = PaperTestFixture(permissions = true,
-        placementSettings = PlacementSettings(BlockListType.BLACKLIST, emptySet()))
+    private fun fixture() = PaperTestFixture(placementSettings = PlacementSettings(BlockListType.BLACKLIST, emptySet()))
 
     private fun PaperTestFixture.interact(block: Block): PlayerInteractEvent = PlayerInteractEvent(
         installer.player, Action.RIGHT_CLICK_BLOCK, installer.held, block, BlockFace.UP, EquipmentSlot.HAND)

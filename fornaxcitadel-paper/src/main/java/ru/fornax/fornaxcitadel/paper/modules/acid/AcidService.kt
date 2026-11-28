@@ -1,6 +1,5 @@
 package ru.fornax.fornaxcitadel.paper.modules.acid
 
-import org.bukkit.GameMode
 import org.bukkit.block.Block
 import org.bukkit.block.BlockFace
 import org.bukkit.entity.Player
@@ -8,24 +7,14 @@ import org.bukkit.plugin.Plugin
 import ru.fornax.fornaxcitadel.core.citadel.CitadelDefinitionRegistry
 import ru.fornax.fornaxcitadel.core.citadel.CitadelOwner
 import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
-import ru.fornax.fornaxcitadel.core.citadel.isOwnerOrUnowned
-import ru.fornax.fornaxcitadel.core.facade.ActionFacade
 import ru.fornax.fornaxcitadel.core.facade.CitadelFacade
 import ru.fornax.fornaxcitadel.core.facade.CitadelHandle
 import ru.fornax.fornaxcitadel.core.facade.MaturationFacade
 import ru.fornax.fornaxcitadel.core.facade.ReadableHandle
 import ru.fornax.fornaxcitadel.core.lifecycle.LifecycleService
 import ru.fornax.fornaxcitadel.core.resolver.CitadelResolutionUnavailableException
-import ru.fornax.fornaxcitadel.core.systems.action.ActionContext
-import ru.fornax.fornaxcitadel.core.systems.action.ActionProcessor
-import ru.fornax.fornaxcitadel.core.systems.action.ActionResult
-import ru.fornax.fornaxcitadel.core.systems.action.ActionValidator
-import ru.fornax.fornaxcitadel.core.util.Key
-import ru.fornax.fornaxcitadel.modules.acid.AcidAction
-import ru.fornax.fornaxcitadel.paper.action.PlayerSource
 import ru.fornax.fornaxcitadel.paper.material.MaterialRegistry
 import ru.fornax.fornaxcitadel.paper.modules.ChunkLoadCheck
-import ru.fornax.fornaxcitadel.paper.modules.explosion.ExplosionSource
 import ru.fornax.fornaxcitadel.paper.modules.resolver.MaterialPlacementService
 import java.util.UUID
 import java.util.logging.Level
@@ -33,32 +22,18 @@ import java.util.logging.Level
 /** No acid entities or timers: every operation resolves current material and existing components. */
 class AcidService(
     private val plugin: Plugin,
-    private val actions: ActionFacade,
     private val citadels: CitadelFacade,
     private val maturation: MaturationFacade,
     private val definitions: CitadelDefinitionRegistry,
     private val materials: MaterialRegistry,
     private val placement: MaterialPlacementService,
     val registry: AcidRegistry
-) : ActionProcessor<AcidAction>(), LifecycleService {
-    override val actionClass = AcidAction::class.java
-    override val actionKey = AcidAction.KEY
+) : LifecycleService {
     private var enabled = false
     private var busy = false
     private val activationEnabled get() = enabled && registry.settings.enabled
     private val isChunkLoaded: ChunkLoadCheck = citadels::isChunkLoaded
     private val multiplier = AcidMaturationMultiplier(registry, plugin.server, isChunkLoaded)
-
-    init {
-        actions.registerAction(this)
-        actions.registerValidator(object : ActionValidator<AcidAction> {
-            override val actionClass = AcidAction::class.java
-            override fun validate(action: AcidAction): ActionValidator.Result = operation({ ActionValidator.Result.Rejected }) {
-                activationSource(action)
-                ActionValidator.Result.Neutral
-            }
-        })
-    }
 
     fun findTarget(player: Player): Block? {
         check(plugin.server.isPrimaryThread) { "Acid lookup requires the main server thread" }
@@ -84,17 +59,13 @@ class AcidService(
             minOf(candidates.size, acid.type.maxTargets))
     }
 
-    fun activate(player: Player, block: Block?): ActionResult {
-        if (!plugin.server.isPrimaryThread || busy || !activationEnabled || block == null) return ActionResult.DENIED
-        val context = ActionContext(player.uniqueId, PlayerSource(player, ACID_SOURCE))
-        return actions.execute(AcidAction(context, position(block)))
-    }
-
-    override fun execute(action: AcidAction): ActionResult = operation({ ActionResult.DENIED }) {
-        val acid = activationSource(action)
+    /** Activates an authorized source and returns the reason if activation failed. */
+    internal fun execute(position: CitadelPosition): AcidFailure? = operation({ it }) {
+        val acid = resolve(position)
+        if (!maturation.isMature(acid.citadel)) fail(AcidFailure.IMMATURE)
         val selected = candidates(acid).take(acid.type.maxTargets)
         val source = Target(acid.block, mapOf(acid.citadel.runtimeId to acid.citadel))
-        if (!destroy(source)) return@operation ActionResult.DENIED
+        if (!destroy(source)) return@operation AcidFailure.INVALID_REINFORCEMENT
         for (target in selected) {
             try {
                 destroy(target)
@@ -102,7 +73,7 @@ class AcidService(
                 continue
             }
         }
-        ActionResult.SUCCESS
+        null
     }
 
     private fun destroy(target: Target): Boolean {
@@ -117,22 +88,6 @@ class AcidService(
             throw IllegalStateException("Chunk became unavailable during destruction", failure)
         }
         return true
-    }
-
-    private fun activationSource(action: AcidAction): AcidBlock {
-        val acid = resolve(action.position)
-        checkActor(action.context, acid)
-        if (!maturation.isMature(acid.citadel)) fail(AcidFailure.IMMATURE)
-        return acid
-    }
-
-    private fun checkActor(context: ActionContext, acid: AcidBlock) {
-        val source = context.source
-        if (source is ExplosionSource && source.position.worldId != acid.block.world.uid) fail(AcidFailure.DENIED)
-        val player = (source as? PlayerSource)?.player ?: return
-        if (!player.isOnline || player.gameMode == GameMode.SPECTATOR || player.world.uid != acid.block.world.uid ||
-            !player.hasPermission("fornaxcitadel.acid")) fail(AcidFailure.DENIED)
-        if (!acid.citadel.isOwnerOrUnowned(player.uniqueId)) fail(AcidFailure.NOT_OWNER)
     }
 
     private fun resolve(position: CitadelPosition?): AcidBlock {
@@ -196,7 +151,6 @@ class AcidService(
     private data class Target(val block: Block, val reinforcements: Map<Int, CitadelHandle>)
 
     companion object {
-        private val ACID_SOURCE = Key("paper", "acid")
         private val FACES = listOf(BlockFace.UP, BlockFace.DOWN, BlockFace.NORTH, BlockFace.SOUTH, BlockFace.EAST, BlockFace.WEST)
         private fun position(block: Block) = CitadelPosition(block.world.uid, block.x, block.y, block.z)
     }

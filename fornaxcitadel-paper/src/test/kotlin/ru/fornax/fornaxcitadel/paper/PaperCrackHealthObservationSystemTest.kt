@@ -11,10 +11,7 @@ import ru.fornax.fornaxcitadel.core.citadel.CitadelDraft
 import ru.fornax.fornaxcitadel.core.citadel.CitadelInitializer
 import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
 import ru.fornax.fornaxcitadel.core.facade.CitadelHandle
-import ru.fornax.fornaxcitadel.core.systems.action.ActionContext
-import ru.fornax.fornaxcitadel.core.systems.action.Action
-import ru.fornax.fornaxcitadel.core.systems.action.ActionHandler
-import ru.fornax.fornaxcitadel.core.systems.action.ActionResult
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.Action
 import ru.fornax.fornaxcitadel.core.systems.observation.Observation
 import ru.fornax.fornaxcitadel.core.systems.observation.ObservationService
 import ru.fornax.fornaxcitadel.core.systems.observation.ObservationSubscription
@@ -22,7 +19,6 @@ import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.modules.health.Health
 import ru.fornax.fornaxcitadel.modules.health.HealthDefinition
 import ru.fornax.fornaxcitadel.modules.health.Maturing
-import ru.fornax.fornaxcitadel.modules.place.PlaceAction
 import ru.fornax.fornaxcitadel.paper.modules.hpdisplay.CrackHealthObservationSystem
 import ru.fornax.fornaxcitadel.paper.scheduler.PaperScheduler
 import java.util.UUID
@@ -51,7 +47,7 @@ class PaperCrackHealthObservationSystemTest {
             f.paper.manager.saveAll().join()
             assertEquals(saves, f.paper.backend.saves)
 
-            assertEquals(ActionResult.SUCCESS, f.paper.coreGameplay.health.damage(f.target, 20.0))
+            assertTrue(f.paper.coreGameplay.health.damage(f.target, 20.0))
             f.paper.advanceTicks(1)
             assertEquals(80.0, f.target.getComponent(Health::class.java)?.health)
             assertEquals(0.2f, f.paper.installer.blockDamagePackets.single().progress)
@@ -133,10 +129,9 @@ class PaperCrackHealthObservationSystemTest {
         Fixture().use { fixture ->
             fixture.observe(fixture.paper.installer)
             val completed = mutableListOf<Action>()
-            fixture.paper.actions.registerHandler(object : ActionHandler<Action> {
-                override val actionClass = Action::class.java
-                override fun handle(action: Action) { completed.add(action) }
-            })
+            fixture.paper.onExecuted(Action::class.java) { _, action ->
+                completed.add(action)
+            }
             fixture.paper.explosionService.enable()
             val source = paperProxy<BlockState>("removed respawn anchor") { method, _ ->
                 when (method.name) {
@@ -281,7 +276,7 @@ class PaperCrackHealthObservationSystemTest {
     fun `destroyed target is cleared using retained identity after its handle expires`() {
         Fixture().use { fixture ->
             fixture.observe(fixture.paper.installer)
-            assertEquals(ActionResult.SUCCESS, fixture.paper.coreGameplay.health.damage(fixture.target, 50.0))
+            assertTrue(fixture.paper.coreGameplay.health.damage(fixture.target, 50.0))
             assertFalse(fixture.target.isCurrent)
 
             fixture.paper.advanceTicks(1)
@@ -393,8 +388,7 @@ class PaperCrackHealthObservationSystemTest {
             val position = CitadelPosition(paper.worldId, x, paper.position.y, z)
             paper.manager.loadChunk(position.world, x shr 4, z shr 4).join()
             // Observation fixtures seed core data independently of Bukkit chunk availability.
-            assertEquals(ActionResult.SUCCESS, paper.coreGameplay.place.place(PlaceAction(ActionContext.SYSTEM, position, type)))
-            return assertNotNull(paper.manager.findCitadel(position.world, x, position.y, z))
+            return assertNotNull(paper.citadels.createCitadel(position, paper.citadelTypes.require(type)::initialize))
         }
 
         fun observe(viewer: TestPlayer, targets: List<CitadelHandle> = listOf(target)): ObservationSubscription =

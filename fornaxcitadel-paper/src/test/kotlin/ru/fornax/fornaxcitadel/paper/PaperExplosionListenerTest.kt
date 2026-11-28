@@ -16,12 +16,9 @@ import org.bukkit.event.entity.EntityExplodeEvent
 import org.bukkit.event.entity.ExplosionPrimeEvent
 import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
 import ru.fornax.fornaxcitadel.core.storage.WXZCord
-import ru.fornax.fornaxcitadel.core.systems.action.ActionContext
-import ru.fornax.fornaxcitadel.core.systems.action.Action
-import ru.fornax.fornaxcitadel.core.systems.action.ActionHandler
-import ru.fornax.fornaxcitadel.core.systems.action.ActionResult
-import ru.fornax.fornaxcitadel.core.systems.action.ActionValidator
-import ru.fornax.fornaxcitadel.core.systems.action.NamedActionSource
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.Action
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler.Result as Vote
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.NamedSource
 import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.modules.health.DamageAction
 import ru.fornax.fornaxcitadel.modules.health.Health
@@ -29,9 +26,8 @@ import ru.fornax.fornaxcitadel.modules.health.Maturing
 import ru.fornax.fornaxcitadel.modules.place.PlaceAction
 import ru.fornax.fornaxcitadel.modules.remove.RemoveAction
 import ru.fornax.fornaxcitadel.paper.modules.explosion.ExplosionPosition
-import ru.fornax.fornaxcitadel.paper.modules.explosion.ExplosionSource
 import ru.fornax.fornaxcitadel.paper.modules.explosion.ExplosionPowerSettings
-import ru.fornax.fornaxcitadel.paper.modules.permission.PaperPermissionValidator
+import ru.fornax.fornaxcitadel.paper.modules.explosion.ExplosionSource
 import ru.fornax.fornaxcitadel.paper.modules.placement.PaperCitadelTypes
 import java.util.UUID
 import kotlin.math.sqrt
@@ -47,7 +43,7 @@ class PaperExplosionListenerTest {
     @Test
     fun `zero explosion damage leaves healthless block for vanilla destruction unless invulnerable`() {
         for (protected in listOf(false, true)) {
-            PaperTestFixture(permissions = true, explosionPowers = ExplosionPowerSettings(
+            PaperTestFixture(explosionPowers = ExplosionPowerSettings(
                 defaultBlockPower = 0.0f, blockPowers = emptyMap())).use { f ->
                 val type = if (protected) PaperCitadelTypes.INVULNERABLE else PaperCitadelTypes.REINFORCED
                 f.installer.permissions.add("fornaxcitadel.admin")
@@ -73,13 +69,10 @@ class PaperExplosionListenerTest {
                 val target = assertNotNull(fixture.manager.findCitadel(fixture.worldId, 1, 64, 2))
                 assertTrue(target.editComponent(Maturing::class.java) { it.startedAtMillis = Long.MAX_VALUE })
                 val sourceDamage = mutableListOf<Double>()
-                fixture.actions.registerValidator(object : ActionValidator<DamageAction> {
-                    override val actionClass = DamageAction::class.java
-                    override fun validate(action: DamageAction): ActionValidator.Result {
-                        sourceDamage.add(action.damage)
-                        return ActionValidator.Result.Neutral
-                    }
-                })
+                fixture.actions.rule(DamageAction::class.java) { _, action ->
+                    sourceDamage.add(action.damage)
+                    Vote.ABSTAIN
+                }
                 if (entityExplosion) {
                     dispatch(fixture.explosionListener, fixture.entityExplosion(fixture.block()), fixture.plugin)
                 } else {
@@ -106,7 +99,7 @@ class PaperExplosionListenerTest {
 
     @Test
     fun `entity and block explosions use ordinary damage actions with typed source snapshots`() {
-        val fixture = PaperTestFixture(permissions = true)
+        val fixture = PaperTestFixture()
         fixture.place()
         val ordinary = fixture.block(3, 64, 2)
         val center = Location(fixture.world, 1.0, 64.0, 0.0)
@@ -115,14 +108,12 @@ class PaperExplosionListenerTest {
         val entityEvent = fixture.entityExplosion(fixture.block(), ordinary, sourceEntity = entity, center = center)
         val blockEvent = fixture.blockExplosion(fixture.block(), ordinary, source = source)
         val actions = mutableListOf<DamageAction>()
-        fixture.actions.registerValidator(object : ActionValidator<DamageAction> {
-            override val actionClass = DamageAction::class.java
-            override fun validate(action: DamageAction): ActionValidator.Result {
-                assertEquals(DamageAction::class.java, action.javaClass)
-                actions.add(action)
-                return ActionValidator.Result.Neutral
-            }
-        })
+        val sources = mutableListOf<ExplosionSource>()
+        fixture.actions.rule(DamageAction::class.java) { source, action ->
+            actions.add(action)
+            sources.add(assertIs<ExplosionSource>(source))
+            Vote.ABSTAIN
+        }
 
         dispatch(fixture.explosionListener, entityEvent, fixture.plugin)
         dispatch(fixture.explosionListener, blockEvent, fixture.plugin)
@@ -131,22 +122,22 @@ class PaperExplosionListenerTest {
         assertEquals(listOf(ordinary), blockEvent.blockList())
         assertEquals(55.0, fixture.health())
         assertEquals(listOf(22.5, 22.5), actions.map { it.damage })
-        val entitySource = assertIs<ExplosionSource.Entity>(actions[0].context.source)
-        val blockSource = assertIs<ExplosionSource.Block>(actions[1].context.source)
+        val entitySource = assertIs<ExplosionSource.Entity>(sources[0])
+        val blockSource = assertIs<ExplosionSource.Block>(sources[1])
         assertEquals(entity.uniqueId, entitySource.entityId)
         assertEquals(EntityType.CREEPER, entitySource.entityType)
         assertEquals(Material.STONE, blockSource.material)
         assertEquals(ExplosionPosition(fixture.worldId, 1.0, 64.0, 0.0), entitySource.position)
         assertEquals(entitySource.position, blockSource.position)
         assertTrue(actions.all { it.position == fixture.position })
-        assertTrue(actions.all { it.context.actorId == null && (it.context.source as ExplosionSource).power == 4.0f })
+        assertTrue(sources.all { it.power == 4.0f })
         assertEquals(0, fixture.vanillaBlockChanges)
     }
 
     @Test
     fun `entity and block explosions return destroyed blocks only after all damage callbacks`() {
         for (entityExplosion in listOf(true, false)) {
-            PaperTestFixture(permissions = true).use { fixture ->
+            PaperTestFixture().use { fixture ->
                 fixture.place()
                 val first = assertNotNull(fixture.citadels.findProtecting(fixture.position))
                 assertTrue(first.editComponent(Health::class.java) { it.health = 10.0 })
@@ -165,23 +156,17 @@ class PaperExplosionListenerTest {
                     event to event.blockList()
                 }
                 val visited = mutableListOf<Int>()
-                fixture.actions.registerValidator(object : ActionValidator<DamageAction> {
-                    override val actionClass = DamageAction::class.java
-                    override fun validate(action: DamageAction): ActionValidator.Result {
-                        assertEquals(listOf(ordinary), affectedBlocks)
-                        if (action.position.x != 1) assertFalse(first.isCurrent)
-                        visited.add(action.position.x)
-                        return ActionValidator.Result.Neutral
-                    }
-                })
+                fixture.actions.rule(DamageAction::class.java) { _, action ->
+                    assertEquals(listOf(ordinary), affectedBlocks)
+                    if (action.position.x != 1) assertFalse(first.isCurrent)
+                    visited.add(action.position.x)
+                    Vote.ABSTAIN
+                }
                 var completed = 0
-                fixture.actions.registerHandler(object : ActionHandler<DamageAction> {
-                    override val actionClass = DamageAction::class.java
-                    override fun handle(action: DamageAction) {
-                        assertEquals(listOf(ordinary), affectedBlocks)
-                        completed++
-                    }
-                })
+                fixture.onExecuted(DamageAction::class.java) { _, _ ->
+                    assertEquals(listOf(ordinary), affectedBlocks)
+                    completed++
+                }
 
                 dispatch(fixture.explosionListener, event, fixture.plugin)
 
@@ -294,50 +279,48 @@ class PaperExplosionListenerTest {
 
     @Test
     fun `non-player damage skips player permissions but still requires platform and core availability`() {
-        val fixture = PaperTestFixture(permissions = true, resolveMaterials = false)
+        val fixture = PaperTestFixture()
         fixture.place()
         val source = ExplosionSource.fromEntity(explodingEntity(), fixture.block().location, 4.0f)
-        val typed = DamageAction(ActionContext(null, source), fixture.position, 10.0)
-        val named = DamageAction(ActionContext(null, NamedActionSource(Key("paper", "explosion"))), fixture.position, 10.0)
+        val typed = DamageAction(fixture.position, 10.0)
+        val named = DamageAction(fixture.position, 10.0)
 
-        assertEquals(ActionResult.SUCCESS, fixture.actions.execute(named))
-        assertEquals(ActionResult.SUCCESS, fixture.actions.execute(typed))
+        assertTrue(fixture.actions.runAction(NamedSource(Key("paper", "explosion")), named).isSuccess)
+        assertTrue(fixture.actions.runAction(source, typed).isSuccess)
         assertEquals(80.0, fixture.health())
         fixture.worldChunkLoaded = false
-        assertEquals(ActionResult.DENIED, fixture.actions.execute(typed))
+        assertFalse(fixture.actions.runAction(source, typed).isSuccess)
         fixture.worldChunkLoaded = true
         fixture.worldAvailable = false
-        assertEquals(ActionResult.DENIED, fixture.actions.execute(typed))
+        assertFalse(fixture.actions.runAction(source, typed).isSuccess)
         assertEquals(80.0, fixture.health())
         fixture.worldAvailable = true
         fixture.manager.unloadChunk(fixture.worldId, 0, 0).join()
-        assertEquals(ActionResult.DENIED, fixture.actions.execute(typed))
+        assertFalse(fixture.actions.runAction(source, typed).isSuccess)
     }
 
     @Test
     fun `non-player explosion attribution does not trigger player permission validation`() {
-        val fixture = PaperTestFixture(permissions = true)
+        val fixture = PaperTestFixture()
         fixture.place()
         fixture.installer.permissions.clear()
         val source = ExplosionSource.fromEntity(explodingEntity(), fixture.block().location, 4.0f)
-        val context = ActionContext(fixture.installer.id, source)
         val target = fixture.position.copy(x = 3)
-        val removal = RemoveAction(context, fixture.position)
-        val placement = PlaceAction(context, target, PaperCitadelTypes.REINFORCED)
-        val validator = PaperPermissionValidator(fixture.coreGameplay.healthFacade)
-
-        assertEquals(ActionValidator.Result.Neutral, validator.validate(removal))
-        assertEquals(ActionValidator.Result.Neutral, validator.validate(placement))
-        assertEquals(ActionResult.DENIED, fixture.actions.execute(removal))
-        assertEquals(ActionResult.SUCCESS, fixture.actions.execute(placement))
+        val removal = RemoveAction(fixture.position)
+        val placement = PlaceAction(target, PaperCitadelTypes.REINFORCED)
+        assertFalse(fixture.actions.runAction(source, removal).isSuccess)
+        assertFalse(fixture.actions.runAction(source, placement).isSuccess)
+        fixture.actions.rule(PlaceAction::class.java) { candidate, _ ->
+            if (candidate === source) Vote.GRANT else Vote.ABSTAIN
+        }
+        assertTrue(fixture.actions.runAction(source, placement).isSuccess)
         assertNotNull(fixture.manager.findCitadel(fixture.worldId, 1, 64, 2))
         assertNotNull(fixture.manager.findCitadel(fixture.worldId, 3, 64, 2))
     }
 
     @Test
-    fun `explosion source world must match its damage target even without paper permission checks`() {
-        for (permissions in listOf(false, true)) {
-            val fixture = PaperTestFixture(permissions = permissions)
+    fun `explosion source world must match its damage target`() {
+        PaperTestFixture().use { fixture ->
             fixture.place()
             val chunk = assertNotNull(fixture.storage.getIfChunkLoaded(WXZCord(fixture.worldId, 0, 0)))
             chunk.resetDirty()
@@ -346,8 +329,8 @@ class PaperExplosionListenerTest {
                 ExplosionSource.Entity(wrongWorld, 4.0f, UUID(10L, 20L), EntityType.CREEPER),
                 ExplosionSource.Block(wrongWorld, 5.0f, Material.TNT)
             )) {
-                val action = DamageAction(ActionContext(null, source), fixture.position, 20.0)
-                assertEquals(ActionResult.DENIED, fixture.actions.execute(action))
+                val action = DamageAction(fixture.position, 20.0)
+                assertFalse(fixture.actions.runAction(source, action).isSuccess)
             }
             assertEquals(100.0, fixture.health())
             assertFalse(chunk.isDirty)
@@ -357,16 +340,13 @@ class PaperExplosionListenerTest {
     @Test
     fun `damage validator can select explosion origins directly from the context`() {
         val observed = mutableListOf<ExplosionSource.Entity>()
-        val fixture = PaperTestFixture(permissions = true)
-        fixture.actions.registerValidator(object : ActionValidator<DamageAction> {
-            override val actionClass = DamageAction::class.java
-            override fun validate(action: DamageAction): ActionValidator.Result {
-                val source = action.context.source as? ExplosionSource.Entity
-                if (source != null) observed.add(source)
-                return if (source?.entityType == EntityType.CREEPER) ActionValidator.Result.Success
-                else ActionValidator.Result.Rejected
-            }
-        })
+        val fixture = PaperTestFixture()
+        fixture.actions.rule(DamageAction::class.java) { source, _ ->
+            val source = source as? ExplosionSource.Entity
+            if (source != null) observed.add(source)
+            if (source?.entityType == EntityType.CREEPER) Vote.GRANT
+            else Vote.DENY
+        }
         fixture.place()
 
         dispatch(fixture.breakingListener, BlockBreakEvent(fixture.block(), fixture.stranger.player), fixture.plugin)
@@ -384,19 +364,16 @@ class PaperExplosionListenerTest {
 
     @Test
     fun `common damage validators and invulnerable types can reject explosions without allowing vanilla destruction`() {
-        val fixture = PaperTestFixture(permissions = true)
+        val fixture = PaperTestFixture()
         fixture.place()
         val ordinary = fixture.block(3, 64, 2)
         val event = fixture.entityExplosion(fixture.block(), ordinary)
         var validated = false
-        fixture.actions.registerValidator(object : ActionValidator<DamageAction> {
-            override val actionClass = DamageAction::class.java
-            override fun validate(action: DamageAction): ActionValidator.Result {
-                validated = true
-                assertEquals(listOf(ordinary), event.blockList())
-                return ActionValidator.Result.Rejected
-            }
-        })
+        fixture.actions.rule(DamageAction::class.java) { _, _ ->
+            validated = true
+            assertEquals(listOf(ordinary), event.blockList())
+            Vote.DENY
+        }
 
         dispatch(fixture.explosionListener, event, fixture.plugin)
 
@@ -404,7 +381,7 @@ class PaperExplosionListenerTest {
         assertEquals(100.0, fixture.health())
         assertEquals(listOf(ordinary), event.blockList())
 
-        val invulnerable = PaperTestFixture(permissions = true)
+        val invulnerable = PaperTestFixture()
         invulnerable.installer.permissions.add("fornaxcitadel.admin")
         invulnerable.place(PaperCitadelTypes.INVULNERABLE)
         val invulnerableEvent = invulnerable.entityExplosion(invulnerable.block())
@@ -415,7 +392,7 @@ class PaperExplosionListenerTest {
 
     @Test
     fun `all targets are shielded before callbacks and one failing target does not prevent a later lethal hit`() {
-        val fixture = PaperTestFixture(permissions = true)
+        val fixture = PaperTestFixture()
         fixture.place()
         val second = fixture.block(3, 64, 2)
         fixture.placeAt(second)
@@ -425,15 +402,12 @@ class PaperExplosionListenerTest {
         val event = fixture.entityExplosion(fixture.block(), second, ordinary,
             sourceEntity = entity, center = Location(fixture.world, 2.0, 64.0, 2.0))
         val visited = mutableListOf<Int>()
-        fixture.actions.registerValidator(object : ActionValidator<DamageAction> {
-            override val actionClass = DamageAction::class.java
-            override fun validate(action: DamageAction): ActionValidator.Result {
-                assertEquals(listOf(ordinary), event.blockList())
-                visited.add(action.position.x)
-                if (action.position.x == 1) error("Protection lookup failed for the first target")
-                return ActionValidator.Result.Neutral
-            }
-        })
+        fixture.actions.rule(DamageAction::class.java) { _, action ->
+            assertEquals(listOf(ordinary), event.blockList())
+            visited.add(action.position.x)
+            if (action.position.x == 1) error("Protection lookup failed for the first target")
+            Vote.ABSTAIN
+        }
 
         dispatch(fixture.explosionListener, event, fixture.plugin)
 
@@ -447,20 +421,17 @@ class PaperExplosionListenerTest {
 
     @Test
     fun `mutating the input location during validation cannot move a later target source snapshot`() {
-        val fixture = PaperTestFixture(permissions = true)
+        val fixture = PaperTestFixture()
         fixture.place()
         val second = fixture.block(3, 64, 2)
         fixture.placeAt(second)
         val center = Location(fixture.world, 2.0, 64.0, 2.0)
         val expectedCenter = ExplosionPosition(fixture.worldId, 2.0, 64.0, 2.0)
-        fixture.actions.registerValidator(object : ActionValidator<DamageAction> {
-            override val actionClass = DamageAction::class.java
-            override fun validate(action: DamageAction): ActionValidator.Result {
-                assertEquals(expectedCenter, assertIs<ExplosionSource>(action.context.source).position)
-                if (action.position.x == 1) center.x = 1000.0
-                return ActionValidator.Result.Neutral
-            }
-        })
+        fixture.actions.rule(DamageAction::class.java) { source, action ->
+            assertEquals(expectedCenter, assertIs<ExplosionSource>(source).position)
+            if (action.position.x == 1) center.x = 1000.0
+            Vote.ABSTAIN
+        }
 
         dispatch(fixture.explosionListener, fixture.entityExplosion(fixture.block(), second, center = center), fixture.plugin)
 
@@ -477,19 +448,16 @@ class PaperExplosionListenerTest {
             Material.RED_BED to Bed.Part.FOOT,
             Material.BLUE_BED to Bed.Part.HEAD
         )) {
-            val fixture = PaperTestFixture(permissions = true)
+            val fixture = PaperTestFixture()
             fixture.placeAt(fixture.block())
             val partner = part?.let { fixture.block(1, 64, if (it == Bed.Part.HEAD) 1 else 3) }
             if (partner != null) fixture.placeAt(partner)
             val ordinaryTarget = fixture.block(3, 64, 2)
             fixture.placeAt(ordinaryTarget)
             val completed = mutableListOf<Action>()
-            fixture.actions.registerHandler(object : ActionHandler<Action> {
-                override val actionClass = Action::class.java
-                override fun handle(action: Action) {
-                    completed.add(action)
-                }
-            })
+            fixture.onExecuted(Action::class.java) { _, action ->
+                completed.add(action)
+            }
             val event = fixture.blockExplosion(ordinaryTarget,
                 source = fixture.snapshot(material, bedPart = part)).apply { isCancelled = true }
 
@@ -554,7 +522,6 @@ class PaperExplosionListenerTest {
 
     private fun PaperTestFixture.placeAt(block: Block) {
         // Source cleanup also covers old data on beds/anchors, outside today's placement allowlist.
-        assertEquals(ActionResult.SUCCESS, coreGameplay.place.place(PlaceAction(context(installer),
-            CitadelPosition(worldId, block.x, block.y, block.z), PaperCitadelTypes.REINFORCED)))
+        assertTrue(coreGameplay.place.place(PlaceAction(CitadelPosition(worldId, block.x, block.y, block.z), PaperCitadelTypes.REINFORCED), installer.id))
     }
 }

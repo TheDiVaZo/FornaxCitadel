@@ -10,12 +10,8 @@ import org.bukkit.plugin.Plugin
 import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
 import ru.fornax.fornaxcitadel.core.resolver.CitadelResolutionUnavailableException
 import ru.fornax.fornaxcitadel.core.lifecycle.LifecycleService
-import ru.fornax.fornaxcitadel.core.systems.action.ActionContext
-import ru.fornax.fornaxcitadel.core.systems.action.ActionResult
-import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.modules.health.DamageAction
 import ru.fornax.fornaxcitadel.paper.config.PaperMessages
-import ru.fornax.fornaxcitadel.paper.action.PlayerSource
 import ru.fornax.fornaxcitadel.paper.modules.breaking.damage.PlayerDamageModifierService
 import ru.fornax.fornaxcitadel.paper.modules.supportsCitadelData
 import java.util.logging.Level
@@ -81,16 +77,14 @@ class PaperBreakingService @JvmOverloads constructor(
             val destroy = creativeModeEnabled && player.gameMode == GameMode.CREATIVE
             val mode = if (destroy) DamageAction.Mode.DESTROY else DamageAction.Mode.DAMAGE
             val damage = if (destroy) Double.MAX_VALUE else damageModifiers.getDamage(citadel, player)
-            val result = actions.execute(DamageAction(
-                ActionContext(player.uniqueId, PlayerSource(player, BREAK_SOURCE_KEY)), position, damage, mode
-            ))
-            if (result != ActionResult.SUCCESS) {
-                messages.sendGameplay(player, "breaking.denied")
-            } else if (citadel.isCurrent) {
-                messages.sendGameplay(player, "breaking.damaged")
-            } else {
-                if (!block.isEmpty) player.breakBlock(block)
-                messages.sendGameplay(player, "breaking.removed")
+            val result = actions.execute(Player::class.java, player, DamageAction(position, damage, mode))
+            messages.reportUnhandled(player, result)
+            if (result.isSuccess && !citadel.isCurrent) {
+                try {
+                    if (!block.isEmpty) player.breakBlock(block)
+                } catch (failure: Exception) {
+                    plugin.logger.log(Level.SEVERE, "Could not break the block after removing its reinforcement", failure)
+                }
             }
         } catch (_: CitadelResolutionUnavailableException) {
             messages.sendGameplay(player, "breaking.chunk-unavailable")
@@ -105,9 +99,6 @@ class PaperBreakingService @JvmOverloads constructor(
         messages.sendGameplay(player, "breaking.error")
     }
 
-    private companion object {
-        val BREAK_SOURCE_KEY = Key("paper", "player_break")
-    }
 }
 
 internal fun Block.citadelPosition() = CitadelPosition(world.uid, x, y, z)

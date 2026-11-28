@@ -1,48 +1,34 @@
 package ru.fornax.fornaxcitadel.paper.modules.validation
 
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler.Result
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.CitadelAction
+import org.bukkit.entity.Player
 import org.bukkit.GameMode
-import org.bukkit.Server
-import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
-import ru.fornax.fornaxcitadel.core.systems.action.Action
-import ru.fornax.fornaxcitadel.core.systems.action.ActionValidator
 import ru.fornax.fornaxcitadel.modules.dismantle.DismantleAction
 import ru.fornax.fornaxcitadel.modules.health.DamageAction
 import ru.fornax.fornaxcitadel.modules.place.PlaceAction
 import ru.fornax.fornaxcitadel.modules.remove.RemoveAction
 import ru.fornax.fornaxcitadel.modules.repair.RepairAction
 import ru.fornax.fornaxcitadel.modules.upgrade.UpgradeAction
-import ru.fornax.fornaxcitadel.paper.action.PlayerSource
 
-/** Checks platform prerequisites without granting authorization or loading chunks. */
-class PaperActionStateValidator(private val server: Server) : ActionValidator<Action> {
-    override val actionClass = Action::class.java
+/** Restricts which players may act and which actions may target another world. */
+class PaperActionStateValidator : ActionHandler<Any, CitadelAction> {
 
-    override fun validate(action: Action): ActionValidator.Result {
+    override fun handle(source: Any, action: CitadelAction): Result {
         if (action !is PlaceAction && action !is DamageAction && action !is RemoveAction &&
             action !is DismantleAction && action !is RepairAction && action !is UpgradeAction) {
-            return ActionValidator.Result.Neutral
+            return Result.ABSTAIN
         }
-        if (action is UpgradeAction && !server.isPrimaryThread) return ActionValidator.Result.Rejected
-        val player = (action.context.source as? PlayerSource)?.player
+        val player = source as? Player
         if (player != null && (!player.isOnline || player.gameMode == GameMode.SPECTATOR)) {
-            return ActionValidator.Result.Rejected
+            return Result.DENY
         }
         val position = action.position
         val requiresPlayerBlock = action is DismantleAction || action is RepairAction || action is UpgradeAction
         if (requiresPlayerBlock && (player == null || player.world.uid != position.world)) {
-            return ActionValidator.Result.Rejected
+            return Result.DENY
         }
-        if (!CitadelPosition.isSupported(position.x, position.y, position.z)) {
-            return ActionValidator.Result.Rejected
-        }
-        val world = server.getWorld(position.world) ?: return ActionValidator.Result.Rejected
-        if (position.y !in world.minHeight until world.maxHeight ||
-            !world.isChunkLoaded(position.x shr 4, position.z shr 4)) {
-            return ActionValidator.Result.Rejected
-        }
-        if (requiresPlayerBlock && world.getBlockAt(position.x, position.y, position.z).isEmpty) {
-            return ActionValidator.Result.Rejected
-        }
-        return ActionValidator.Result.Neutral
+        return Result.ABSTAIN
     }
 }
