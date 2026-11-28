@@ -2,7 +2,7 @@ package ru.fornax.fornaxcitadel.core.systems.dispatcher
 
 import ru.fornax.fornaxcitadel.core.util.Key
 
-internal class HandlerCoordinator<S> {
+internal class HandlerCoordinator<S : Any> {
     private val handlers = mutableMapOf<Key, RegisteredHandler<out Action>>()
     private var checking = false
 

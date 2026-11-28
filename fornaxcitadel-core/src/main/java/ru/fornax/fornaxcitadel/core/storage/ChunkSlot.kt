@@ -30,7 +30,7 @@ internal enum class ChunkOperationKind {
     OTHER
 }
 
-internal class ChunkOperation<T>(
+internal class ChunkOperation<T : Any>(
     val kind: ChunkOperationKind,
     private val action: (ChunkSlot) -> CompletableFuture<T>
 ) {
@@ -51,7 +51,7 @@ internal class ChunkOperation<T>(
     }
 
     @Suppress("UNCHECKED_CAST")
-    fun <R> typedResult(): CompletableFuture<R> {
+    fun <R : Any> typedResult(): CompletableFuture<R> {
         return result as CompletableFuture<R>
     }
 }

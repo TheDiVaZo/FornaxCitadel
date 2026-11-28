@@ -502,7 +502,7 @@ class PaperFull3DObservationTest {
             assertTrue(coreGameplay.place.place(PlaceAction(position, PaperCitadelTypes.REINFORCED), null))
         }
 
-        private fun <T> withoutRecordingQueries(operation: () -> T): T {
+        private fun <T : Any> withoutRecordingQueries(operation: () -> T): T {
             recordQueries = false
             try {
                 return operation()

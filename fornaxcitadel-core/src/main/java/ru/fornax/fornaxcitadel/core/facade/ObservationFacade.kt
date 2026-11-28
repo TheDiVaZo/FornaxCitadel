@@ -6,7 +6,7 @@ import ru.fornax.fornaxcitadel.core.systems.observation.ObservationSubscription
 import ru.fornax.fornaxcitadel.core.systems.observation.ObservationSystem
 import java.util.UUID
 
-class ObservationFacade<V>(private val service: ObservationService<V>) {
+class ObservationFacade<V : Any>(private val service: ObservationService<V>) {
     fun registerSystem(system: ObservationSystem<V>) = service.registerSystem(system)
 
     fun registerViewer(

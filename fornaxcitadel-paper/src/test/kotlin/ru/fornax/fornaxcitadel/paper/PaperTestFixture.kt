@@ -733,7 +733,7 @@ internal class ManualScheduler : Scheduler by DirectScheduler {
     }
 }
 
-internal inline fun <reified T> paperProxy(
+internal inline fun <reified T : Any> paperProxy(
     label: String,
     crossinline respond: (Method, Array<out Any?>) -> Any?
 ): T = Proxy.newProxyInstance(T::class.java.classLoader, arrayOf(T::class.java)) { instance, method, args ->

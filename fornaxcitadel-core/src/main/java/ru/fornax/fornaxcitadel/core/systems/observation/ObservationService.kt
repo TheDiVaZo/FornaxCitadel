@@ -23,7 +23,7 @@ import java.util.logging.Logger
  * releases viewers and runtime resources but retains system registrations for the next enable.
  * Discovery implementations, platform listeners and persistent component registration are external.
  */
-class ObservationService<V> @JvmOverloads constructor(
+class ObservationService<V : Any> @JvmOverloads constructor(
     private val componentManager: ComponentManager,
     private val scheduler: Scheduler,
     private val intervalTicks: Long = 1,

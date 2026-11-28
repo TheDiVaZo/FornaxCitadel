@@ -3,7 +3,7 @@ package ru.fornax.fornaxcitadel.core.systems.dispatcher
 import ru.fornax.fornaxcitadel.core.util.Key
 
 /** Synchronous dispatcher for a single kind of source. Use on the owning game thread. */
-class Dispatcher<S> internal constructor(
+class Dispatcher<S : Any> internal constructor(
     private val publisher: EventPublisher<S>
 ) {
 

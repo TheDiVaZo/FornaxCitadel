@@ -6,7 +6,7 @@ package ru.fornax.fornaxcitadel.core.systems.observation
  * One implementation may share listeners, indexes and timers between multiple subscriptions.
  * All calls, including publications and closing subscriptions, belong to the owning game thread.
  */
-fun interface Observation<V> {
+fun interface Observation<V : Any> {
     /**
      * Starts observing [viewer]. Publish an initial set, synchronously or when it becomes available.
      * The service buffers synchronous publications until this method returns successfully.

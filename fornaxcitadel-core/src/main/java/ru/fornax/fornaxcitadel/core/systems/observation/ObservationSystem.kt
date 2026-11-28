@@ -15,7 +15,7 @@ import ru.fornax.fornaxcitadel.core.facade.ReadableHandle
  * Registration changes are applied after the current dispatch. If callbacks repeatedly replace
  * their required components or membership, re-entering the same target/viewer is deferred to a later pass.
  */
-interface ObservationSystem<V> {
+interface ObservationSystem<V : Any> {
     /**
      * All of these component types must be present. An empty set accepts any live observed citadel.
      * Register the types with the component manager before observing them. The service copies this

@@ -183,6 +183,6 @@ class ComponentSnapshot internal constructor(
     }
 }
 
-private fun <T> immutableCopy(values: Collection<T>): List<T> {
+private fun <T : Any> immutableCopy(values: Collection<T>): List<T> {
     return Collections.unmodifiableList(ArrayList(values))
 }

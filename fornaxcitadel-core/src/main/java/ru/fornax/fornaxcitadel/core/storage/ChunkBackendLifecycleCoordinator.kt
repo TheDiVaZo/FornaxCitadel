@@ -141,7 +141,7 @@ class ChunkBackendLifecycleCoordinator(
     }
 
     /** Accepts a single operation under the state lock, then starts execution outside it. */
-    private fun <T> submit(prepareLocked: () -> Submission<T>): CompletableFuture<T> {
+    private fun <T : Any> submit(prepareLocked: () -> Submission<T>): CompletableFuture<T> {
         val submission = synchronized(stateLock) {
             rejectedIfNotActive<T>()?.let { return it }
             prepareLocked()
@@ -396,14 +396,14 @@ class ChunkBackendLifecycleCoordinator(
         return result
     }
 
-    private fun <T> rejectedIfNotActive(): CompletableFuture<T>? {
+    private fun <T : Any> rejectedIfNotActive(): CompletableFuture<T>? {
         if (phase == Phase.ACTIVE) return null
         return CompletableFuture.failedFuture(
             IllegalStateException("Citadel storage is ${phase.name.lowercase()}")
         )
     }
 
-    private fun <T> notLoadedInstance(location: WXZCord): CompletableFuture<T> {
+    private fun <T : Any> notLoadedInstance(location: WXZCord): CompletableFuture<T> {
         return CompletableFuture.failedFuture(
             IllegalStateException(
                 "Chunk ${location.world} [${location.x}, ${location.z}] is not the loaded instance"
@@ -411,7 +411,7 @@ class ChunkBackendLifecycleCoordinator(
         )
     }
 
-    private fun <T> unloading(location: WXZCord): CompletableFuture<T> {
+    private fun <T : Any> unloading(location: WXZCord): CompletableFuture<T> {
         return CompletableFuture.failedFuture(
             IllegalStateException(
                 "Chunk ${location.world} [${location.x}, ${location.z}] is unloading"
@@ -429,7 +429,7 @@ class ChunkBackendLifecycleCoordinator(
         CLOSED
     }
 
-    private data class Submission<T>(
+    private data class Submission<T : Any>(
         val result: CompletableFuture<T>,
         val operationToStart: ChunkOperation<*>? = null
     )
