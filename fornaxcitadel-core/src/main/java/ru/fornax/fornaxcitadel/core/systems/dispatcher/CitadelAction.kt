@@ -1,4 +1,4 @@
-package ru.fornax.fornaxcitadel.core.systems.actio
+package ru.fornax.fornaxcitadel.core.systems.dispatcher
 
 import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
 

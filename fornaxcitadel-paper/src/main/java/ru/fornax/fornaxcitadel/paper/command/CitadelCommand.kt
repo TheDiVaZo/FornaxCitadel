@@ -24,12 +24,8 @@ import ru.fornax.fornaxcitadel.modules.remove.RemoveAction
 import ru.fornax.fornaxcitadel.paper.action.PlayerSource
 import ru.fornax.fornaxcitadel.paper.config.PaperMessages
 import ru.fornax.fornaxcitadel.paper.material.MaterialRegistry
-import ru.fornax.fornaxcitadel.paper.modules.acid.AcidActivationRequest
-import ru.fornax.fornaxcitadel.paper.modules.acid.AcidFailure
 import ru.fornax.fornaxcitadel.paper.modules.acid.AcidResult
 import ru.fornax.fornaxcitadel.paper.modules.acid.AcidService
-import ru.fornax.fornaxcitadel.paper.modules.acid.acidPlayerContext
-import ru.fornax.fornaxcitadel.paper.modules.breaking.citadelPosition
 import ru.fornax.fornaxcitadel.paper.modules.supportsCitadelData
 import java.util.Locale
 import java.util.logging.Level
@@ -106,20 +102,18 @@ class CitadelCommand(
         val information = args.size == 2 && args[1].equals("info", ignoreCase = true)
         if (args.size != 1 && !information) { usage(sender, "acid"); return }
         val player = sender as? Player ?: run { sender.message("commands.player-only"); return }
-        val service = acid ?: run { sender.message("commands.acid.disabled"); return }
-        val block = service.findTarget(player)
-        val result = when {
-            information -> service.inspect(player, block)
-            block == null -> AcidResult.Failed(if (service.activationEnabled) AcidFailure.NOT_FOUND else AcidFailure.DISABLED)
-            else -> {
-                val request = AcidActivationRequest(acidPlayerContext(player), block.citadelPosition())
-                actions.execute(request)
-                request.result
+        if (!information) {
+            val result = try {
+                acid?.activate(player, acid.findTarget(player)) ?: ActionResult.DENIED
+            } catch (_: CitadelResolutionUnavailableException) {
+                ActionResult.DENIED
             }
+            sender.message(if (result == ActionResult.SUCCESS) "commands.acid.activated" else "commands.acid.denied")
+            return
         }
-        when (result) {
+        val service = acid ?: run { sender.message("commands.acid.disabled"); return }
+        when (val result = service.inspect(player, service.findTarget(player))) {
             is AcidResult.Failed -> sender.message("commands.acid.${result.reason.message}")
-            is AcidResult.Activated -> sender.message("commands.acid.success", "count" to result.targets.toString())
             is AcidResult.Information -> {
                 val owner = result.owner?.let { plugin.server.getPlayer(it)?.name ?: plugin.server.getOfflinePlayer(it).name ?: it.toString() }
                     ?: messages.plainText("commands.acid.unknown-owner")

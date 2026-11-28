@@ -1,4 +1,4 @@
-package ru.fornax.fornaxcitadel.core.systems.actio
+package ru.fornax.fornaxcitadel.core.systems.dispatcher
 
 /** Source types are explicit API keys, even when a platform supplies a subclass at runtime. */
 class DispatcherRegistry {

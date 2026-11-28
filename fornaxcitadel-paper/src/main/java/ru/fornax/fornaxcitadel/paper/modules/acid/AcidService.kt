@@ -45,7 +45,7 @@ class AcidService(
     override val actionKey = AcidAction.KEY
     private var enabled = false
     private var busy = false
-    internal val activationEnabled get() = enabled && registry.settings.enabled
+    private val activationEnabled get() = enabled && registry.settings.enabled
     private val isChunkLoaded: ChunkLoadCheck = citadels::isChunkLoaded
     private val multiplier = AcidMaturationMultiplier(registry, plugin.server, isChunkLoaded)
 
@@ -53,10 +53,7 @@ class AcidService(
         actions.registerAction(this)
         actions.registerValidator(object : ActionValidator<AcidAction> {
             override val actionClass = AcidAction::class.java
-            override fun validate(action: AcidAction): ActionValidator.Result = operation({ failure ->
-                (action as? AcidActivationRequest)?.result = failure
-                ActionValidator.Result.Rejected
-            }) {
+            override fun validate(action: AcidAction): ActionValidator.Result = operation({ ActionValidator.Result.Rejected }) {
                 activationSource(action)
                 ActionValidator.Result.Neutral
             }
@@ -78,7 +75,7 @@ class AcidService(
         enabled = false
     }
 
-    fun inspect(player: Player, block: Block?): AcidResult = operation({ it }) {
+    fun inspect(player: Player, block: Block?): AcidResult = operation(AcidResult::Failed) {
         val acid = resolve(block?.let(::position))
         val candidates = candidates(acid)
         val owner = acid.citadel.getComponent(CitadelOwner::class.java)?.playerId
@@ -87,35 +84,25 @@ class AcidService(
             minOf(candidates.size, acid.type.maxTargets))
     }
 
-    fun activate(player: Player, block: Block?): AcidResult {
-        if (!plugin.server.isPrimaryThread) return AcidResult.Failed(AcidFailure.WRONG_THREAD)
-        if (busy) return AcidResult.Failed(AcidFailure.BUSY)
-        if (!activationEnabled) return AcidResult.Failed(AcidFailure.DISABLED)
-        if (block == null) return AcidResult.Failed(AcidFailure.NOT_FOUND)
-        val request = AcidActivationRequest(acidPlayerContext(player), position(block))
-        actions.execute(request)
-        return request.result
+    fun activate(player: Player, block: Block?): ActionResult {
+        if (!plugin.server.isPrimaryThread || busy || !activationEnabled || block == null) return ActionResult.DENIED
+        val context = ActionContext(player.uniqueId, PlayerSource(player, ACID_SOURCE))
+        return actions.execute(AcidAction(context, position(block)))
     }
 
-    override fun execute(action: AcidAction): ActionResult {
-        val outcome = operation({ it }) { activate(action) }
-        (action as? AcidActivationRequest)?.result = outcome
-        return if (outcome is AcidResult.Activated) ActionResult.SUCCESS else ActionResult.DENIED
-    }
-
-    private fun activate(action: AcidAction): AcidResult.Activated {
+    override fun execute(action: AcidAction): ActionResult = operation({ ActionResult.DENIED }) {
         val acid = activationSource(action)
         val selected = candidates(acid).take(acid.type.maxTargets)
         val source = Target(acid.block, mapOf(acid.citadel.runtimeId to acid.citadel))
-        if (!destroy(source)) fail(AcidFailure.DENIED)
-        val destroyed = selected.count { target ->
+        if (!destroy(source)) return@operation ActionResult.DENIED
+        for (target in selected) {
             try {
                 destroy(target)
             } catch (_: CitadelResolutionUnavailableException) {
-                false
+                continue
             }
         }
-        return AcidResult.Activated(destroyed)
+        ActionResult.SUCCESS
     }
 
     private fun destroy(target: Target): Boolean {
@@ -189,16 +176,16 @@ class AcidService(
 
     private fun loadedBlock(position: CitadelPosition): Block = LoadedBlockTarget.blockAt(plugin.server, isChunkLoaded, position)
 
-    private inline fun <T> operation(onFailure: (AcidResult.Failed) -> T, body: () -> T): T {
-        if (!plugin.server.isPrimaryThread) return onFailure(AcidResult.Failed(AcidFailure.WRONG_THREAD))
-        if (busy) return onFailure(AcidResult.Failed(AcidFailure.BUSY))
+    private inline fun <T> operation(onFailure: (AcidFailure) -> T, body: () -> T): T {
+        if (!plugin.server.isPrimaryThread) return onFailure(AcidFailure.WRONG_THREAD)
+        if (busy) return onFailure(AcidFailure.BUSY)
         busy = true
         return try { body() }
-        catch (failure: Refused) { onFailure(AcidResult.Failed(failure.reason)) }
-        catch (_: CitadelResolutionUnavailableException) { onFailure(AcidResult.Failed(AcidFailure.CHUNK_UNAVAILABLE)) }
+        catch (failure: Refused) { onFailure(failure.reason) }
+        catch (_: CitadelResolutionUnavailableException) { onFailure(AcidFailure.CHUNK_UNAVAILABLE) }
         catch (failure: Exception) {
             plugin.logger.log(Level.SEVERE, "Could not complete acid operation", failure)
-            onFailure(AcidResult.Failed(AcidFailure.ERROR))
+            onFailure(AcidFailure.ERROR)
         } finally { busy = false }
     }
 
@@ -209,13 +196,11 @@ class AcidService(
     private data class Target(val block: Block, val reinforcements: Map<Int, CitadelHandle>)
 
     companion object {
+        private val ACID_SOURCE = Key("paper", "acid")
         private val FACES = listOf(BlockFace.UP, BlockFace.DOWN, BlockFace.NORTH, BlockFace.SOUTH, BlockFace.EAST, BlockFace.WEST)
         private fun position(block: Block) = CitadelPosition(block.world.uid, block.x, block.y, block.z)
     }
 }
-
-private val ACID_SOURCE = Key("paper", "acid")
-internal fun acidPlayerContext(player: Player) = ActionContext(player.uniqueId, PlayerSource(player, ACID_SOURCE))
 
 enum class AcidFailure(val message: String) {
     NOT_FOUND("not-found"), NOT_REINFORCED("not-reinforced"), DISABLED("disabled"), NOT_OWNER("not-owner"),
@@ -226,7 +211,6 @@ enum class AcidFailure(val message: String) {
 
 sealed interface AcidResult {
     data class Failed(val reason: AcidFailure) : AcidResult
-    data class Activated(val targets: Int) : AcidResult
     data class Information(val type: AcidType, val reinforcement: ReadableHandle, val owner: UUID?, val tier: Int?,
                            val mature: Boolean, val availableTargets: Int, val selectedTargets: Int) : AcidResult
 }

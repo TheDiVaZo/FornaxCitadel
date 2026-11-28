@@ -28,7 +28,6 @@ import ru.fornax.fornaxcitadel.modules.health.Maturing
 import ru.fornax.fornaxcitadel.modules.place.PlaceAction
 import ru.fornax.fornaxcitadel.modules.repair.RepairAction
 import ru.fornax.fornaxcitadel.paper.config.PaperMessages
-import ru.fornax.fornaxcitadel.paper.modules.acid.AcidFailure
 import ru.fornax.fornaxcitadel.paper.modules.acid.AcidResult
 import ru.fornax.fornaxcitadel.paper.modules.acid.AcidSettings
 import ru.fornax.fornaxcitadel.paper.modules.dismantle.DismantleSettings
@@ -167,7 +166,8 @@ class LiveCitadelSettingsTest {
     @Test
     fun `acid never refunds configured reinforcement items after restart`() {
         restored(saved(neighbor = true), changed(50.0), acid = true).use { f ->
-            assertEquals(AcidResult.Activated(1), f.acidService!!.activate(f.installer.player, f.block()))
+            assertEquals(ActionResult.SUCCESS, f.acidService!!.activate(f.installer.player, f.block()))
+            assertNull(f.citadels.findProtecting(f.position.copy(y = f.position.y + 1)))
             assertEquals(listOf(Material.GOLD_BLOCK, Material.COBBLESTONE), f.droppedItems.map { it.second.type })
             assertTrue(f.droppedItems.all { it.second.amount == 1 })
         }
@@ -236,8 +236,8 @@ class LiveCitadelSettingsTest {
                 assertEquals(f.installer.id, inspected.owner)
                 assertEquals(3, inspected.availableTargets)
                 assertEquals(3, inspected.selectedTargets)
-                assertEquals(AcidResult.Failed(AcidFailure.NOT_OWNER), acid.activate(f.stranger.player, f.block()))
-                assertEquals(AcidResult.Activated(3), acid.activate(f.installer.player, f.block()))
+                assertEquals(ActionResult.DENIED, acid.activate(f.stranger.player, f.block()))
+                assertEquals(ActionResult.SUCCESS, acid.activate(f.installer.player, f.block()))
                 for (target in listOf(ordinaryTarget, protectedTarget, leveledTarget)) {
                     assertNull(f.citadels.findProtecting(target.testPosition()))
                     assertTrue(target.isEmpty)
@@ -262,7 +262,7 @@ class LiveCitadelSettingsTest {
                 val info = assertIs<AcidResult.Information>(f.acidService!!.inspect(f.installer.player, f.block()))
                 assertEquals(if (sourceKnown) 2 else null, info.tier)
                 assertEquals(1, info.selectedTargets)
-                assertEquals(AcidResult.Activated(1), f.acidService.activate(f.installer.player, f.block()))
+                assertEquals(ActionResult.SUCCESS, f.acidService.activate(f.installer.player, f.block()))
                 assertFalse(target.isCurrent)
                 assertTrue(adjacent.isEmpty)
             }

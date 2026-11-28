@@ -98,7 +98,7 @@ class AcidIntegrationTest {
     }
 
     @Test
-    fun `acid command reports owner and maturity failures then counts zero eligible targets`() = fixture().use { f ->
+    fun `acid command denies unauthorized and immature activations and succeeds with no targets`() = fixture().use { f ->
         f.material(Material.GOLD_BLOCK)
         f.place(PaperCitadelTypes.MATURING)
         val source = assertNotNull(f.citadels.findProtecting(f.position))
@@ -113,13 +113,14 @@ class AcidIntegrationTest {
 
         f.stranger.permissions.remove("fornaxcitadel.damage")
         f.installer.permissions.remove("fornaxcitadel.damage")
-        assertEquals<Any?>(messages.render("commands.acid.not-owner"), activate(f.stranger))
-        assertEquals<Any?>(messages.render("commands.acid.immature"), activate(f.installer))
+        assertEquals<Any?>(messages.render("commands.acid.denied"), activate(f.stranger))
+        assertEquals<Any?>(messages.render("commands.acid.denied"), activate(f.installer))
         assertTrue(source.isCurrent)
         assertTrue(completed.isEmpty())
         source.editComponent(Maturing::class.java) { it.startedAtMillis = 0L }
-        assertEquals<Any?>(messages.render("commands.acid.success", "count" to "0"), activate(f.installer))
+        assertEquals<Any?>(messages.render("commands.acid.activated"), activate(f.installer))
         assertFalse(source.isCurrent)
+        assertEquals(listOf(f.block() to true), f.naturalBreaks)
         assertIs<AcidAction>(completed.single())
     }
 
@@ -140,7 +141,7 @@ class AcidIntegrationTest {
                 val reinforcement = assertNotNull(f.citadels.findProtecting(target.testPosition()))
                 if (!retainSource) f.material(material, target.testPosition())
 
-                assertEquals(AcidResult.Activated(1), activate(f))
+                assertEquals(ActionResult.SUCCESS, activate(f))
 
                 assertFalse(source.isCurrent || reinforcement.isCurrent)
                 assertEquals(material, (if (retainSource) f.block() else target).type)
@@ -163,7 +164,8 @@ class AcidIntegrationTest {
         f.material(Material.CHISELED_BOOKSHELF, target.testPosition())
         reinforce(f, target)
         f.inventories[Triple(target.x, target.y, target.z)] = arrayOf(TestItemStack(Material.BOOK, 1))
-        assertEquals(AcidResult.Activated(1), activate(f))
+        assertEquals(ActionResult.SUCCESS, activate(f))
+        assertNull(f.citadels.findProtecting(target.testPosition()))
         assertEquals(listOf(Material.GOLD_BLOCK, Material.BOOK, Material.CHISELED_BOOKSHELF), f.droppedItems.map { it.second.type })
     }
 
@@ -176,7 +178,7 @@ class AcidIntegrationTest {
             val firstCitadel = f.placeExact(first)
             val secondCitadel = f.placeExact(second, secondType)
 
-            assertEquals(AcidResult.Activated(1), activate(f))
+            assertEquals(ActionResult.SUCCESS, activate(f))
 
             assertFalse(firstCitadel.isCurrent || secondCitadel.isCurrent)
             assertTrue(f.block().isEmpty && first.isEmpty && second.isEmpty)
@@ -210,7 +212,7 @@ class AcidIntegrationTest {
             }
 
             withMaterials(f, materials) { acid ->
-                assertEquals(AcidResult.Activated(1), acid.activate(f.installer.player, f.block()))
+                assertEquals(ActionResult.SUCCESS, acid.activate(f.installer.player, f.block()))
             }
 
             assertEquals(1, attempts)
@@ -234,7 +236,7 @@ class AcidIntegrationTest {
             reinforce(f, foot)
             f.manager.unloadChunk(f.worldId, 1, 0).join()
             f.loadedWorldChunks.remove(1 to 0)
-            assertEquals(AcidResult.Failed(AcidFailure.CHUNK_UNAVAILABLE), f.acidService!!.activate(f.installer.player, source))
+            assertEquals(ActionResult.DENIED, f.acidService!!.activate(f.installer.player, source))
             assertEquals(0, f.vanillaBlockChanges)
             assertFalse(head.isEmpty)
             assertTrue(f.calledEvents.isEmpty())
@@ -248,7 +250,7 @@ class AcidIntegrationTest {
             reinforce(f, left)
             f.inventories[Triple(left.x, left.y, left.z)] = arrayOf(TestItemStack(Material.EMERALD, 7))
             f.inventories[Triple(right.x, right.y, right.z)] = arrayOf(TestItemStack(Material.DIAMOND, 9))
-            assertEquals(AcidResult.Activated(1), activate(f))
+            assertEquals(ActionResult.SUCCESS, activate(f))
             assertTrue(left.isEmpty)
             assertEquals(Material.CHEST, right.type)
             assertEquals(Chest.Type.SINGLE, (right.blockData as Chest).type)
@@ -294,7 +296,7 @@ class AcidIntegrationTest {
                 }
 
                 withMaterials(f, materials) { acid ->
-                    assertEquals(AcidResult.Activated(1), acid.activate(f.installer.player, f.block()))
+                    assertEquals(ActionResult.SUCCESS, acid.activate(f.installer.player, f.block()))
                 }
 
                 assertFalse(reinforcement.isCurrent)
@@ -325,7 +327,7 @@ class AcidIntegrationTest {
                 assertEquals(Chest.Type.SINGLE, (target.blockData as Chest).type)
             } }
 
-            assertEquals(AcidResult.Activated(1), f.acidService!!.activate(f.installer.player, source))
+            assertEquals(ActionResult.SUCCESS, f.acidService!!.activate(f.installer.player, source))
             assertTrue(source.isEmpty && target.isEmpty)
             val items = f.droppedItems.map { it.second }
             assertEquals(7, items.single { it.type == Material.EMERALD }.amount)
@@ -349,7 +351,7 @@ class AcidIntegrationTest {
             f.loadedWorldChunks.remove(1 to 0)
         } }
 
-        assertEquals(AcidResult.Activated(1), f.acidService!!.activate(f.installer.player, source))
+        assertEquals(ActionResult.SUCCESS, f.acidService!!.activate(f.installer.player, source))
         assertTrue(source.isEmpty && first.isEmpty)
         assertFalse(last.isEmpty)
         f.loadChunk(1, 0)
@@ -367,7 +369,7 @@ class AcidIntegrationTest {
             f.inventories[key] = arrayOf(TestItemStack(Material.BOOK, 7))
             if (mutate) f.beforeNaturalBreak = { if (it === target) f.inventories[key] = arrayOf(TestItemStack(Material.BOOK, 8)) }
 
-            assertEquals(AcidResult.Activated(1), activate(f))
+            assertEquals(ActionResult.SUCCESS, activate(f))
 
             assertEquals(if (mutate) 8 else 7, f.droppedItems.single { it.second.type == Material.BOOK }.second.amount)
             assertEquals(1, f.droppedItems.count { it.second.type == Material.CHISELED_BOOKSHELF })
@@ -391,7 +393,7 @@ class AcidIntegrationTest {
                 reinforce(f, target)
                 val completed = f.completedActions()
 
-                assertEquals(AcidResult.Activated(1), f.acidService!!.activate(f.installer.player, clicked))
+                assertEquals(ActionResult.SUCCESS, f.acidService!!.activate(f.installer.player, clicked))
 
                 assertEquals(clicked.testPosition(), assertIs<AcidAction>(completed.single()).position)
                 assertFalse(source.isCurrent)
@@ -411,7 +413,7 @@ class AcidIntegrationTest {
                 val firstCitadel = f.placeExact(first)
                 val secondCitadel = f.placeExact(second)
 
-                assertEquals(AcidResult.Failed(AcidFailure.DENIED), f.acidService!!.activate(f.installer.player, first))
+                assertEquals(ActionResult.DENIED, f.acidService!!.activate(f.installer.player, first))
 
                 assertTrue(firstCitadel.isCurrent && secondCitadel.isCurrent)
                 assertFalse(first.isEmpty || second.isEmpty)
@@ -425,7 +427,8 @@ class AcidIntegrationTest {
     fun `info completion permissions usage and activation share the root command`() =
         PaperTestFixture(permissions = true, acidSettings = AcidSettings()).use { f ->
             acid(f)
-            reinforce(f, f.block(2, 64, 2))
+            val target = f.block(2, 64, 2)
+            reinforce(f, target)
             f.installer.target = f.block()
             f.installer.permissions.clear()
             f.installer.permissions.add("fornaxcitadel.info")
@@ -471,9 +474,9 @@ class AcidIntegrationTest {
             assertEquals(f.installer.id, activation.context.actorId)
             assertSame(f.installer.player, assertIs<PlayerSource>(activation.context.source).player)
             assertEquals(Key("paper", "acid"), activation.context.source.key)
-            assertEquals<Any?>(PaperMessages.defaults().render("commands.acid.success", "count" to "1"),
-                f.installer.chatMessages.last())
+            assertEquals<Any?>(PaperMessages.defaults().render("commands.acid.activated"), f.installer.chatMessages.last())
             assertTrue(f.block().isEmpty)
+            assertNull(f.citadels.findProtecting(target.testPosition()))
         }
 
     private fun PaperTestFixture.completedActions(): List<Action> {
@@ -491,12 +494,18 @@ class AcidIntegrationTest {
             val far = f.block(1, 64, 6)
             acid(f, far)
             f.installer.target = far
+            val command = f.command(acid = f.acidService)
+            val denied = PaperMessages.defaults().render("commands.acid.denied")
             assertNull(f.acidService!!.findTarget(f.installer.player))
+            command.onCommand(f.installer.player, TestCommand, "citadel", arrayOf("acid"))
+            assertEquals<Any?>(denied, f.installer.chatMessages.last())
             f.installer.location = org.bukkit.Location(f.world, 15.5, 64.5, 2.5)
             f.installer.target = f.block(17, 64, 2)
             assertFailsWith<ru.fornax.fornaxcitadel.core.resolver.CitadelResolutionUnavailableException> {
                 f.acidService.findTarget(f.installer.player)
             }
+            command.onCommand(f.installer.player, TestCommand, "citadel", arrayOf("acid"))
+            assertEquals(listOf(denied, denied), f.installer.chatMessages.takeLast(2))
         }
 
     @Test
