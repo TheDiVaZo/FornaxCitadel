@@ -87,4 +87,4 @@
   - Предоставить узкий интерфейс запросов и чтения состояния, а операции непосредственного изменения и управления жизненным циклом оставить внутренним API. Отдельно определить разрешённые точки регистрации расширений.
   - Проверить: внешние запросы проходят необходимые валидаторы и политики; внутренние операции согласования с состоянием мира сохраняют требуемые возможности.
 
-Код: [CoreAddon.kt](fornaxcitadel-core/src/main/java/ru/fornax/fornaxcitadel/addon/CoreGameplay.kt), [ActionManager.kt](fornaxcitadel-core/src/main/java/ru/fornax/fornaxcitadel/core/facade/ActionManager.kt), [FornaxCitadel.kt](fornaxcitadel-paper/src/main/java/ru/fornax/fornaxcitadel/paper/FornaxCitadel.kt).
+Код: [CoreAddon.kt](fornaxcitadel-core/src/main/java/ru/fornax/fornaxcitadel/addon/CoreGameplay.kt), [ActionFacade.kt](fornaxcitadel-core/src/main/java/ru/fornax/fornaxcitadel/core/facade/ActionFacade.kt), [FornaxCitadel.kt](fornaxcitadel-paper/src/main/java/ru/fornax/fornaxcitadel/paper/FornaxCitadel.kt).
