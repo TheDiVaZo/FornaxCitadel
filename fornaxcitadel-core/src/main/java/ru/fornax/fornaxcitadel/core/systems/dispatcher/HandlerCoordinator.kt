@@ -2,24 +2,26 @@ package ru.fornax.fornaxcitadel.core.systems.dispatcher
 
 import ru.fornax.fornaxcitadel.core.util.Key
 
-class HandlerCoordinator<S> {
+internal class HandlerCoordinator<S> {
     private val handlers = mutableMapOf<Key, RegisteredHandler<out Action>>()
     private var checking = false
 
+    val isEmpty: Boolean get() = handlers.isEmpty()
+
     fun <A : Action> register(key: Key, actionClass: Class<A>, handler: ActionHandler<S, A>) {
-        if (checking) throw IllegalStateException("Handler already checked")
-        if (handlers.containsKey(key)) throw IllegalStateException("Handler key $key already registered")
+        check(!checking) { "Cannot change handler registration during authorization" }
+        check(key !in handlers) { "Handler key $key already registered" }
         handlers[key] = RegisteredHandler(actionClass, handler)
     }
 
     fun unregister(key: Key) {
-        if (checking) throw IllegalStateException("Handler already checked")
+        check(!checking) { "Cannot change handler registration during authorization" }
         handlers.remove(key)
     }
 
     fun handle(source: S, action: Action): ActionHandler.Result {
-        if (checking) throw IllegalStateException("Handler already checked")
-        checking=true
+        check(!checking) { "Cannot re-enter authorization on the same dispatcher" }
+        checking = true
 
         var granted = false
 

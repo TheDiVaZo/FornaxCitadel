@@ -3,12 +3,13 @@ package ru.fornax.fornaxcitadel.core.systems.dispatcher
 import ru.fornax.fornaxcitadel.core.util.Key
 
 /** Synchronous dispatcher for a single kind of source. Use on the owning game thread. */
-class Dispatcher<S>(
-    val publisher: EventPublisher<S>
+class Dispatcher<S> internal constructor(
+    private val publisher: EventPublisher<S>
 ) {
 
     private val handlers = HandlerCoordinator<S>()
     private val executors = mutableMapOf<Class<out Action>, ExecutorValue<out Action>>()
+    internal val isEmpty: Boolean get() = handlers.isEmpty && executors.isEmpty()
 
     private inner class ExecutorValue<A : Action>(
         private val actionClass: Class<A>,
@@ -20,15 +21,15 @@ class Dispatcher<S>(
         }
     }
 
-    fun <A: Action> registerHandler(key: Key, actionClass: Class<A>, handler: ActionHandler<S, A>) {
+    internal fun <A : Action> registerHandler(key: Key, actionClass: Class<A>, handler: ActionHandler<S, A>) {
         handlers.register(key, actionClass, handler)
     }
 
-    fun unregisterHandler(key: Key) {
+    internal fun unregisterHandler(key: Key) {
         handlers.unregister(key)
     }
 
-    fun <A : Action> registerExecutor(
+    internal fun <A : Action> registerExecutor(
         clazz: Class<A>,
         executor: Executor<S, A>
     ) {
@@ -36,11 +37,11 @@ class Dispatcher<S>(
         executors[clazz] = ExecutorValue(clazz, executor)
     }
 
-    fun unregisterExecutor(clazz: Class<out Action>) {
+    internal fun unregisterExecutor(clazz: Class<out Action>) {
         executors.remove(clazz)
     }
 
-    fun dispatch(source: S, action: Action): DispatchResult {
+    internal fun dispatch(source: S, action: Action): DispatchResult {
         val executor = executors[action.javaClass] ?: return DispatchResult.Failed.NO_FOUND_EXECUTOR
         when (handlers.handle(source, action)) {
             ActionHandler.Result.DENY -> return DispatchResult.Failed.DENY

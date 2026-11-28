@@ -1,6 +1,10 @@
 package ru.fornax.fornaxcitadel.core.systems.dispatcher
 
-interface ActionHandler<S, A: Action> {
+/**
+ * Evaluates an access rule without changing the target or its runtime settings.
+ * A handler that returns [Result.DENY] reports its reason to the source when it supports feedback.
+ */
+fun interface ActionHandler<S, A : Action> {
     fun handle(source: S, action: A): Result
 
     enum class Result {
