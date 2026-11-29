@@ -14,6 +14,7 @@ import ru.fornax.fornaxcitadel.core.facade.CitadelManager
 import ru.fornax.fornaxcitadel.core.facade.ObservationFacade
 import ru.fornax.fornaxcitadel.core.serialization.ChunkCordSnapshotMapper
 import ru.fornax.fornaxcitadel.core.storage.ChunkBackendLifecycleCoordinator
+import ru.fornax.fornaxcitadel.core.storage.CitadelAutosaveService
 import ru.fornax.fornaxcitadel.core.storage.CitadelStorage
 import ru.fornax.fornaxcitadel.core.systems.observation.ObservationService
 import ru.fornax.fornaxcitadel.paper.command.CitadelCommand
@@ -45,6 +46,7 @@ class FornaxCitadel : JavaPlugin() {
     private var citadelStorage: CitadelStorage? = null
     private var chunkBackend: PersistContainerChunkStorage? = null
     private var chunkService: PaperChunkService? = null
+    private var autosaveService: CitadelAutosaveService? = null
     private var observationService: PaperObservationService? = null
     private var commandRegistration: CitadelCommandRegistration? = null
 
@@ -75,7 +77,17 @@ class FornaxCitadel : JavaPlugin() {
             val citadels = CitadelFacade(manager, materialPlacement)
             val coreGameplay = CoreGameplay(citadels, blockFinder::isReinforceable)
             settings.citadelTypes.register(coreGameplay)
-            val chunks = PaperChunkService(this, manager, backend, settings.saveIntervalTicks).also { chunkService = it }
+            val chunks = PaperChunkService(this, manager, backend).also { chunkService = it }
+            val autosave = CitadelAutosaveService(
+                storage, scheduler, settings.saveIntervalTicks, settings.maxChunksPerTick
+            ) { location, failure ->
+                val message = if (location == null) {
+                    "Could not run citadel autosave"
+                } else {
+                    "Could not autosave citadels in ${location.world} [${location.x}, ${location.z}]"
+                }
+                logger.log(Level.SEVERE, message, failure)
+            }.also { autosaveService = it }
             val observation = ObservationService<Player>(manager, scheduler, settings.observation.intervalTicks) { failure ->
                 logger.log(Level.SEVERE, "Citadel observation failed", failure)
             }
@@ -94,6 +106,7 @@ class FornaxCitadel : JavaPlugin() {
                 .also { commandRegistration = it }
 
             chunks.enableWithAddons(server.pluginManager.plugins, citadels, coreGameplay)
+            autosave.enable()
             paperGameplay.onEnable()
             observers.enable()
             commands.enable()
@@ -128,6 +141,8 @@ class FornaxCitadel : JavaPlugin() {
         stop("the Paper addon") {
             if (::paperGameplay.isInitialized) paperGameplay.onDisable()
         }
+        stop("citadel autosave") { autosaveService?.disable() }
+        autosaveService = null
         stop("the chunk service") {
             chunkService?.disable()
             chunkService = null

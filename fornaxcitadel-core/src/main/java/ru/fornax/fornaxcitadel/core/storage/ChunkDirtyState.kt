@@ -13,8 +13,10 @@ internal class ChunkDirtyState {
         @Synchronized get() = revision != cleanRevision
 
     @Synchronized
-    fun markDirty() {
+    fun markDirty(): Boolean {
+        val wasClean = revision == cleanRevision
         revision++
+        return wasClean
     }
 
     @Synchronized

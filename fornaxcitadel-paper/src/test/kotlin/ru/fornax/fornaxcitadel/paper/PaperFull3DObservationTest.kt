@@ -245,7 +245,7 @@ class PaperFull3DObservationTest {
             placementSettings = PlacementSettings(blocks = setOf(Key("minecraft", "oak_door")))).use { paper ->
             val scheduler = PaperScheduler(paper.plugin)
             val backend = PersistContainerChunkStorage(paper.plugin, scheduler)
-            val chunks = PaperChunkService(paper.plugin, paper.manager, backend, 100)
+            val chunks = PaperChunkService(paper.plugin, paper.manager, backend)
             val provider = Full3DObservation(paper.plugin, paper.citadels, chunks,
                 Full3DObservationSettings(0, 0))
             try {
@@ -430,7 +430,7 @@ class PaperFull3DObservationTest {
         private val citadels = CitadelFacade(manager, ExactTestCitadelResolver)
         private val coreGameplay = CoreGameplay(citadels)
         private val actions = observationActions(paper, coreGameplay)
-        val chunks = PaperChunkService(paper.plugin, manager, backend, 100)
+        val chunks = PaperChunkService(paper.plugin, manager, backend)
         private val provider = Full3DObservation(paper.plugin, citadels, chunks,
             Full3DObservationSettings(0, 0))
 
@@ -475,7 +475,7 @@ class PaperFull3DObservationTest {
         private val actions = observationActions(paper, coreGameplay)
         private val scheduler = PaperScheduler(paper.plugin)
         private val backend = PersistContainerChunkStorage(paper.plugin, scheduler)
-        val chunks = PaperChunkService(paper.plugin, manager, backend, 100)
+        val chunks = PaperChunkService(paper.plugin, manager, backend)
         val provider = Full3DObservation(paper.plugin, citadels, chunks, settings)
         private val subscriptions = mutableListOf<ObservationSubscription>()
 

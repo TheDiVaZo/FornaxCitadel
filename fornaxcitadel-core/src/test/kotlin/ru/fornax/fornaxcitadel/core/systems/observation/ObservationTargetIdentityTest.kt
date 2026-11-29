@@ -181,6 +181,7 @@ class ObservationTargetIdentityTest {
         override fun unloadChunk(location: WXZCord): Nothing = error("Unexpected chunk unload")
         override fun updateOpaque(chunk: ChunkCord): Nothing = error("Unexpected opaque update")
         override fun updateOpaque(key: Key): Nothing = error("Unexpected opaque update")
+        override fun beginSavePass(): Nothing = error("Unexpected autosave")
         override fun saveAll(): CompletableFuture<Void> = CompletableFuture.completedFuture(null)
         override fun closeAndSaveAll(): CompletableFuture<Void> = CompletableFuture.completedFuture(null)
     }

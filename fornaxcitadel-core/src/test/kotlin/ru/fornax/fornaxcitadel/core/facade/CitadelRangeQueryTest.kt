@@ -189,6 +189,7 @@ class CitadelRangeQueryTest {
         override fun updateOpaque(key: Key): CompletableFuture<OpaqueBatchUpdateResult> =
             error("A range query must not update components")
 
+        override fun beginSavePass(): Nothing = error("Unexpected autosave")
         override fun saveAll(): CompletableFuture<Void> = error("A range query must not save chunks")
 
         override fun closeAndSaveAll(): CompletableFuture<Void> = error("A range query must not close storage")

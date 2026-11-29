@@ -30,6 +30,240 @@ import kotlin.test.assertTrue
 class ChunkBackendLifecycleCoordinatorTest {
 
     @Test
+    fun `save pass shares its budget across worlds and captures waiting chunks on their turn`() {
+        val backend = FakeDBStorage().apply {
+            repeat(18) { enqueueLoad(CompletableFuture.completedFuture(null)) }
+            repeat(19) { enqueueSave(CompletableFuture.completedFuture(null)) }
+        }
+        val storage = createStorage(backend)
+        val worlds = listOf(WORLD_ID, UUID(0, 42))
+        val chunks = (0 until 18).map { index ->
+            storage.loadChunk(WXZCord(worlds[index % 2], index, 0)).join()
+        }
+        for (chunk in chunks.take(17)) chunk.markDirty()
+        val pass = storage.beginSavePass()
+
+        assertEquals(SaveBatchResult(false), pass.saveNext(8).join())
+        assertEquals(chunks.take(8).map { it.location }, backend.saveCalls.map { it.location })
+        chunks.first().markDirty()
+        chunks.last().markDirty()
+        chunks[16].putCitadel(3, 20, 1)
+        chunks[16].markDirty()
+
+        assertEquals(SaveBatchResult(false), pass.saveNext(8).join())
+        assertEquals(16, backend.saveCalls.size)
+        assertEquals(SaveBatchResult(true), pass.saveNext(8).join())
+        assertEquals(chunks.take(17).map { it.location }, backend.saveCalls.map { it.location })
+        assertEquals(1, backend.saveCalls.last().citadels.size)
+        assertEquals(SaveBatchResult(true), pass.saveNext(8).join())
+        assertEquals(17, backend.saveCalls.size)
+
+        assertEquals(SaveBatchResult(true), storage.beginSavePass().saveNext(8).join())
+        assertEquals(listOf(chunks.first().location, chunks.last().location),
+            backend.saveCalls.drop(17).map { it.location })
+    }
+
+    @Test
+    fun `failures and edits made during a write await the next pass`() {
+        val firstWrite = CompletableFuture<Void>()
+        val failure = IllegalStateException("save failed")
+        val backend = FakeDBStorage().apply {
+            repeat(3) { enqueueLoad(CompletableFuture.completedFuture(null)) }
+            enqueueSave(firstWrite)
+            enqueueSave(CompletableFuture.failedFuture(failure))
+            repeat(3) { enqueueSave(CompletableFuture.completedFuture(null)) }
+        }
+        val storage = createStorage(backend)
+        val chunks = (1..3).map { storage.loadChunk(location(it, 0)).join().apply { markDirty() } }
+        val pass = storage.beginSavePass()
+        val batch = pass.saveNext(2)
+
+        assertFalse(batch.isDone)
+        assertRejected { pass.saveNext(1) }
+        assertEquals(2, backend.saveCalls.size)
+        chunks.first().resetDirty()
+        chunks.first().putCitadel(1, 0, 1)
+        firstWrite.complete(null)
+
+        assertEquals(SaveBatchResult(false, mapOf(chunks[1].location to failure)), batch.join())
+        assertEquals(SaveBatchResult(true), pass.saveNext(1).join())
+        assertTrue(chunks[0].isDirty)
+        assertTrue(chunks[1].isDirty)
+        assertFalse(chunks[2].isDirty)
+        assertEquals(SaveBatchResult(true), storage.beginSavePass().saveNext(2).join())
+        val retries = backend.saveCalls.drop(3).map { it.location }.toSet()
+        assertEquals(setOf(chunks[0].location, chunks[1].location), retries)
+        assertEquals(1, backend.saveCalls.last { it.location == chunks[0].location }.citadels.size)
+        assertTrue(chunks.none { it.isDirty })
+    }
+
+    @Test
+    fun `manual save removes the original tail without pulling later edits into an open pass`() {
+        val backend = FakeDBStorage().apply {
+            repeat(2) { enqueueLoad(CompletableFuture.completedFuture(null)) }
+            repeat(3) { enqueueSave(CompletableFuture.completedFuture(null)) }
+        }
+        val storage = createStorage(backend)
+        val first = storage.loadChunk(location(1, 0)).join().apply { markDirty() }
+        val tail = storage.loadChunk(location(2, 0)).join().apply { markDirty() }
+        val pass = storage.beginSavePass()
+        assertFalse(pass.saveNext(1).join().finished)
+
+        storage.saveAll().join()
+        tail.markDirty()
+        assertEquals(SaveBatchResult(true), pass.saveNext(1).join())
+        assertEquals(listOf(first.location, tail.location), backend.saveCalls.map { it.location })
+        assertEquals(SaveBatchResult(true), storage.beginSavePass().saveNext(1).join())
+        assertFalse(tail.isDirty)
+    }
+
+    @Test
+    fun `snapshot failure and a later edit during an autosave each requeue the live chunk`() {
+        val types = TypeManager()
+        val type = types.registerType(INT_KEY, IntComponent::class.java)
+        val backendWrite = CompletableFuture<Void>()
+        val backend = FakeDBStorage().apply {
+            enqueueLoad(CompletableFuture.completedFuture(null))
+            enqueueSave(backendWrite)
+            enqueueSave(CompletableFuture.completedFuture(null))
+        }
+        val storage = createStorage(backend, ChunkCordSnapshotMapper(types))
+        val chunk = storage.loadChunk(location(4, 0)).join()
+        val failure = IllegalStateException("component write failed")
+        val component = IntComponent(1).apply { writeFailure = failure }
+        chunk.putComponent(chunk.putCitadel(1, 2, 3), type, component)
+
+        val failed = storage.beginSavePass().saveNext(1).join()
+        assertEquals(SaveBatchResult(true, mapOf(chunk.location to failure)), failed)
+        assertTrue(backend.saveCalls.isEmpty())
+        component.writeFailure = null
+        val retry = storage.beginSavePass().saveNext(1)
+        component.value = 2
+        chunk.markDirty()
+        backendWrite.complete(null)
+        assertEquals(SaveBatchResult(true), retry.join())
+        assertTrue(chunk.isDirty)
+
+        assertEquals(SaveBatchResult(true), storage.beginSavePass().saveNext(1).join())
+        val saved = backend.saveCalls.last().citadels.single().components.single()
+        assertContentEquals(IntComponent(2).toByteArray(), saved.payload)
+        assertFalse(chunk.isDirty)
+    }
+
+    @Test
+    fun `pass retries the exact snapshot of a failed unload`() {
+        val failure = IllegalStateException("failed unload")
+        val backend = FakeDBStorage().apply {
+            enqueueLoad(CompletableFuture.completedFuture(null))
+            enqueueSave(CompletableFuture.failedFuture(failure))
+            enqueueSave(CompletableFuture.completedFuture(null))
+        }
+        val storage = createStorage(backend)
+        val chunk = storage.loadChunk(location(1, 0)).join().apply { putCitadel(1, 0, 1) }
+        assertSame(failure, assertFailsWith<CompletionException> { storage.unloadChunk(chunk.location).join() }.cause)
+        assertNull(storage.getIfChunkLoaded(chunk.location))
+
+        assertEquals(SaveBatchResult(true), storage.beginSavePass().saveNext(1).join())
+        assertSame(backend.saveCalls.first(), backend.saveCalls[1])
+        assertFalse(chunk.isDirty)
+        assertEquals(SaveBatchResult(true), storage.beginSavePass().saveNext(1).join())
+        assertEquals(2, backend.saveCalls.size)
+    }
+
+    @Test
+    fun `shutdown drains an autosave in flight and persists later edits and unprocessed slots`() {
+        val firstWrite = CompletableFuture<Void>()
+        val backend = FakeDBStorage().apply {
+            repeat(2) { enqueueLoad(CompletableFuture.completedFuture(null)) }
+            enqueueSave(firstWrite)
+            repeat(2) { enqueueSave(CompletableFuture.completedFuture(null)) }
+        }
+        val storage = createStorage(backend)
+        val first = storage.loadChunk(location(1, 0)).join().apply { markDirty() }
+        val second = storage.loadChunk(location(2, 0)).join().apply { markDirty() }
+        val pass = storage.beginSavePass()
+        val batch = pass.saveNext(1)
+        first.putCitadel(1, 2, 3)
+
+        val closing = storage.closeAndSaveAll()
+        assertFalse(closing.isDone)
+        assertFalse(batch.isDone)
+        assertEquals(0, backend.closeCalls)
+        assertRejected { pass.saveNext(1) }
+        firstWrite.complete(null)
+        closing.join()
+
+        assertTrue(batch.join().failures.isEmpty())
+        assertEquals(1, backend.closeCalls)
+        val firstChunkWrites = backend.saveCalls.filter { it.location == first.location }
+        assertEquals(listOf(0, 1), firstChunkWrites.map { it.citadels.size })
+        assertEquals(1, backend.saveCalls.count { it.location == second.location })
+    }
+
+    @Test
+    fun `candidate queued behind unload and reload cannot save the replacement chunk`() {
+        val backend = FakeDBStorage().apply {
+            repeat(2) { enqueueLoad(CompletableFuture.completedFuture(null)) }
+            repeat(2) { enqueueSave(CompletableFuture.completedFuture(null)) }
+        }
+        val scheduler = ControlledScheduler()
+        val storage = createStorage(backend, scheduler = scheduler)
+        val location = location(2, 0)
+        val loading = storage.loadChunk(location)
+        scheduler.runNext()
+        val original = loading.join().apply { putCitadel(1, 0, 1) }
+        val pass = storage.beginSavePass()
+        val unloading = storage.unloadChunk(location)
+        val reloading = storage.loadChunk(location)
+        val batch = pass.saveNext(1)
+
+        scheduler.runNext() // Detach and persist the original chunk.
+        scheduler.runNext() // Publish a new chunk at the same coordinates.
+        unloading.join()
+        val replacement = reloading.join().apply { putCitadel(2, 0, 2) }
+        original.markDirty()
+        while (scheduler.pendingCount > 0) scheduler.runNext()
+
+        assertEquals(SaveBatchResult(true), batch.join())
+        assertEquals(1, backend.saveCalls.size)
+        assertTrue(replacement.isDirty)
+        val next = storage.beginSavePass().saveNext(1)
+        scheduler.runNext()
+        assertEquals(SaveBatchResult(true), next.join())
+        assertFalse(replacement.isDirty)
+        assertEquals(ChunkCord.packPosition(2, 0, 2), backend.saveCalls.last().citadels.single().packedPosition)
+    }
+
+    @Test
+    fun `a cancelled batch view still guards its reservation and a reset invalidates its queued capture`() {
+        val backend = FakeDBStorage().apply {
+            enqueueLoad(CompletableFuture.completedFuture(null))
+            enqueueSave(CompletableFuture.completedFuture(null))
+        }
+        val scheduler = ControlledScheduler()
+        val storage = createStorage(backend, scheduler = scheduler)
+        val loading = storage.loadChunk(location(1, 0))
+        scheduler.runNext()
+        val chunk = loading.join().apply { markDirty() }
+        val pass = storage.beginSavePass()
+        val pending = pass.saveNext(1)
+        assertTrue(pending.cancel(false))
+
+        chunk.resetDirty()
+        chunk.markDirty()
+        val nextPass = storage.beginSavePass()
+        assertRejected { nextPass.saveNext(1) }
+        scheduler.runNext()
+        assertTrue(backend.saveCalls.isEmpty())
+        assertEquals(SaveBatchResult(true), pass.saveNext(1).join())
+        val next = nextPass.saveNext(1)
+        scheduler.runNext()
+        assertEquals(SaveBatchResult(true), next.join())
+        assertEquals(1, backend.saveCalls.size)
+        assertFalse(chunk.isDirty)
+    }
+
+    @Test
     fun `saveAll skips clean chunks and saves explicit component edits`() {
         val types = TypeManager()
         val type = types.registerType(INT_KEY, IntComponent::class.java)
@@ -1387,9 +1621,10 @@ class ChunkBackendLifecycleCoordinatorTest {
 
     private fun createStorage(
         backend: DBStorage,
-        mapper: ChunkCordSnapshotMapper = ChunkCordSnapshotMapper(TypeManager())
+        mapper: ChunkCordSnapshotMapper = ChunkCordSnapshotMapper(TypeManager()),
+        scheduler: Scheduler = DirectScheduler
     ): ChunkBackendLifecycleCoordinator {
-        return ChunkBackendLifecycleCoordinator(backend, DirectScheduler, mapper, DIRECT_EXECUTOR)
+        return ChunkBackendLifecycleCoordinator(backend, scheduler, mapper, DIRECT_EXECUTOR)
     }
 
     private fun location(x: Int, z: Int): WXZCord {

@@ -323,7 +323,7 @@ class PaperChunkPersistenceTest {
         val actions = ActionFacade(paper.publisher)
         val citadels = CitadelFacade(manager, ExactTestCitadelResolver)
         val coreGameplay = CoreGameplay(citadels)
-        val service = PaperChunkService(paper.plugin, manager, backend, 20L)
+        val service = PaperChunkService(paper.plugin, manager, backend)
         val listener = PaperChunkListener(service)
 
         fun storeShield(health: Double): Shield {

@@ -171,6 +171,7 @@ class ServiceLifecycleTest {
         override fun unloadChunk(location: WXZCord): Nothing = error("Unexpected chunk unload")
         override fun updateOpaque(chunk: ChunkCord): Nothing = error("Unexpected opaque update")
         override fun updateOpaque(key: Key): Nothing = error("Unexpected opaque update")
+        override fun beginSavePass(): Nothing = error("Unexpected autosave")
         override fun saveAll(): Nothing = error("Unexpected save")
         override fun closeAndSaveAll(): Nothing = error("Unexpected close")
     }

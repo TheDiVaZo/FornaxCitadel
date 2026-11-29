@@ -6,6 +6,7 @@ import java.util.concurrent.CompletableFuture
 internal class ChunkSlot(val location: WXZCord) {
     var chunk: ChunkCord? = null
     var pendingUnloadSave: PendingChunkSave? = null
+    var reservedAutosave: ChunkDirtyState? = null
     internal val operations = ArrayDeque<ChunkOperation<*>>()
     internal var running = false
 
@@ -16,7 +17,7 @@ internal class ChunkSlot(val location: WXZCord) {
 
 internal class PendingChunkSave(
     val snapshot: ChunkCordSnapshot,
-    private val dirtyState: ChunkDirtyState,
+    val dirtyState: ChunkDirtyState,
     private val revision: Long
 ) {
     fun markSaved() {

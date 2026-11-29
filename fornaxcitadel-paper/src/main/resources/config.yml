@@ -28,6 +28,8 @@ acid:
 # with the chunk; this interval is not a disk durability guarantee.
 storage:
   save-interval-ticks: 1200
+  # Maximum number of chunk candidates processed per autosave tick across all worlds.
+  max-chunks-per-tick: 8
 
 # Systems process all observed citadels at this interval. Discovery updates after cell/data changes.
 observation:

@@ -170,7 +170,8 @@ internal class PaperTestFixture(
     private val blocks = mutableMapOf<Triple<Int, Int, Int>, Block>()
     private val blockMaterials = mutableMapOf<Triple<Int, Int, Int>, Material>()
     private val blockData = mutableMapOf<Triple<Int, Int, Int>, BlockData>()
-    val chunkData = TestPersistentData()
+    private val chunkContainers = mutableMapOf<Pair<Int, Int>, TestPersistentData>()
+    val chunkData get() = chunkDataAt(0, 0)
     val chunk: Chunk by lazy { chunkWrapper() }
     val world: World = paperProxy("world") { method, args ->
         when (method.name) {
@@ -414,13 +415,15 @@ internal class PaperTestFixture(
         return true
     }
 
+    fun chunkDataAt(x: Int, z: Int): TestPersistentData = chunkContainers.getOrPut(x to z, ::TestPersistentData)
+
     fun chunkWrapper(x: Int = 0, z: Int = 0): Chunk = paperProxy("chunk wrapper") { method, _ ->
         when (method.name) {
             "getWorld" -> world
             "getX" -> x
             "getZ" -> z
             "isLoaded" -> worldChunkLoaded && (x to z) in loadedWorldChunks
-            "getPersistentDataContainer" -> { pdcAccesses++; chunkData.container }
+            "getPersistentDataContainer" -> { pdcAccesses++; chunkDataAt(x, z).container }
             else -> unsupported(method)
         }
     }

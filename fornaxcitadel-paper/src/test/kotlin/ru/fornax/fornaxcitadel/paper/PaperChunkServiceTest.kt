@@ -5,12 +5,14 @@ import org.bukkit.event.world.WorldUnloadEvent
 import ru.fornax.fornaxcitadel.addon.CoreGameplay
 import ru.fornax.fornaxcitadel.core.citadel.CitadelDefinition
 import ru.fornax.fornaxcitadel.core.citadel.CitadelKind
+import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.component.TypeManager
 import ru.fornax.fornaxcitadel.core.facade.ActionFacade
 import ru.fornax.fornaxcitadel.core.facade.CitadelFacade
 import ru.fornax.fornaxcitadel.core.facade.CitadelManager
 import ru.fornax.fornaxcitadel.core.serialization.ChunkCordSnapshotMapper
 import ru.fornax.fornaxcitadel.core.storage.ChunkBackendLifecycleCoordinator
+import ru.fornax.fornaxcitadel.core.storage.CitadelAutosaveService
 import ru.fornax.fornaxcitadel.core.storage.WXZCord
 import ru.fornax.fornaxcitadel.modules.health.DamageAction
 import ru.fornax.fornaxcitadel.modules.health.Health
@@ -20,6 +22,7 @@ import ru.fornax.fornaxcitadel.modules.place.PlaceAction
 import ru.fornax.fornaxcitadel.paper.modules.chunks.PaperChunkListener
 import ru.fornax.fornaxcitadel.paper.modules.chunks.PaperChunkService
 import ru.fornax.fornaxcitadel.paper.modules.placement.PaperCitadelTypes
+import ru.fornax.fornaxcitadel.paper.scheduler.PaperScheduler
 import ru.fornax.fornaxcitadel.paper.storage.PersistContainerChunkStorage
 import java.util.concurrent.Executor
 import kotlin.test.Test
@@ -76,24 +79,53 @@ class PaperChunkServiceTest {
             fixture.service.disable()
             fixture.service.enable()
             fixture.service.enable()
+            fixture.autosave.enable()
+            fixture.autosave.enable()
             val listener = fixture.paper.listenerRegistrations.single { it.first !== unrelated }.first
             assertTrue(listener is PaperChunkListener)
             val autosave = fixture.paper.scheduledTasks.single { it.repeating }
-            assertEquals(20L, autosave.delayTicks)
-            assertEquals(20L, autosave.periodTicks)
+            assertEquals(1L, autosave.periodTicks)
             fixture.place()
             fixture.paper.advanceTicks(19)
             assertTrue(fixture.paper.chunkData.values.isEmpty())
             fixture.paper.advanceTicks(1)
             assertTrue(fixture.paper.chunkData.values.isNotEmpty())
 
+            fixture.autosave.disable()
+            fixture.autosave.disable()
             fixture.service.disable()
             assertTrue(autosave.cancelled)
             assertFalse(unrelatedTask.isCancelled)
             assertEquals(listOf(unrelated), fixture.paper.listenerRegistrations.map { it.first })
             fixture.service.enable()
+            fixture.autosave.enable()
             assertSame(listener, fixture.paper.listenerRegistrations.single { it.first !== unrelated }.first)
             assertEquals(1, fixture.paper.scheduledTasks.count { it.repeating && !it.cancelled })
+        }
+    }
+
+    @Test
+    fun `autosave distributes PDC writes across ticks and suspension saves the remaining chunks immediately`() {
+        Fixture().use { fixture ->
+            val paper = fixture.paper
+            paper.loadedWorldChunks.addAll(listOf(1 to 0, 2 to 0))
+            fixture.service.enable()
+            fixture.autosave.enable()
+            for (chunkX in 0..2) fixture.place(paper.position.copy(x = 16 * chunkX + 1))
+            fun savedChunks() = (0..2).count { paper.chunkDataAt(it, 0).values.isNotEmpty() }
+
+            paper.advanceTicks(19)
+            assertEquals(0, savedChunks())
+            paper.advanceTicks(1)
+            assertEquals(1, savedChunks())
+            paper.advanceTicks(1)
+            assertEquals(2, savedChunks())
+            assertEquals(0, paper.worldSaveCount)
+
+            fixture.autosave.disable()
+            fixture.service.disable()
+            assertEquals(3, savedChunks())
+            assertEquals(1, paper.worldSaveCount)
         }
     }
 
@@ -204,34 +236,41 @@ class PaperChunkServiceTest {
     }
 
     @Test
-    fun `failed autosave scheduling rolls back loaded data and subscriptions and allows retry`() {
+    fun `autosave can start again after its timer could not be scheduled`() {
         Fixture().use { fixture ->
             val failure = IllegalStateException("Scheduler rejected the task")
+            fixture.service.enable()
             fixture.paper.schedulerFailure = failure
-
-            assertSame(failure, assertFailsWith<IllegalStateException> { fixture.service.enable() })
+            assertSame(failure, assertFailsWith<IllegalStateException> { fixture.autosave.enable() })
+            assertTrue(fixture.paper.scheduledTasks.isEmpty())
+            fixture.autosave.disable()
+            fixture.service.disable()
             assertTrue(fixture.paper.listenerRegistrations.isEmpty())
             assertTrue(fixture.backend.registeredChunks().isEmpty())
             assertFalse(fixture.manager.isChunkLoaded(fixture.paper.worldId, 0, 0))
 
             fixture.paper.schedulerFailure = null
             fixture.service.enable()
+            fixture.autosave.enable()
             fixture.place()
-            assertEquals(100.0, fixture.health())
+            fixture.paper.advanceTicks(20)
+            assertTrue(fixture.paper.chunkData.values.isNotEmpty())
         }
     }
 
     private class Fixture : AutoCloseable {
         val paper = PaperTestFixture(load = false, initializeSystems = false, trackListenerLifecycle = true)
         val types = TypeManager()
-        val backend = PersistContainerChunkStorage(paper.plugin, DirectScheduler)
-        private val storage = ChunkBackendLifecycleCoordinator(backend, DirectScheduler,
+        private val scheduler = PaperScheduler(paper.plugin)
+        val backend = PersistContainerChunkStorage(paper.plugin, scheduler)
+        private val storage = ChunkBackendLifecycleCoordinator(backend, scheduler,
             ChunkCordSnapshotMapper(types), Executor(Runnable::run))
         val manager = CitadelManager(storage, types)
         private val actions = ActionFacade(paper.publisher)
         private val citadels = CitadelFacade(manager, ExactTestCitadelResolver)
         private val coreGameplay = CoreGameplay(citadels)
-        val service = PaperChunkService(paper.plugin, manager, backend, 20L)
+        val service = PaperChunkService(paper.plugin, manager, backend)
+        val autosave = CitadelAutosaveService(storage, scheduler, 20L, 1) { _, failure -> throw AssertionError(failure) }
 
         init {
             coreGameplay.health.registerDefinition(PaperCitadelTypes.REINFORCED, HealthDefinition(100.0))
@@ -239,8 +278,8 @@ class PaperChunkServiceTest {
             registerStorageTestActions(actions, coreGameplay)
         }
 
-        fun place() {
-            assertTrue(actions.runAction(paper.installer.player, PlaceAction(paper.position, PaperCitadelTypes.REINFORCED)).isSuccess)
+        fun place(position: Position = paper.position) {
+            assertTrue(actions.runAction(paper.installer.player, PlaceAction(position, PaperCitadelTypes.REINFORCED)).isSuccess)
         }
 
         fun damage(amount: Double) {
@@ -257,8 +296,10 @@ class PaperChunkServiceTest {
             paper.worldSaveFailure = null
             paper.chunkData.writeFailure = null
             paper.schedulerFailure = null
+            autosave.disable()
             service.disable()
             manager.closeAndSaveAll().join()
+            scheduler.close()
             paper.close()
         }
     }

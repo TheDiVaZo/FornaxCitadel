@@ -19,19 +19,13 @@ import java.util.logging.Level
 class PaperChunkService(
     private val plugin: Plugin,
     private val manager: CitadelManager,
-    private val backend: PersistContainerChunkStorage,
-    private val saveIntervalTicks: Long
+    private val backend: PersistContainerChunkStorage
 ) : LifecycleService {
     private val listener = PaperChunkListener(this)
     private val reconciliations = mutableSetOf<Reconciliation>()
     private var generation: Any? = null
-    private var autosave: BukkitTask? = null
     private var cleanupPending = false
     private var dataListeners = emptyArray<ChunkDataListener>()
-
-    init {
-        require(saveIntervalTicks > 0) { "Save interval must be positive" }
-    }
 
     fun addDataListener(listener: ChunkDataListener) {
         checkMainThread()
@@ -47,20 +41,11 @@ class PaperChunkService(
         checkMainThread()
         if (generation != null) return
         if (cleanupPending) suspendChunks()
-        val current = Any()
-        generation = current
+        generation = Any()
         cleanupPending = true
         try {
             plugin.server.pluginManager.registerEvents(listener, plugin)
             for (world in plugin.server.worlds) restoreWorld(world)
-            autosave = plugin.server.scheduler.runTaskTimer(plugin, Runnable {
-                if (generation !== current) return@Runnable
-                try {
-                    saveAll()
-                } catch (failure: Exception) {
-                    plugin.logger.log(Level.SEVERE, "Could not save citadel data to loaded chunks", failure)
-                }
-            }, saveIntervalTicks, saveIntervalTicks)
         } catch (failure: Exception) {
             try {
                 disable()
@@ -77,8 +62,6 @@ class PaperChunkService(
         if (generation == null && !cleanupPending) return
         generation = null
         HandlerList.unregisterAll(listener)
-        autosave?.cancel()
-        autosave = null
         val pending = reconciliations.toList()
         reconciliations.clear()
         pending.forEach { it.task?.cancel() }

@@ -8,6 +8,8 @@ import ru.fornax.fornaxcitadel.paper.modules.observation.PaperObservationSetting
 import ru.fornax.fornaxcitadel.paper.modules.placement.CitadelTypesSettings
 import ru.fornax.fornaxcitadel.paper.modules.placement.PlacementSettings
 
+internal const val DEFAULT_MAX_CHUNKS_PER_TICK = 8
+
 data class PaperSettings(
     val saveIntervalTicks: Long = 1200,
     val playerDamage: PlayerDamageSettings = PlayerDamageSettings(),
@@ -17,9 +19,11 @@ data class PaperSettings(
     val observation: PaperObservationSettings = PaperObservationSettings(),
     val dismantle: DismantleSettings = DismantleSettings(),
     val acid: AcidSettings = AcidSettings(),
-    val acidConfigurationError: String? = null
+    val acidConfigurationError: String? = null,
+    val maxChunksPerTick: Int = DEFAULT_MAX_CHUNKS_PER_TICK
 ) {
     init {
         require(saveIntervalTicks > 0) { "storage.save-interval-ticks must be positive" }
+        require(maxChunksPerTick > 0) { "storage.max-chunks-per-tick must be positive" }
     }
 }

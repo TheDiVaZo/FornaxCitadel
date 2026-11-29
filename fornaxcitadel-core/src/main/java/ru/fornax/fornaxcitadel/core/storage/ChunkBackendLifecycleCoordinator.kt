@@ -27,6 +27,8 @@ class ChunkBackendLifecycleCoordinator(
     private val stateLock = Any()
     private val slots = HashMap<WXZCord, ChunkSlot>()
     private val operations = ChunkOperationDispatcher(stateLock, ::removeSlotIfIdleLocked)
+    private val dirtyQueue = DirtyChunkQueue()
+    private var autosaveBatchRunning = false
     private var phase = Phase.ACTIVE
     private var closeAttempt: CompletableFuture<Void>? = null
 
@@ -109,6 +111,44 @@ class ChunkBackendLifecycleCoordinator(
         return combineOpaqueUpdateResults(updates).nonCancellingView()
     }
 
+    override fun beginSavePass(): SavePass = synchronized(stateLock) {
+        check(phase == Phase.ACTIVE) { "Citadel storage is ${phase.name.lowercase()}" }
+        val boundary = dirtyQueue.lastTicket
+        SavePass { maxChunks -> saveNext(boundary, maxChunks) }
+    }
+
+    private fun saveNext(boundary: Long, maxChunks: Int): CompletableFuture<SaveBatchResult> {
+        require(maxChunks > 0) { "Save batch size must be positive" }
+        val starts = ArrayList<ChunkOperation<*>>()
+        val outcomes = LinkedHashMap<WXZCord, CompletableFuture<Throwable?>>()
+        synchronized(stateLock) {
+            rejectedIfNotActive<SaveBatchResult>()?.let { return it }
+            if (autosaveBatchRunning) {
+                return CompletableFuture.failedFuture(IllegalStateException("An autosave batch is already running"))
+            }
+            while (outcomes.size < maxChunks) {
+                val slot = dirtyQueue.reserveNext(boundary) ?: break
+                val operation = ChunkOperation(ChunkOperationKind.OTHER, ::executeAutosave)
+                operations.enqueueLocked(slot, operation)?.let(starts::add)
+                outcomes[slot.location] = operation.result.handle { _, error -> error?.unwrapCompletionException() }
+            }
+            if (outcomes.isEmpty()) return CompletableFuture.completedFuture(SaveBatchResult(finished = true))
+            autosaveBatchRunning = true
+        }
+
+        starts.forEach(operations::start)
+        return CompletableFuture.allOf(*outcomes.values.toTypedArray()).thenApply {
+            val failures = LinkedHashMap<WXZCord, Throwable>()
+            for ((location, outcome) in outcomes) {
+                outcome.join()?.let { failures[location] = it }
+            }
+            synchronized(stateLock) {
+                autosaveBatchRunning = false
+                SaveBatchResult(finished = !dirtyQueue.hasCandidate(boundary), failures = failures)
+            }
+        }.nonCancellingView()
+    }
+
     override fun saveAll(): CompletableFuture<Void> {
         val batch: OperationBatch
         synchronized(stateLock) {
@@ -182,6 +222,12 @@ class ChunkBackendLifecycleCoordinator(
                     synchronized(stateLock) {
                         slot.chunk ?: restored.also {
                             slot.chunk = it
+                            val source = it.dirtyState
+                            it.onDirtyStateChanged = {
+                                synchronized(stateLock) {
+                                    if (slot.chunk?.dirtyState === source) dirtyQueue.refresh(slot)
+                                }
+                            }
                         }
                     }
                 }
@@ -201,8 +247,10 @@ class ChunkBackendLifecycleCoordinator(
                 check(slot.pendingUnloadSave == null) {
                     "Chunk ${slot.location} already has a pending unload snapshot"
                 }
+                chunk.onDirtyStateChanged = null
                 slot.chunk = null
                 slot.pendingUnloadSave = save
+                dirtyQueue.refresh(slot)
             }
             save
         }.thenCompose { save ->
@@ -211,15 +259,41 @@ class ChunkBackendLifecycleCoordinator(
         }
     }
 
-    private fun executeCheckpoint(slot: ChunkSlot): CompletableFuture<Unit> {
+    /** Recheck the reservation after earlier FIFO work, which can save, unload, or replace its source. */
+    private fun executeAutosave(slot: ChunkSlot): CompletableFuture<Unit> {
+        val eligible = synchronized(stateLock) {
+            val source = slot.reservedAutosave
+            source != null && source === (slot.pendingUnloadSave?.dirtyState ?: slot.chunk?.dirtyState)
+        }
+        val attempt = try {
+            if (eligible) executeCheckpoint(slot, reservedOnly = true) else CompletableFuture.completedFuture(Unit)
+        } catch (exception: Exception) {
+            CompletableFuture.failedFuture<Unit>(exception)
+        }
+        return attempt.whenComplete { _, _ ->
+            synchronized(stateLock) {
+                slot.reservedAutosave = null
+                dirtyQueue.refresh(slot)
+            }
+        }
+    }
+
+    private fun executeCheckpoint(slot: ChunkSlot, reservedOnly: Boolean = false): CompletableFuture<Unit> {
         val chunk = synchronized(stateLock) { slot.chunk }
             ?: return retryPendingUnload(slot)
 
         return scheduler.runTask(slot.location) {
-            captureDirtySnapshot(slot.location, chunk)
+            // A caller can reset the dirty flag and edit the live chunk while this owner task is queued.
+            if (reservedOnly && synchronized(stateLock) { slot.reservedAutosave !== chunk.dirtyState }) null
+            else captureDirtySnapshot(slot.location, chunk)
         }.thenCompose { save ->
             if (save == null) CompletableFuture.completedFuture(Unit)
-            else backend.saveChunk(save.snapshot).thenApply { save.markSaved() }
+            else backend.saveChunk(save.snapshot).thenApply {
+                synchronized(stateLock) {
+                    save.markSaved()
+                    dirtyQueue.refresh(slot)
+                }
+            }
         }
     }
 
@@ -278,6 +352,7 @@ class ChunkBackendLifecycleCoordinator(
             synchronized(stateLock) {
                 if (slot.pendingUnloadSave === save) {
                     slot.pendingUnloadSave = null
+                    dirtyQueue.refresh(slot)
                 }
             }
         }

@@ -346,6 +346,7 @@ class ObservationReentrancyTest {
         override fun updateOpaque(key: Key): CompletableFuture<OpaqueBatchUpdateResult> =
             error("Observation does not decode components")
 
+        override fun beginSavePass(): Nothing = error("Unexpected autosave")
         override fun saveAll(): CompletableFuture<Void> = CompletableFuture.completedFuture(null)
 
         override fun closeAndSaveAll(): CompletableFuture<Void> {

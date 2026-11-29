@@ -80,6 +80,8 @@ class ChunkCord(val location: WXZCord) {
     }
 
     internal val dirtyState = ChunkDirtyState()
+    /** Installed and called on the owner thread while this instance is published in storage. */
+    internal var onDirtyStateChanged: (() -> Unit)? = null
 
     private val citadels = CitadelsData()
     private val components = ComponentsData()
@@ -96,12 +98,13 @@ class ChunkCord(val location: WXZCord) {
 
     /** Call on the owning thread after changing a component's fields directly. */
     fun markDirty() {
-        dirtyState.markDirty()
+        if (dirtyState.markDirty()) onDirtyStateChanged?.invoke()
     }
 
     /** Marks the current contents clean without saving them. */
     fun resetDirty() {
         dirtyState.resetDirty()
+        onDirtyStateChanged?.invoke()
     }
 
     fun getCitadel(

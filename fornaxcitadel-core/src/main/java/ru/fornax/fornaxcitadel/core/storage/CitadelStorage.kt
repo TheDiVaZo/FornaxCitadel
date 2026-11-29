@@ -19,6 +19,13 @@ interface CitadelStorage {
      */
     fun updateOpaque(key: Key): CompletableFuture<OpaqueBatchUpdateResult>
 
+    /**
+     * Opens a pass over candidates currently waiting for a save in all worlds.
+     * Captures the queue boundary in constant time. Chunk contents are captured later on their owner thread.
+     * A pass may be discarded between batches. Its remaining candidates stay in storage.
+     */
+    fun beginSavePass(): SavePass
+
     /** Saves dirty chunks after earlier queued operations, including retries of failed unloads. */
     fun saveAll(): CompletableFuture<Void>
 

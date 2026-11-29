@@ -74,8 +74,25 @@ class PaperConfigurationTest {
     }
 
     @Test
-    fun `invalid action and save intervals are rejected before startup`() {
+    fun `old and shipped configurations have the same autosave budget and explicit limits are respected`() {
+        val config = YamlConfiguration().apply { set("storage.save-interval-ticks", 87L) }
+        val legacy = PaperSettingsReader.read(config)
+        assertEquals(87L, legacy.saveIntervalTicks)
+        assertEquals(8, legacy.maxChunksPerTick)
+        assertEquals(8, shippedSettings().maxChunksPerTick)
+
+        config.set("storage.max-chunks-per-tick", 3)
+        assertEquals(3, PaperSettingsReader.read(config).maxChunksPerTick)
+    }
+
+    @Test
+    fun `invalid autosave intervals and budgets are rejected before startup`() {
         assertFailsWith<IllegalArgumentException> { PaperSettings(saveIntervalTicks = 0) }
+        assertFailsWith<IllegalArgumentException> { PaperSettings(maxChunksPerTick = 0) }
+        for (value in listOf(0, -1, 0x1_0000_0001L, 1.5, "8", true)) {
+            val config = YamlConfiguration().apply { set("storage.max-chunks-per-tick", value) }
+            assertFailsWith<IllegalArgumentException> { PaperSettingsReader.read(config) }
+        }
     }
 
     @Test
