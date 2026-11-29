@@ -1,7 +1,6 @@
 package ru.fornax.fornaxcitadel.paper.modules.acid
 
 import org.bukkit.FluidCollisionMode
-import org.bukkit.Server
 import org.bukkit.block.Block
 import org.bukkit.entity.Player
 import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
@@ -11,11 +10,6 @@ import kotlin.math.floor
 
 /** Voxel traversal checks availability before Bukkit sees a position; it never requests a chunk. */
 internal object LoadedBlockTarget {
-    fun blockAt(server: Server, isChunkLoaded: ChunkLoadCheck, position: CitadelPosition): Block {
-        val world = LoadedBlocks.requireAvailable(server, isChunkLoaded, position)
-        return world.getBlockAt(position.x, position.y, position.z)
-    }
-
     fun find(player: Player, distance: Int, isChunkLoaded: ChunkLoadCheck): Block? {
         val eye = player.eyeLocation
         val world = player.world

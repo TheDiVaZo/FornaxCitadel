@@ -3,6 +3,7 @@ package ru.fornax.fornaxcitadel.paper.modules
 import org.bukkit.Server
 import org.bukkit.World
 import org.bukkit.block.Block
+import org.bukkit.block.BlockFace
 import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
 import ru.fornax.fornaxcitadel.core.resolver.CitadelResolutionUnavailableException
 import java.util.UUID
@@ -21,6 +22,21 @@ internal fun Server.findLoadedBlock(position: CitadelPosition): Block? {
 
 /** Checks world and reinforcement data before callers access Bukkit blocks. Never loads chunks. */
 internal object LoadedBlocks {
+    fun findLoadedBlock(server: Server, isChunkLoaded: ChunkLoadCheck, position: CitadelPosition): Block =
+        requireAvailable(server, isChunkLoaded, position).getBlockAt(position.x, position.y, position.z)
+
+    /** Returns null for a neighbor outside world or storage bounds. Unavailable chunks raise a resolution error. */
+    fun findLoadedRelative(server: Server, isChunkLoaded: ChunkLoadCheck, block: Block, direction: BlockFace): Block? {
+        val source = CitadelPosition(block.world.uid, block.x, block.y, block.z)
+        val world = requireAvailable(server, isChunkLoaded, source)
+        val related = CitadelPosition(
+            source.world, source.x + direction.modX, source.y + direction.modY, source.z + direction.modZ
+        )
+        if (!CitadelPosition.isSupported(related.x, related.y, related.z) ||
+            related.y !in world.minHeight until world.maxHeight) return null
+        return findLoadedBlock(server, isChunkLoaded, related)
+    }
+
     fun requireAvailable(server: Server, isChunkLoaded: ChunkLoadCheck, position: CitadelPosition): World {
         val world = server.getWorld(position.world) ?: throw CitadelResolutionUnavailableException(position)
         return requireAvailable(world, isChunkLoaded, position.x, position.y, position.z)

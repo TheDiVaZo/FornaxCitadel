@@ -4,7 +4,6 @@ import org.bukkit.Material
 import org.bukkit.Server
 import org.bukkit.World
 import org.bukkit.block.Block
-import org.bukkit.block.BlockFace
 import org.bukkit.block.data.type.Bed
 import org.bukkit.block.data.type.Door
 import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
@@ -29,9 +28,9 @@ class MaterialPlacementService(
     private val defaultRule = DefaultMaterialPlacementRule()
 
     init {
-        val doors = DoorMaterialPlacementRule(::findLoadedRelative)
-        val beds = BedMaterialPlacementRule(::findLoadedRelative)
-        val chests = ChestMaterialPlacementRule(::findLoadedRelative)
+        val doors = DoorMaterialPlacementRule(server, isChunkLoaded)
+        val beds = BedMaterialPlacementRule(server, isChunkLoaded)
+        val chests = ChestMaterialPlacementRule(server, isChunkLoaded)
         for (material in Material.entries) {
             if (material.isLegacy) continue
             val rule = when {
@@ -63,7 +62,7 @@ class MaterialPlacementService(
     }
 
     override fun getResponsiblePosition(position: CitadelPosition): CitadelPosition {
-        val block = findLoadedBlock(position)
+        val block = LoadedBlocks.findLoadedBlock(server, isChunkLoaded, position)
         val responsible = getRule(block).getResponsibleBlock(block)
         val resolved = positionOf(responsible)
         requireAvailable(resolved)
@@ -71,30 +70,13 @@ class MaterialPlacementService(
     }
 
     override fun getProtectionCandidates(position: CitadelPosition): Sequence<CitadelPosition> {
-        val block = findLoadedBlock(position)
+        val block = LoadedBlocks.findLoadedBlock(server, isChunkLoaded, position)
         return getRule(block).getProtectionCandidates(block).map { candidate ->
             val resolved = positionOf(candidate)
             requireAvailable(resolved)
             resolved
         }
     }
-
-    /**
-     * Looks up an adjacent block only after checking both world and reinforcement chunk data.
-     * Outside world/storage bounds there cannot be a partner; unloaded data is an error instead.
-     */
-    fun findLoadedRelative(block: Block, direction: BlockFace): Block? {
-        val source = positionOf(block)
-        val world = requireAvailable(source)
-        val related = CitadelPosition(source.world,
-            source.x + direction.modX, source.y + direction.modY, source.z + direction.modZ)
-        if (!CitadelPosition.isSupported(related.x, related.y, related.z) ||
-            related.y !in world.minHeight until world.maxHeight) return null
-        return findLoadedBlock(related)
-    }
-
-    private fun findLoadedBlock(position: CitadelPosition): Block =
-        requireAvailable(position).getBlockAt(position.x, position.y, position.z)
 
     private fun requireAvailable(position: CitadelPosition): World =
         LoadedBlocks.requireAvailable(server, isChunkLoaded, position)

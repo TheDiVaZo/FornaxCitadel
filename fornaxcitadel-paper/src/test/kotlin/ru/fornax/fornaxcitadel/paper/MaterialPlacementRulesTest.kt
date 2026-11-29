@@ -7,6 +7,7 @@ import org.bukkit.block.data.Bisected
 import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
 import ru.fornax.fornaxcitadel.core.resolver.CitadelResolutionUnavailableException
 import ru.fornax.fornaxcitadel.core.util.Key
+import ru.fornax.fornaxcitadel.paper.modules.LoadedBlocks
 import ru.fornax.fornaxcitadel.paper.modules.resolver.DefaultMaterialPlacementRule
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -157,8 +158,9 @@ class MaterialPlacementRulesTest {
             assertEquals(initialLookups, fixture.blockLookups)
             fixture.worldChunkLoaded = true
 
-            assertNull(fixture.materialPlacement.findLoadedRelative(fixture.block(y = -64), BlockFace.DOWN))
-            assertNull(fixture.materialPlacement.findLoadedRelative(fixture.block(y = 319), BlockFace.UP))
+            val isChunkLoaded = fixture.manager::isChunkLoaded
+            assertNull(LoadedBlocks.findLoadedRelative(fixture.server, isChunkLoaded, fixture.block(y = -64), BlockFace.DOWN))
+            assertNull(LoadedBlocks.findLoadedRelative(fixture.server, isChunkLoaded, fixture.block(y = 319), BlockFace.UP))
             assertEquals(initialLookups, fixture.blockLookups)
 
             fixture.loadChunk(-1, -1)

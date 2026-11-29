@@ -15,6 +15,7 @@ import ru.fornax.fornaxcitadel.core.lifecycle.LifecycleService
 import ru.fornax.fornaxcitadel.core.resolver.CitadelResolutionUnavailableException
 import ru.fornax.fornaxcitadel.paper.material.MaterialRegistry
 import ru.fornax.fornaxcitadel.paper.modules.ChunkLoadCheck
+import ru.fornax.fornaxcitadel.paper.modules.LoadedBlocks
 import ru.fornax.fornaxcitadel.paper.modules.resolver.MaterialPlacementService
 import java.util.UUID
 import java.util.logging.Level
@@ -107,7 +108,7 @@ class AcidService(
         val targets = mutableListOf<Target>()
         val seen = mutableSetOf(acid.citadel.runtimeId)
         for (face in FACES) {
-            val block = placement.findLoadedRelative(acid.block, face) ?: continue
+            val block = LoadedBlocks.findLoadedRelative(plugin.server, isChunkLoaded, acid.block, face) ?: continue
             if (block.isEmpty) continue
             val reinforcements = reinforcementsAt(block)
             if (reinforcements.isEmpty() || reinforcements.keys.any { it in seen }) continue
@@ -129,7 +130,8 @@ class AcidService(
         return reinforcements
     }
 
-    private fun loadedBlock(position: CitadelPosition): Block = LoadedBlockTarget.blockAt(plugin.server, isChunkLoaded, position)
+    private fun loadedBlock(position: CitadelPosition): Block =
+        LoadedBlocks.findLoadedBlock(plugin.server, isChunkLoaded, position)
 
     private inline fun <T> operation(onFailure: (AcidFailure) -> T, body: () -> T): T {
         if (!plugin.server.isPrimaryThread) return onFailure(AcidFailure.WRONG_THREAD)
