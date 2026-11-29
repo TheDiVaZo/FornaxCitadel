@@ -99,7 +99,7 @@ class ChunkCordTest {
     }
 
     @Test
-    fun `opaque insertion removal and discard mark dirty`() {
+    fun `opaque insertion removal and replacement mark dirty`() {
         val chunk = ChunkCord(WXZCord(UUID.randomUUID(), 0, 0))
         val type = TypeManager().registerType(COMPONENT_KEY, TestComponent::class.java)
         val entity = chunk.putCitadel(1, 20, 2)
@@ -118,13 +118,10 @@ class ChunkCordTest {
         assertTrue(chunk.isDirty)
 
         chunk.putOpaqueComponent(entity, opaque)
-        val candidate = chunk.captureOpaqueComponents().single()
         chunk.resetDirty()
-        assertTrue(chunk.discardOpaqueComponent(candidate))
+        chunk.putComponent(entity, type, TestComponent(30))
         assertTrue(chunk.isDirty)
-        chunk.resetDirty()
-        assertFalse(chunk.discardOpaqueComponent(candidate))
-        assertFalse(chunk.isDirty)
+        assertTrue(chunk.captureOpaqueComponents().isEmpty())
     }
 
     @Test

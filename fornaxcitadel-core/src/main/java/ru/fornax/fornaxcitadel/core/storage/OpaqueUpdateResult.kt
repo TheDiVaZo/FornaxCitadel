@@ -2,6 +2,12 @@ package ru.fornax.fornaxcitadel.core.storage
 
 import java.util.Collections
 
+/**
+ * @property restored Opaque components replaced with decoded instances.
+ * @property discarded Payloads removed during the update. The storage coordinator reports zero.
+ * @property unresolved Components kept opaque because their type is unknown or their payload could not be read.
+ * @property skipped Captured components that were removed or replaced before the update was applied.
+ */
 data class OpaqueUpdateResult(
     val restored: Int = 0,
     val discarded: Int = 0,

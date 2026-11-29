@@ -61,7 +61,6 @@ class ChunkCordSnapshotMapper(
     @Throws(IOException::class)
     fun restore(snapshot: ChunkCordSnapshot): ChunkCord {
         val chunk = ChunkCord(snapshot.location)
-        var discardedCorruptedComponent = false
         val registeredTypes = typeManager.getTypes(
             snapshot.citadels
                 .flatMapTo(LinkedHashSet()) { citadel ->
@@ -81,15 +80,14 @@ class ChunkCordSnapshotMapper(
                     is ComponentDecodeResult.Decoded -> {
                         putDecodedComponent(chunk, entity, result)
                     }
-                    ComponentDecodeResult.Unknown -> {
+                    ComponentDecodeResult.Unknown, is ComponentDecodeResult.Corrupted -> {
                         chunk.putOpaqueComponent(
                             entity,
                             OpaqueComponent(component.key, component.payloadData)
                         )
-                    }
-                    is ComponentDecodeResult.Corrupted -> {
-                        discardedCorruptedComponent = true
-                        reportCorrupted(chunk, citadel.packedPosition, component.key, result.cause)
+                        if (result is ComponentDecodeResult.Corrupted) {
+                            reportCorrupted(chunk, citadel.packedPosition, component.key, result.cause)
+                        }
                     }
                     is ComponentDecodeResult.InfrastructureFailure -> {
                         throw IOException(
@@ -101,8 +99,7 @@ class ChunkCordSnapshotMapper(
                 }
             }
         }
-        // Loading existing data is not a change; removing corrupted payloads is.
-        if (!discardedCorruptedComponent) chunk.resetDirty()
+        chunk.resetDirty()
         return chunk
     }
 
@@ -147,7 +144,6 @@ class ChunkCordSnapshotMapper(
         }
 
         var restored = 0
-        var discarded = 0
         var unresolved = 0
         var skipped = 0
 
@@ -165,24 +161,19 @@ class ChunkCordSnapshotMapper(
                         skipped++
                     }
                 }
-                ComponentDecodeResult.Unknown -> {
-                    if (chunk.isOpaqueComponentCurrent(candidate)) {
-                        unresolved++
-                    } else {
+                ComponentDecodeResult.Unknown, is ComponentDecodeResult.Corrupted -> {
+                    if (!chunk.isOpaqueComponentCurrent(candidate)) {
                         skipped++
+                        continue
                     }
-                }
-                is ComponentDecodeResult.Corrupted -> {
-                    if (chunk.discardOpaqueComponent(candidate)) {
-                        discarded++
+                    unresolved++
+                    if (result is ComponentDecodeResult.Corrupted) {
                         reportCorrupted(
                             chunk,
                             candidate.packedPosition,
                             candidate.key,
                             result.cause
                         )
-                    } else {
-                        skipped++
                     }
                 }
                 is ComponentDecodeResult.InfrastructureFailure -> {
@@ -191,7 +182,7 @@ class ChunkCordSnapshotMapper(
             }
         }
 
-        return OpaqueUpdateResult(restored, discarded, unresolved, skipped)
+        return OpaqueUpdateResult(restored = restored, unresolved = unresolved, skipped = skipped)
     }
 
     @Suppress("UNCHECKED_CAST")

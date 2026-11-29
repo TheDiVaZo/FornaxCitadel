@@ -291,15 +291,6 @@ class ChunkCord(val location: WXZCord) {
         return true
     }
 
-    internal fun discardOpaqueComponent(
-        candidate: OpaqueComponentCandidate
-    ): Boolean {
-        if (citadels.getPacked(candidate.packedPosition) == null) return false
-        if (!opaqueComponents.removeIfCurrent(candidate)) return false
-        markDirty()
-        return true
-    }
-
     fun clear() {
         if (isEmpty) return
         opaqueComponents.clear()
@@ -759,12 +750,6 @@ class ChunkCord(val location: WXZCord) {
         fun isCurrent(candidate: OpaqueComponentCandidate): Boolean {
             return data[candidate.packedPosition]?.get(candidate.key) ===
                 candidate.expectedComponent
-        }
-
-        fun removeIfCurrent(candidate: OpaqueComponentCandidate): Boolean {
-            if (!isCurrent(candidate)) return false
-            remove(candidate.packedPosition, candidate.key)
-            return true
         }
 
         fun clear() {

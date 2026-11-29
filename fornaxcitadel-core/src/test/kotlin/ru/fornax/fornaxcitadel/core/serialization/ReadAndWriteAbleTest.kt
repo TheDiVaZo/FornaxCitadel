@@ -328,61 +328,57 @@ class ReadAndWriteAbleTest {
     }
 
     @Test
-    fun `discards corrupted registered component and preserves its neighbors`() {
-        val world = UUID.randomUUID()
+    fun `truncated and oversized component payloads survive restoration with their neighbors`() {
+        val location = WXZCord(UUID.randomUUID(), 0, 0)
         val packedPosition = ChunkCord.packPosition(0, 0, 0)
         val unknownPayload = byteArrayOf(9, 8, 7)
-        val snapshot = ChunkCordSnapshot(
-            WXZCord(world, 0, 0),
-            listOf(
-                CitadelSnapshot(
-                    packedPosition,
-                    listOf(
-                        ComponentSnapshot(INT_KEY, byteArrayOf(1, 2)),
-                        ComponentSnapshot(OTHER_KEY, byteArrayOf()),
-                        ComponentSnapshot(UNKNOWN_KEY, unknownPayload)
-                    )
-                )
-            )
-        )
         val types = TypeManager()
         val intType = types.registerType(INT_KEY, IntComponent::class.java)
         val otherType = types.registerType(OTHER_KEY, OtherComponent::class.java)
-        val corrupted = ArrayList<CorruptedComponentPayload>()
-        val mapper = ChunkCordSnapshotMapper(types, corrupted::add)
+        for (payload in listOf(byteArrayOf(1, 2), byteArrayOf(1, 2, 3, 4, 5))) {
+            val corrupted = ArrayList<CorruptedComponentPayload>()
+            val mapper = ChunkCordSnapshotMapper(types, corrupted::add)
+            val components = listOf(
+                ComponentSnapshot(INT_KEY, payload),
+                ComponentSnapshot(OTHER_KEY, byteArrayOf()),
+                ComponentSnapshot(UNKNOWN_KEY, unknownPayload)
+            )
+            val snapshot = ChunkCordSnapshot(location, listOf(CitadelSnapshot(packedPosition, components)))
 
-        val restored = mapper.restore(snapshot)
-        val entity = assertNotNull(restored.getCitadel(0, 0, 0))
+            val restored = mapper.restore(snapshot)
+            val entity = assertNotNull(restored.getCitadel(0, 0, 0))
 
-        assertTrue(restored.isDirty)
-        assertNull(restored.getComponent(entity, intType))
-        assertNotNull(restored.getComponent(entity, otherType))
-
-        val savedComponents = mapper.snapshot(restored).citadels.single().components
-        assertEquals(listOf(OTHER_KEY, UNKNOWN_KEY), savedComponents.map { it.key })
-        assertContentEquals(
-            unknownPayload,
-            savedComponents.single { it.key == UNKNOWN_KEY }.payload
-        )
-        assertEquals(1, corrupted.size)
-        assertEquals(WXZCord(world, 0, 0), corrupted.single().location)
-        assertEquals(packedPosition, corrupted.single().packedPosition)
-        assertEquals(INT_KEY, corrupted.single().key)
+            assertFalse(restored.isDirty)
+            assertNull(restored.getComponent(entity, intType))
+            assertNotNull(restored.getComponent(entity, otherType))
+            val saved = mapper.snapshot(restored).citadels.single().components.associateBy { it.key }
+            assertEquals(setOf(INT_KEY, OTHER_KEY, UNKNOWN_KEY), saved.keys)
+            assertContentEquals(payload, saved.getValue(INT_KEY).payload)
+            assertContentEquals(unknownPayload, saved.getValue(UNKNOWN_KEY).payload)
+            val diagnostic = corrupted.single()
+            assertEquals(location, diagnostic.location)
+            assertEquals(packedPosition, diagnostic.packedPosition)
+            assertEquals(INT_KEY, diagnostic.key)
+            assertTrue(diagnostic.cause is IOException)
+        }
     }
 
     @Test
-    fun `diagnostic failure does not restore a corrupted payload`() {
+    fun `a failing reader and diagnostic leave the bytes available to a compatible reader`() {
         val types = TypeManager()
-        val type = types.registerType(INT_KEY, IntComponent::class.java)
+        val type = types.registerType(INT_KEY, CorruptibleComponent::class.java)
+        val corrupted = ArrayList<CorruptedComponentPayload>()
         val mapper = ChunkCordSnapshotMapper(types) {
+            corrupted.add(it)
             throw IllegalStateException("diagnostic failed")
         }
+        val payload = IntComponent(-17).toByteArray()
         val snapshot = ChunkCordSnapshot(
             WXZCord(UUID.randomUUID(), 0, 0),
             listOf(
                 CitadelSnapshot(
                     ChunkCord.packPosition(0, 0, 0),
-                    listOf(ComponentSnapshot(INT_KEY, byteArrayOf(1, 2)))
+                    listOf(ComponentSnapshot(INT_KEY, payload))
                 )
             )
         )
@@ -391,13 +387,26 @@ class ReadAndWriteAbleTest {
         val entity = assertNotNull(restored.getCitadel(0, 0, 0))
 
         assertNull(restored.getComponent(entity, type))
-        assertEquals(0, mapper.snapshot(restored).citadels.single().components.size)
+        assertFalse(restored.isDirty)
+        assertTrue(corrupted.single().cause is IllegalArgumentException)
+        val saved = mapper.snapshot(restored)
+        val retained = saved.citadels.single().components.single()
+        assertEquals(INT_KEY, retained.key)
+        assertContentEquals(payload, retained.payload)
+
+        val compatibleTypes = TypeManager()
+        val compatibleType = compatibleTypes.registerType(INT_KEY, IntComponent::class.java)
+        val compatibleMapper = ChunkCordSnapshotMapper(compatibleTypes)
+        val recovered = compatibleMapper.restore(ChunkCordSnapshot.fromByteArray(saved.toByteArray()))
+        val recoveredEntity = assertNotNull(recovered.getCitadel(0, 0, 0))
+        assertEquals(-17, assertNotNull(recovered.getComponent(recoveredEntity, compatibleType)).value)
     }
 
     @Test
-    fun `opaque update restores discards and retains components with exact statistics`() {
+    fun `opaque update restores readable components and retains unresolved payloads`() {
         val world = UUID.randomUUID()
         val packedPosition = ChunkCord.packPosition(4, 50, 6)
+        val unreadablePayload = byteArrayOf(1, 2)
         val unknownPayload = byteArrayOf(4, 3, 2, 1)
         val snapshot = ChunkCordSnapshot(
             WXZCord(world, 7, -9),
@@ -406,7 +415,7 @@ class ReadAndWriteAbleTest {
                     packedPosition,
                     listOf(
                         ComponentSnapshot(INT_KEY, IntComponent(73).toByteArray()),
-                        ComponentSnapshot(CORRUPT_KEY, byteArrayOf(1, 2)),
+                        ComponentSnapshot(CORRUPT_KEY, unreadablePayload),
                         ComponentSnapshot(UNKNOWN_KEY, unknownPayload)
                     )
                 )
@@ -431,32 +440,34 @@ class ReadAndWriteAbleTest {
         val result = mapper.applyOpaqueComponents(chunk, resolutions)
 
         assertTrue(chunk.isDirty)
-        assertEquals(OpaqueUpdateResult(1, 1, 1, 0), result)
+        assertEquals(OpaqueUpdateResult(restored = 1, unresolved = 2), result)
         assertSame(entity, chunk.getCitadel(4, 50, 6))
         assertEquals(73, assertNotNull(chunk.getComponent(entity, intType)).value)
-        assertEquals(listOf(UNKNOWN_KEY), chunk.captureOpaqueComponents().map { it.key })
+        assertEquals(setOf(CORRUPT_KEY, UNKNOWN_KEY), chunk.captureOpaqueComponents().map { it.key }.toSet())
         assertEquals(CORRUPT_KEY, corrupted.single().key)
 
-        val savedComponents = mapper.snapshot(chunk).citadels.single().components
-        assertEquals(listOf(INT_KEY, UNKNOWN_KEY), savedComponents.map { it.key })
-        assertContentEquals(
-            unknownPayload,
-            savedComponents.single { it.key == UNKNOWN_KEY }.payload
-        )
+        val saved = mapper.snapshot(chunk).citadels.single().components.associateBy { it.key }
+        assertEquals(setOf(INT_KEY, CORRUPT_KEY, UNKNOWN_KEY), saved.keys)
+        assertContentEquals(unreadablePayload, saved.getValue(CORRUPT_KEY).payload)
+        assertContentEquals(unknownPayload, saved.getValue(UNKNOWN_KEY).payload)
     }
 
     @Test
-    fun `opaque update skips a candidate changed between capture and apply`() {
+    fun `opaque update skips readable and unreadable candidates changed before apply`() {
         val packedPosition = ChunkCord.packPosition(2, 30, 4)
         val types = TypeManager()
-        val mapper = ChunkCordSnapshotMapper(types)
+        val corrupted = ArrayList<CorruptedComponentPayload>()
+        val mapper = ChunkCordSnapshotMapper(types, corrupted::add)
         val chunk = mapper.restore(
             ChunkCordSnapshot(
                 WXZCord(UUID.randomUUID(), 0, 0),
                 listOf(
                     CitadelSnapshot(
                         packedPosition,
-                        listOf(ComponentSnapshot(INT_KEY, IntComponent(31).toByteArray()))
+                        listOf(
+                            ComponentSnapshot(INT_KEY, IntComponent(31).toByteArray()),
+                            ComponentSnapshot(CORRUPT_KEY, byteArrayOf(1, 2))
+                        )
                     )
                 )
             )
@@ -464,18 +475,23 @@ class ReadAndWriteAbleTest {
         val entity = assertNotNull(chunk.getCitadel(2, 30, 4))
         val candidates = mapper.captureOpaqueComponents(chunk)
         val intType = types.registerType(INT_KEY, IntComponent::class.java)
+        val corruptType = types.registerType(CORRUPT_KEY, CorruptibleComponent::class.java)
         val resolutions = mapper.decodeOpaqueComponents(candidates)
 
         assertNull(chunk.removeComponent(entity, intType))
+        val replacement = CorruptibleComponent(41)
+        chunk.putComponent(entity, corruptType, replacement)
         chunk.resetDirty()
 
         assertEquals(
-            OpaqueUpdateResult(skipped = 1),
+            OpaqueUpdateResult(skipped = 2),
             mapper.applyOpaqueComponents(chunk, resolutions)
         )
         assertFalse(chunk.isDirty)
         assertTrue(chunk.captureOpaqueComponents().isEmpty())
         assertNull(chunk.getComponent(entity, intType))
+        assertSame(replacement, chunk.getComponent(entity, corruptType))
+        assertTrue(corrupted.isEmpty())
     }
 
     @Test
@@ -628,6 +644,7 @@ class ReadAndWriteAbleTest {
 
         override fun read(input: DataInput) {
             value = input.readInt()
+            require(value >= 0) { "Unsupported negative value" }
         }
     }
 

@@ -205,23 +205,43 @@ class ChunkBackendLifecycleCoordinatorTest {
     }
 
     @Test
-    fun `discarding corrupted payload during load is persisted by the next save`() {
-        val types = TypeManager().apply { registerType(INT_KEY, IntComponent::class.java) }
+    fun `unreadable payload survives two saves and reloads with changes to a neighbor`() {
+        val types = TypeManager()
+        val intType = types.registerType(INT_KEY, IntComponent::class.java)
+        types.registerType(CORRUPT_KEY, CorruptibleComponent::class.java)
+        val unreadable = byteArrayOf(1, 2)
         val location = location(8, 8)
         val backend = FakeDBStorage().apply {
             enqueueLoad(CompletableFuture.completedFuture(opaqueSnapshot(
-                location, ComponentSnapshot(INT_KEY, byteArrayOf(1))
+                location,
+                ComponentSnapshot(INT_KEY, IntComponent(10).toByteArray()),
+                ComponentSnapshot(CORRUPT_KEY, unreadable)
             )))
-            enqueueSave(CompletableFuture.completedFuture(null))
         }
         val storage = createStorage(backend, ChunkCordSnapshotMapper(types))
-        val chunk = storage.loadChunk(location).join()
-        assertTrue(chunk.isDirty)
+        var chunk = storage.loadChunk(location).join()
+        assertFalse(chunk.isDirty)
 
         storage.saveAll().join()
+        assertTrue(backend.saveCalls.isEmpty())
 
-        assertTrue(backend.saveCalls.single().citadels.single().components.isEmpty())
-        assertFalse(chunk.isDirty)
+        for (value in listOf(20, 30)) {
+            chunk.putComponent(assertNotNull(chunk.getCitadel(2, 40, 4)), intType, IntComponent(value))
+            backend.enqueueSave(CompletableFuture.completedFuture(null))
+            storage.unloadChunk(location).join()
+            val saved = backend.saveCalls.last()
+            val savedComponents = saved.citadels.single().components
+            assertContentEquals(unreadable, savedComponents.single { it.key == CORRUPT_KEY }.payload)
+
+            val persisted = ChunkCordSnapshot.fromByteArray(saved.toByteArray())
+            backend.enqueueLoad(CompletableFuture.completedFuture(persisted))
+            chunk = storage.loadChunk(location).join()
+            val entity = assertNotNull(chunk.getCitadel(2, 40, 4))
+            assertEquals(value, assertNotNull(chunk.getComponent(entity, intType)).value)
+            val retained = chunk.captureOpaqueComponents(CORRUPT_KEY).single().toSnapshot()
+            assertContentEquals(unreadable, retained.payload)
+            assertFalse(chunk.isDirty)
+        }
     }
 
     @Test
@@ -491,11 +511,12 @@ class ChunkBackendLifecycleCoordinatorTest {
     }
 
     @Test
-    fun `updateOpaque restores discards and retains components before unload`() {
+    fun `updateOpaque restores readable components and retains unreadable payloads across retries`() {
         val types = TypeManager()
         val corruptKeys = mutableListOf<Key>()
         val mapper = ChunkCordSnapshotMapper(types) { corruptKeys.add(it.key) }
         val location = location(23, -24)
+        val unreadable = byteArrayOf(1, 2)
         val unknownPayload = byteArrayOf(9, 7, 5)
         val backend = FakeDBStorage().apply {
             enqueueLoad(
@@ -503,7 +524,7 @@ class ChunkBackendLifecycleCoordinatorTest {
                     opaqueSnapshot(
                         location,
                         ComponentSnapshot(INT_KEY, IntComponent(71).toByteArray()),
-                        ComponentSnapshot(CORRUPT_KEY, byteArrayOf(1, 2)),
+                        ComponentSnapshot(CORRUPT_KEY, unreadable),
                         ComponentSnapshot(UNKNOWN_KEY, unknownPayload)
                     )
                 )
@@ -518,16 +539,26 @@ class ChunkBackendLifecycleCoordinatorTest {
 
         val result = storage.updateOpaque(chunk).join()
 
-        assertEquals(OpaqueUpdateResult(1, 1, 1, 0), result)
+        assertEquals(OpaqueUpdateResult(restored = 1, unresolved = 2), result)
         assertEquals(listOf(CORRUPT_KEY), corruptKeys)
         assertSame(entity, chunk.getCitadel(2, 40, 4))
         assertEquals(71, assertNotNull(chunk.getComponent(entity, intType)).value)
-        assertEquals(listOf(UNKNOWN_KEY), chunk.captureOpaqueComponents().map { it.key })
+        assertTrue(chunk.isDirty)
 
+        val unresolved = OpaqueUpdateResult(unresolved = 1)
+        assertEquals(unresolved, storage.updateOpaque(CORRUPT_KEY).join().components)
+        assertTrue(chunk.isDirty)
+        storage.saveAll().join()
+        assertFalse(chunk.isDirty)
+        assertEquals(unresolved, storage.updateOpaque(CORRUPT_KEY).join().components)
+        assertFalse(chunk.isDirty)
+        val retained = chunk.captureOpaqueComponents(CORRUPT_KEY).single().toSnapshot()
+        assertContentEquals(unreadable, retained.payload)
         storage.unloadChunk(location).join()
 
         val savedComponents = backend.saveCalls.single().citadels.single().components
-        assertEquals(listOf(INT_KEY, UNKNOWN_KEY), savedComponents.map { it.key })
+        assertEquals(setOf(INT_KEY, CORRUPT_KEY, UNKNOWN_KEY), savedComponents.map { it.key }.toSet())
+        assertContentEquals(unreadable, savedComponents.single { it.key == CORRUPT_KEY }.payload)
         assertContentEquals(
             unknownPayload,
             savedComponents.single { it.key == UNKNOWN_KEY }.payload
