@@ -5,6 +5,7 @@ plugins {
 }
 
 description = "Plugin for reinforced blocks"
+version=rootProject.version
 
 repositories {
     mavenCentral()

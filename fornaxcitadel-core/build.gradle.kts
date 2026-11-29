@@ -2,6 +2,8 @@ plugins {
     kotlin("jvm")
 }
 
+version=rootProject.version
+
 repositories {
     mavenCentral()
 }
