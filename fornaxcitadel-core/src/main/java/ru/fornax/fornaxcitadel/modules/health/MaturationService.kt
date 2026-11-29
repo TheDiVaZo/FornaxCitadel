@@ -17,7 +17,10 @@ class MaturationService @JvmOverloads constructor(
 
     /** Registering the same instance is idempotent. Unregister the current profile before replacing it. */
     fun registerDefinition(key: Key, definition: MaturationDefinition) {
-        definitions[key] = definition
+        val existing = definitions.putIfAbsent(key, definition)
+        require(existing == null || existing === definition) {
+            "Maturation definition ${key.asString()} is already registered"
+        }
         warnedKeys.remove(key)
     }
 
