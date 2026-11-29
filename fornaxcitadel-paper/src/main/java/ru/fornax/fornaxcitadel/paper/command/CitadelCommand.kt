@@ -54,14 +54,7 @@ class CitadelCommand(
         try {
             val operation = args.firstOrNull()?.lowercase(Locale.ROOT)
             if (operation == null || operation == "help") {
-                sender.message("commands.help.info")
-                if (sender.mayUse(ACID)) sender.message("commands.help.acid")
-                if (sender.mayUse(DISMANTLE)) sender.message("commands.help.dismantle")
-                if (sender.hasPermission(ADMIN)) {
-                    sender.message("commands.help.give")
-                    sender.message("commands.help.admin")
-                    sender.message("commands.help.types", "types" to typeNames().joinToString())
-                }
+                help(sender)
                 return true
             }
             if (operation !in OPERATIONS) {
@@ -69,9 +62,9 @@ class CitadelCommand(
                 return true
             }
             val permission = when (operation) {
-                "info" -> "fornaxcitadel.info"
+                "info" -> INFO
                 "dismantle", "remove" -> null
-                "acid" -> if (args.getOrNull(1)?.equals("info", ignoreCase = true) == true) "fornaxcitadel.info" else null
+                "acid" -> if (args.getOrNull(1)?.equals("info", ignoreCase = true) == true) INFO else null
                 else -> ADMIN
             }
             if (permission != null && !sender.mayUse(permission)) {
@@ -95,6 +88,34 @@ class CitadelCommand(
             sender.message("commands.error")
         }
         return true
+    }
+
+    private fun help(sender: CommandSender) {
+        val admin = sender.hasPermission(ADMIN)
+        val example = if (sender is Player && sender.mayUse("fornaxcitadel.place")) {
+            definitions.keys.asSequence()
+                .filter { admin || !health.isInvulnerable(it) }
+                .mapNotNull(definitions::itemKey)
+                .firstOrNull { materials.getType(it) != null }
+        } else null
+        if (example != null) sender.message("commands.help.start", "item" to example.asString())
+        val info = sender.mayUse(INFO)
+        val acid = sender.mayUse(ACID)
+        val dismantle = sender.mayUse(DISMANTLE)
+        if (info) sender.message("commands.help.info")
+        when {
+            acid && info -> sender.message("commands.help.acid")
+            acid -> sender.message("commands.help.acid-activate")
+            info -> sender.message("commands.help.acid-info")
+        }
+        if (dismantle) sender.message("commands.help.dismantle")
+        if (admin) {
+            sender.message("commands.help.give")
+            sender.message("commands.help.admin")
+            sender.message("commands.help.types", "types" to typeNames().joinToString())
+        } else if (example == null && !info && !acid && !dismantle) {
+            sender.message("commands.no-permission")
+        }
     }
 
     private fun acid(sender: CommandSender, args: Array<out String>) {
@@ -232,10 +253,14 @@ class CitadelCommand(
         val candidates = when {
             args.size == 1 -> {
                 val operations = if (sender.hasPermission(ADMIN)) OPERATIONS else listOf("info", "dismantle", "acid", "help")
-                operations.filter { (it != "dismantle" || sender.mayUse(DISMANTLE)) &&
-                    (it != "acid" || sender.mayUse(ACID) || sender.mayUse("fornaxcitadel.info")) }
+                operations.filter { when (it) {
+                    "info" -> sender.mayUse(INFO)
+                    "dismantle" -> sender.mayUse(DISMANTLE)
+                    "acid" -> sender.mayUse(ACID) || sender.mayUse(INFO)
+                    else -> true
+                } }
             }
-            args.size == 2 && args[0].equals("acid", ignoreCase = true) && sender.mayUse("fornaxcitadel.info") -> listOf("info")
+            args.size == 2 && args[0].equals("acid", ignoreCase = true) && sender.mayUse(INFO) -> listOf("info")
             !sender.hasPermission(ADMIN) -> emptyList()
             args.size == 2 && args[0].lowercase(Locale.ROOT) in listOf("give", "place") -> typeNames()
             args.size == 3 && args[0].equals("give", ignoreCase = true) -> plugin.server.onlinePlayers.map { it.name }
@@ -270,6 +295,7 @@ class CitadelCommand(
 
     private companion object {
         const val ADMIN = "fornaxcitadel.admin"
+        const val INFO = "fornaxcitadel.info"
         const val DISMANTLE = "fornaxcitadel.dismantle"
         const val ACID = "fornaxcitadel.acid"
         val OPERATIONS = listOf("give", "place", "remove", "dismantle", "acid", "info", "save", "help")

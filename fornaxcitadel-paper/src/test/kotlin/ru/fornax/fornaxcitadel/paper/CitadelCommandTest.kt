@@ -171,8 +171,10 @@ class CitadelCommandTest {
     fun `custom help and usage remain in chat for ordinary players and administrators`() {
         PaperTestFixture().use { fixture ->
             val messages = PaperMessages.read(YamlConfiguration().apply {
+                set("commands.help.start", "Use {item} in your main hand")
                 set("commands.help.info", "Inspect help")
                 set("commands.help.acid", "Acid help")
+                set("commands.help.acid-activate", "Activate acid")
                 set("commands.help.dismantle", "Dismantle help")
                 set("commands.help.give", "Give help")
                 set("commands.help.admin", "Admin help")
@@ -185,7 +187,8 @@ class CitadelCommandTest {
             val commands = fixture.command(messages = messages)
 
             commands.onCommand(fixture.installer.player, TestCommand, "citadel", arrayOf("help"))
-            assertEquals(listOf("Inspect help", "Acid help", "Dismantle help"), fixture.installer.chatMessages.plainText())
+            val starter = "Use minecraft:iron_ingot in your main hand"
+            assertEquals(listOf(starter, "Activate acid", "Dismantle help"), fixture.installer.chatMessages.plainText())
 
             fixture.installer.permissions.addAll(listOf("fornaxcitadel.admin", "fornaxcitadel.info"))
             commands.onCommand(fixture.installer.player, TestCommand, "citadel", emptyArray())
@@ -195,12 +198,54 @@ class CitadelCommandTest {
             commands.onCommand(fixture.installer.player, TestCommand, "citadel", arrayOf("give"))
 
             assertEquals(listOf(
-                "Inspect help", "Acid help", "Dismantle help", "Inspect help", "Acid help", "Dismantle help", "Give help", "Admin help",
+                starter, "Activate acid", "Dismantle help", starter, "Inspect help", "Acid help", "Dismantle help", "Give help", "Admin help",
                 "Available: reinforced, maturing, invulnerable",
                 "Usage info", "Usage place", "Usage remove", "Usage dismantle", "Usage save",
                 "Usage give reinforced|maturing|invulnerable"
             ), fixture.installer.chatMessages.plainText())
             assertTrue(fixture.installer.actionBarMessages.isEmpty())
+        }
+    }
+
+    @Test
+    fun `help and completion respect separate activation and inspection permissions`() {
+        PaperTestFixture().use { f ->
+            val command = f.command()
+            val sender = f.installer.player
+            f.installer.permissions.clear()
+            f.installer.permissions.add("fornaxcitadel.info")
+            command.onCommand(sender, TestCommand, "citadel", emptyArray())
+            val messages = PaperMessages.defaults()
+            assertEquals(listOf(messages.plainText("commands.help.info"), messages.plainText("commands.help.acid-info")),
+                f.installer.chatMessages.plainText())
+            assertEquals(listOf("info", "acid", "help"), command.onTabComplete(sender, TestCommand, "citadel", arrayOf("")))
+            assertEquals(listOf("info"), command.onTabComplete(sender, TestCommand, "citadel", arrayOf("acid", "")))
+
+            f.installer.permissions.clear()
+            assertEquals(listOf("help"), command.onTabComplete(sender, TestCommand, "citadel", arrayOf("")))
+            command.onCommand(sender, TestCommand, "citadel", arrayOf("help"))
+            assertEquals(messages.plainText("commands.no-permission"), f.installer.chatMessages.plainText().last())
+        }
+    }
+
+    @Test
+    fun `starter example follows available item providers and skips restricted types`() {
+        PaperTestFixture().use { f ->
+            val custom = Key("server", "ward")
+            f.citadelTypes.register(CitadelDefinition(Key("server", "basic"), emptyList(), itemKey = custom))
+            val provider = TestMaterialAdapter(custom)
+            val restricted = TestMaterialAdapter(Key("minecraft", "nether_star"))
+            f.installer.permissions.clear()
+            f.installer.permissions.add("fornaxcitadel.place")
+            val messages = PaperMessages.read(YamlConfiguration().apply { set("commands.help.start", "Start with {item}") })
+            val command = f.command(materials = TestMaterialRegistry(restricted, provider), messages = messages)
+            command.onCommand(f.installer.player, TestCommand, "citadel", arrayOf("help"))
+            assertEquals(listOf("Start with server:ward"), f.installer.chatMessages.plainText())
+
+            f.installer.chatMessages.clear()
+            f.command(materials = TestMaterialRegistry(restricted), messages = messages)
+                .onCommand(f.installer.player, TestCommand, "citadel", arrayOf("help"))
+            assertEquals(listOf(messages.plainText("commands.no-permission")), f.installer.chatMessages.plainText())
         }
     }
 
