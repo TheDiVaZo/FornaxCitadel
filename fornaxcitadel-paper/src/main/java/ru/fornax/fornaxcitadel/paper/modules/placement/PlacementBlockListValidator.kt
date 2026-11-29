@@ -3,17 +3,17 @@ package ru.fornax.fornaxcitadel.paper.modules.placement
 import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler
 import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler.Result
 import ru.fornax.fornaxcitadel.core.systems.dispatcher.CitadelAction
-import org.bukkit.Server
 import org.bukkit.block.Block
 import ru.fornax.fornaxcitadel.core.facade.ReadableCitadelFacade
 import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.modules.place.PlaceAction
 import ru.fornax.fornaxcitadel.modules.upgrade.UpgradeAction
 import ru.fornax.fornaxcitadel.paper.material.MaterialRegistry
+import ru.fornax.fornaxcitadel.paper.modules.BlockFinderService
 
 /** Applies a list to resolved material identities, including materials supplied by other plugins. */
 class PlacementBlockListValidator @JvmOverloads constructor(
-    private val server: Server,
+    private val blockFinder: BlockFinderService,
     private val materials: MaterialRegistry,
     val listType: BlockListType,
     blocks: Set<Key>,
@@ -24,7 +24,7 @@ class PlacementBlockListValidator @JvmOverloads constructor(
     override fun handle(source: Any, action: CitadelAction): Result {
         if (action !is PlaceAction && action !is UpgradeAction) return Result.ABSTAIN
         if (listType == BlockListType.BLACKLIST && blocks.isEmpty()) return Result.ABSTAIN
-        val block = server.findLoadedPlacementBlock(action.position, citadels) ?: return Result.ABSTAIN
+        val block = blockFinder.findLoadedPlacementBlock(action.position, citadels) ?: return Result.ABSTAIN
         if (!isAllowed(block)) return Result.DENY
         return Result.ABSTAIN
     }

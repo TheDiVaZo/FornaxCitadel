@@ -150,7 +150,7 @@ class PaperGameplayTest {
 
         fun construct() =
             PaperGameplay(paper.plugin, settings, PaperMessages.defaults(), actions, paper.citadels,
-                core, paper.materials, paper.materialPlacement,
+                core, paper.materials, paper.materialPlacement, paper.blockFinder,
                 ObservationService<Player>(paper.manager, ManualScheduler()))
     }
 }

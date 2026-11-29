@@ -9,6 +9,7 @@ import ru.fornax.fornaxcitadel.core.systems.observation.ObservationService
 import ru.fornax.fornaxcitadel.paper.config.PaperMessages
 import ru.fornax.fornaxcitadel.paper.config.PaperSettings
 import ru.fornax.fornaxcitadel.paper.material.MaterialRegistry
+import ru.fornax.fornaxcitadel.paper.modules.BlockFinderService
 import ru.fornax.fornaxcitadel.paper.modules.acid.AcidRegistry
 import ru.fornax.fornaxcitadel.paper.modules.acid.AcidService
 import ru.fornax.fornaxcitadel.paper.modules.breaking.PaperBreakingService
@@ -33,20 +34,21 @@ class PaperGameplay(
     core: CoreGameplay,
     materials: MaterialRegistry,
     materialPlacement: MaterialPlacementService,
+    blockFinder: BlockFinderService,
     private val observation: ObservationService<Player>
 ) {
     private val definitions = core.definitions
     private val health = core.healthFacade
 
     val placement = PaperPlacementService(
-        plugin, actions, citadels, health, definitions, materials, settings.placement, messages
+        plugin, actions, citadels, health, definitions, materials, blockFinder, settings.placement, messages
     )
     val dismantle = PaperDismantleService(
-        plugin, citadels, health, definitions, materials, settings.dismantle
+        plugin, citadels, health, definitions, materials, blockFinder, settings.dismantle
     )
-    val repair = PaperRepairService(plugin.server, citadels, health, definitions, materials)
+    val repair = PaperRepairService(blockFinder, citadels, health, definitions, materials)
     val upgrade = PaperUpgradeService(
-        plugin, citadels, definitions, health, materials, settings.dismantle
+        plugin, citadels, definitions, health, materials, blockFinder, settings.dismantle
     )
     /** Register modifiers for ordinary player damage on the main thread. */
     val playerDamage = PlayerDamageModifierService()
@@ -55,7 +57,7 @@ class PaperGameplay(
     )
     val acid = AcidService(
         plugin, citadels, core.maturationFacade, definitions, materials,
-        materialPlacement, AcidRegistry(settings.acid)
+        materialPlacement, blockFinder, AcidRegistry(settings.acid)
     )
     private val explosion = PaperExplosionService(plugin, actions, citadels, settings.explosionPowers)
     private val environment = PaperEnvironmentService(plugin, citadels)

@@ -1,8 +1,6 @@
 package ru.fornax.fornaxcitadel.paper.modules.resolver
 
 import org.bukkit.Material
-import org.bukkit.Server
-import org.bukkit.World
 import org.bukkit.block.Block
 import org.bukkit.block.data.type.Bed
 import org.bukkit.block.data.type.Door
@@ -10,8 +8,7 @@ import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.resolver.CitadelResolver
 import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.paper.material.MaterialRegistry
-import ru.fornax.fornaxcitadel.paper.modules.ChunkLoadCheck
-import ru.fornax.fornaxcitadel.paper.modules.LoadedBlocks
+import ru.fornax.fornaxcitadel.paper.modules.BlockFinderService
 import java.util.Locale
 
 /**
@@ -20,17 +17,16 @@ import java.util.Locale
  * are read on every lookup, so providers registered after this service immediately take effect.
  */
 class MaterialPlacementService(
-    private val server: Server,
     private val materials: MaterialRegistry,
-    private val isChunkLoaded: ChunkLoadCheck
+    private val blockFinder: BlockFinderService
 ) : CitadelResolver {
     private val rules = mutableMapOf<Key, MaterialPlacementRule>()
     private val defaultRule = DefaultMaterialPlacementRule()
 
     init {
-        val doors = DoorMaterialPlacementRule(server, isChunkLoaded)
-        val beds = BedMaterialPlacementRule(server, isChunkLoaded)
-        val chests = ChestMaterialPlacementRule(server, isChunkLoaded)
+        val doors = DoorMaterialPlacementRule(blockFinder)
+        val beds = BedMaterialPlacementRule(blockFinder)
+        val chests = ChestMaterialPlacementRule(blockFinder)
         for (material in Material.entries) {
             if (material.isLegacy) continue
             val rule = when {
@@ -50,36 +46,33 @@ class MaterialPlacementService(
     fun getRule(material: Key): MaterialPlacementRule = rules[material] ?: defaultRule
 
     fun getRule(block: Block): MaterialPlacementRule {
-        requireAvailable(positionOf(block))
+        blockFinder.requireAvailable(positionOf(block))
         return materials.getTypeOrNull(block)?.getKey()?.let(::getRule) ?: defaultRule
     }
 
     /** Doors and beds break as one block. A double chest breaks one half at a time. */
     internal fun getDestructionPartner(block: Block): Block? {
         val related = getRule(block).getRelatedBlock(block) ?: return null
-        requireAvailable(positionOf(related))
+        blockFinder.requireAvailable(positionOf(related))
         return related.takeIf { block.blockData is Door || block.blockData is Bed }
     }
 
     override fun getResponsiblePosition(position: Position): Position {
-        val block = LoadedBlocks.findLoadedBlock(server, isChunkLoaded, position)
+        val block = blockFinder.findLoadedBlock(position)
         val responsible = getRule(block).getResponsibleBlock(block)
         val resolved = positionOf(responsible)
-        requireAvailable(resolved)
+        blockFinder.requireAvailable(resolved)
         return resolved
     }
 
     override fun getProtectionCandidates(position: Position): Sequence<Position> {
-        val block = LoadedBlocks.findLoadedBlock(server, isChunkLoaded, position)
+        val block = blockFinder.findLoadedBlock(position)
         return getRule(block).getProtectionCandidates(block).map { candidate ->
             val resolved = positionOf(candidate)
-            requireAvailable(resolved)
+            blockFinder.requireAvailable(resolved)
             resolved
         }
     }
-
-    private fun requireAvailable(position: Position): World =
-        LoadedBlocks.requireAvailable(server, isChunkLoaded, position)
 
     private fun positionOf(block: Block): Position =
         Position(block.world.uid, block.x, block.y, block.z)

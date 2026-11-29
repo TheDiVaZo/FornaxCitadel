@@ -11,10 +11,10 @@ import ru.fornax.fornaxcitadel.modules.upgrade.UpgradeAction
 import ru.fornax.fornaxcitadel.paper.material.MaterialRegistry
 import ru.fornax.fornaxcitadel.paper.material.consumeOneFromMainHand
 import ru.fornax.fornaxcitadel.paper.material.hasMaterial
+import ru.fornax.fornaxcitadel.paper.modules.BlockFinderService
 import ru.fornax.fornaxcitadel.paper.modules.breaking.citadelPosition
 import ru.fornax.fornaxcitadel.paper.modules.dismantle.DismantleSettings
 import ru.fornax.fornaxcitadel.paper.modules.dismantle.ReinforcementRefunds
-import ru.fornax.fornaxcitadel.paper.modules.findLoadedBlock
 import ru.fornax.fornaxcitadel.paper.modules.placement.findLoadedPlacementBlock
 import ru.fornax.fornaxcitadel.paper.modules.placement.isReinforceable
 import java.util.logging.Level
@@ -27,6 +27,7 @@ class PaperUpgradeService @JvmOverloads constructor(
     private val definitions: CitadelDefinitionRegistry,
     private val health: HealthFacade,
     private val materials: MaterialRegistry,
+    private val blockFinder: BlockFinderService,
     settings: DismantleSettings = DismantleSettings(),
     random: () -> Double = { Random.nextDouble() }
 ) : LifecycleService {
@@ -53,13 +54,13 @@ class PaperUpgradeService @JvmOverloads constructor(
         val held = player.inventory.itemInMainHand
         if (!held.hasMaterial()) return false
 
-        val responsible = plugin.server.findLoadedPlacementBlock(action.position, citadels) ?: return false
+        val responsible = blockFinder.findLoadedPlacementBlock(action.position, citadels) ?: return false
         if (!responsible.type.isReinforceable()) return false
         val responsiblePosition = responsible.citadelPosition()
-        if (action.position != responsiblePosition && plugin.server.findLoadedBlock(action.position)?.isEmpty != false) return false
+        if (action.position != responsiblePosition && blockFinder.findLoadedWorldBlock(action.position)?.isEmpty != false) return false
         val oldMaximum = health.maxHealth(citadel)
         val block = if (citadel.position == responsiblePosition) responsible
-            else plugin.server.findLoadedBlock(citadel.position)?.takeUnless { it.isEmpty } ?: return false
+            else blockFinder.findLoadedWorldBlock(citadel.position)?.takeUnless { it.isEmpty } ?: return false
         if (materials.getTypeOrNull(held)?.getKey() != itemKey) return false
         val currentHealth = health.currentHealth(citadel)
         val refundChance = refunds.chance(

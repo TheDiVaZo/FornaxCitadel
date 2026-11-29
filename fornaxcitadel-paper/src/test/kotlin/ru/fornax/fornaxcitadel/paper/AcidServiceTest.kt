@@ -674,7 +674,7 @@ internal fun withAcidService(
     check(f.acidService == null)
     val actions = ActionFacade(f.publisher)
     val service = AcidService(f.plugin, f.citadels, f.coreGameplay.maturationFacade, f.citadelTypes,
-        materials, f.materialPlacement, AcidRegistry(settings))
+        materials, f.materialPlacement, f.blockFinder, AcidRegistry(settings))
     PaperActionRegistration(f.plugin, PaperMessages.defaults(), actions, f.coreGameplay, f.citadels, f.placementService,
         f.dismantleService, f.repairService, f.upgradeService, service, true).register()
     service.enable()

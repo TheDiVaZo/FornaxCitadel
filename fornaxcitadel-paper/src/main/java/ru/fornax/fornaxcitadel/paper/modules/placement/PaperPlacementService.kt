@@ -21,6 +21,7 @@ import ru.fornax.fornaxcitadel.modules.upgrade.UpgradeAction
 import ru.fornax.fornaxcitadel.paper.config.PaperMessages
 import ru.fornax.fornaxcitadel.paper.material.MaterialRegistry
 import ru.fornax.fornaxcitadel.paper.material.consumeOneFromMainHand
+import ru.fornax.fornaxcitadel.paper.modules.BlockFinderService
 import ru.fornax.fornaxcitadel.paper.modules.supportsCitadelData
 import java.util.logging.Level
 
@@ -32,6 +33,7 @@ class PaperPlacementService @JvmOverloads constructor(
     private val health: HealthFacade,
     private val definitions: CitadelDefinitionRegistry,
     private val materials: MaterialRegistry,
+    blockFinder: BlockFinderService,
     settings: PlacementSettings = PlacementSettings(),
     private val messages: PaperMessages = PaperMessages.defaults()
 ) : LifecycleService {
@@ -39,7 +41,7 @@ class PaperPlacementService @JvmOverloads constructor(
     private var enabled = false
 
     internal val blockList = PlacementBlockListValidator(
-        plugin.server, materials, settings.listType, settings.blocks, citadels
+        blockFinder, materials, settings.listType, settings.blocks, citadels
     )
 
     override fun enable() {

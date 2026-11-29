@@ -23,6 +23,7 @@ import ru.fornax.fornaxcitadel.paper.config.PaperSettingsReader
 import ru.fornax.fornaxcitadel.paper.event.CitadelActionEventPublisher
 import ru.fornax.fornaxcitadel.paper.material.CombineMaterialRegistry
 import ru.fornax.fornaxcitadel.paper.material.MaterialFacade
+import ru.fornax.fornaxcitadel.paper.modules.BlockFinderService
 import ru.fornax.fornaxcitadel.paper.modules.chunks.PaperChunkService
 import ru.fornax.fornaxcitadel.paper.modules.observation.Full3DObservation
 import ru.fornax.fornaxcitadel.paper.modules.observation.PaperObservationService
@@ -67,11 +68,12 @@ class FornaxCitadel : JavaPlugin() {
             val storage = ChunkBackendLifecycleCoordinator(backend, scheduler, mapper, Executor { it.run() })
                 .also { citadelStorage = it }
             val manager = CitadelManager(storage, types)
+            val blockFinder = BlockFinderService(server, manager::isChunkLoaded)
             val materials = CombineMaterialRegistry()
-            val materialPlacement = MaterialPlacementService(server, materials, manager::isChunkLoaded)
+            val materialPlacement = MaterialPlacementService(materials, blockFinder)
             val actions = ActionFacade(CitadelActionEventPublisher(this))
             val citadels = CitadelFacade(manager, materialPlacement)
-            val coreGameplay = CoreGameplay(citadels, server::isReinforceable)
+            val coreGameplay = CoreGameplay(citadels, blockFinder::isReinforceable)
             settings.citadelTypes.register(coreGameplay)
             val chunks = PaperChunkService(this, manager, backend, settings.saveIntervalTicks).also { chunkService = it }
             val observation = ObservationService<Player>(manager, scheduler, settings.observation.intervalTicks) { failure ->
@@ -79,7 +81,7 @@ class FornaxCitadel : JavaPlugin() {
             }
             paperGameplay = PaperGameplay(
                 this, settings, messages, actions, citadels,
-                coreGameplay, materials, materialPlacement, observation
+                coreGameplay, materials, materialPlacement, blockFinder, observation
             )
             val observationSource = Full3DObservation(this, citadels, chunks,
                 settings.observation.full3D)

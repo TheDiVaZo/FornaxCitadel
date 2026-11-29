@@ -9,7 +9,7 @@ import ru.fornax.fornaxcitadel.core.lifecycle.LifecycleService
 import ru.fornax.fornaxcitadel.modules.dismantle.DismantleAction
 import ru.fornax.fornaxcitadel.modules.health.Health
 import ru.fornax.fornaxcitadel.paper.material.MaterialRegistry
-import ru.fornax.fornaxcitadel.paper.modules.findLoadedBlock
+import ru.fornax.fornaxcitadel.paper.modules.BlockFinderService
 import java.util.logging.Level
 import kotlin.random.Random
 
@@ -20,6 +20,7 @@ class PaperDismantleService @JvmOverloads constructor(
     private val health: HealthFacade,
     private val definitions: CitadelDefinitionRegistry,
     materials: MaterialRegistry,
+    private val blockFinder: BlockFinderService,
     settings: DismantleSettings = DismantleSettings(),
     random: () -> Double = { Random.nextDouble() }
 ) : LifecycleService {
@@ -39,7 +40,7 @@ class PaperDismantleService @JvmOverloads constructor(
         val position = action.position
         val citadel = citadels.findAvailableProtecting(position) ?: return false
         if (citadel.getComponent(CitadelOwner::class.java) == null) return false
-        val block = plugin.server.findLoadedBlock(position) ?: return false
+        val block = blockFinder.findLoadedWorldBlock(position) ?: return false
         if (block.isEmpty) return false
         val healthComponent = citadel.getComponent(Health::class.java)
         val maximum = health.maxHealth(citadel)

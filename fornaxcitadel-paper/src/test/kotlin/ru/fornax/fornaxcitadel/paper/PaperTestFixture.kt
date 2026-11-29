@@ -17,6 +17,7 @@ import org.bukkit.block.Container
 import org.bukkit.inventory.Inventory
 import ru.fornax.fornaxcitadel.paper.command.CitadelCommand
 import ru.fornax.fornaxcitadel.paper.config.PaperMessages
+import ru.fornax.fornaxcitadel.paper.modules.BlockFinderService
 import ru.fornax.fornaxcitadel.paper.modules.acid.AcidSettings
 import ru.fornax.fornaxcitadel.paper.modules.acid.AcidRegistry
 import ru.fornax.fornaxcitadel.paper.modules.acid.AcidService
@@ -278,16 +279,17 @@ internal class PaperTestFixture(
     val backend = MemoryBackend()
     val storage = ChunkBackendLifecycleCoordinator(backend, DirectScheduler, ChunkCordSnapshotMapper(types), Executor(Runnable::run))
     val manager = CitadelManager(storage, types)
+    val blockFinder = BlockFinderService(server, manager::isChunkLoaded)
     val materials = CombineMaterialRegistry()
-    val materialPlacement = MaterialPlacementService(server, materials, manager::isChunkLoaded)
+    val materialPlacement = MaterialPlacementService(materials, blockFinder)
     val actions = ActionFacade(publisher)
     val citadels = CitadelFacade(manager, if (resolveMaterials) materialPlacement else ExactTestCitadelResolver)
-    val coreGameplay = CoreGameplay(citadels, server::isReinforceable)
+    val coreGameplay = CoreGameplay(citadels, blockFinder::isReinforceable)
     val citadelTypes = coreGameplay.definitions
 
     val placementService = PaperPlacementService(
         plugin, actions, citadels, coreGameplay.healthFacade,
-        citadelTypes, materials, placementSettings, messages
+        citadelTypes, materials, blockFinder, placementSettings, messages
     )
     val materialFacade = MaterialFacade(materials, materialPlacement, placementService)
     val playerDamage = PlayerDamageModifierService()
@@ -310,14 +312,14 @@ internal class PaperTestFixture(
     }
     val dismantleService = PaperDismantleService(
         plugin, citadels, coreGameplay.healthFacade,
-        citadelTypes, serviceMaterials(dismantleMaterials), dismantleSettings, dismantleRandom
+        citadelTypes, serviceMaterials(dismantleMaterials), blockFinder, dismantleSettings, dismantleRandom
     )
     val repairService = PaperRepairService(
-        server, citadels, coreGameplay.healthFacade, citadelTypes, serviceMaterials(materials)
+        blockFinder, citadels, coreGameplay.healthFacade, citadelTypes, serviceMaterials(materials)
     )
     val upgradeService = PaperUpgradeService(
         plugin, citadels, coreGameplay.definitions, coreGameplay.healthFacade,
-        serviceMaterials(dismantleMaterials), dismantleSettings, dismantleRandom
+        serviceMaterials(dismantleMaterials), blockFinder, dismantleSettings, dismantleRandom
     )
     val breakingService = PaperBreakingService(
         plugin, actions, citadels, playerDamage, messages, creativeModeEnabled
@@ -325,7 +327,7 @@ internal class PaperTestFixture(
     val acidService = acidSettings?.let {
         AcidService(
             plugin, citadels, coreGameplay.maturationFacade,
-            citadelTypes, dismantleMaterials, materialPlacement, AcidRegistry(it)
+            citadelTypes, dismantleMaterials, materialPlacement, blockFinder, AcidRegistry(it)
         )
     }
     val explosionService = PaperExplosionService(

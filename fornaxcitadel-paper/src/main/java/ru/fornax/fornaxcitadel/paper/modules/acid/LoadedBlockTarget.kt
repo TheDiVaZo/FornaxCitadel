@@ -4,13 +4,12 @@ import org.bukkit.FluidCollisionMode
 import org.bukkit.block.Block
 import org.bukkit.entity.Player
 import ru.fornax.fornaxcitadel.core.citadel.Position
-import ru.fornax.fornaxcitadel.paper.modules.ChunkLoadCheck
-import ru.fornax.fornaxcitadel.paper.modules.LoadedBlocks
+import ru.fornax.fornaxcitadel.paper.modules.BlockFinderService
 import kotlin.math.floor
 
 /** Voxel traversal checks availability before Bukkit sees a position; it never requests a chunk. */
 internal object LoadedBlockTarget {
-    fun find(player: Player, distance: Int, isChunkLoaded: ChunkLoadCheck): Block? {
+    fun find(player: Player, distance: Int, blockFinder: BlockFinderService): Block? {
         val eye = player.eyeLocation
         val world = player.world
         val direction = eye.direction.normalize()
@@ -27,7 +26,7 @@ internal object LoadedBlockTarget {
         while (travelled <= distance) {
             val (x, y, z) = coordinates
             if (y !in world.minHeight until world.maxHeight || !Position.isSupported(x, y, z)) return null
-            LoadedBlocks.requireAvailable(world, isChunkLoaded, x, y, z)
+            blockFinder.requireAvailable(world, x, y, z)
             val block = world.getBlockAt(x, y, z)
             if (!block.isEmpty && block.rayTrace(eye, direction, distance.toDouble(), FluidCollisionMode.NEVER) != null) return block
             val axis = (0..2).minBy { next[it] }

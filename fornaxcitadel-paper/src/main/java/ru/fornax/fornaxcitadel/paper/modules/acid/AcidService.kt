@@ -14,8 +14,7 @@ import ru.fornax.fornaxcitadel.core.facade.ReadableHandle
 import ru.fornax.fornaxcitadel.core.lifecycle.LifecycleService
 import ru.fornax.fornaxcitadel.core.resolver.CitadelResolutionUnavailableException
 import ru.fornax.fornaxcitadel.paper.material.MaterialRegistry
-import ru.fornax.fornaxcitadel.paper.modules.ChunkLoadCheck
-import ru.fornax.fornaxcitadel.paper.modules.LoadedBlocks
+import ru.fornax.fornaxcitadel.paper.modules.BlockFinderService
 import ru.fornax.fornaxcitadel.paper.modules.resolver.MaterialPlacementService
 import java.util.UUID
 import java.util.logging.Level
@@ -28,17 +27,17 @@ class AcidService(
     private val definitions: CitadelDefinitionRegistry,
     private val materials: MaterialRegistry,
     private val placement: MaterialPlacementService,
+    private val blockFinder: BlockFinderService,
     val registry: AcidRegistry
 ) : LifecycleService {
     private var enabled = false
     private var busy = false
     private val activationEnabled get() = enabled && registry.settings.enabled
-    private val isChunkLoaded: ChunkLoadCheck = citadels::isChunkLoaded
-    private val multiplier = AcidMaturationMultiplier(registry, plugin.server, isChunkLoaded)
+    private val multiplier = AcidMaturationMultiplier(registry, blockFinder)
 
     fun findTarget(player: Player): Block? {
         check(plugin.server.isPrimaryThread) { "Acid lookup requires the main server thread" }
-        return LoadedBlockTarget.find(player, registry.settings.maxDistance, isChunkLoaded)
+        return LoadedBlockTarget.find(player, registry.settings.maxDistance, blockFinder)
     }
 
     override fun enable() {
@@ -94,12 +93,12 @@ class AcidService(
     private fun resolve(position: Position?): AcidBlock {
         if (!activationEnabled) fail(AcidFailure.DISABLED)
         if (position == null) fail(AcidFailure.NOT_FOUND)
-        val block = loadedBlock(position)
+        val block = blockFinder.findLoadedBlock(position)
         val citadel = citadels.findProtecting(position) ?: run {
             if (registry.isDisabled(block.type)) fail(AcidFailure.DISABLED)
             fail(if (registry.find(block.type) != null) AcidFailure.NOT_REINFORCED else AcidFailure.NOT_FOUND)
         }
-        val anchor = if (position == citadel.position) block else loadedBlock(citadel.position)
+        val anchor = if (position == citadel.position) block else blockFinder.findLoadedBlock(citadel.position)
         val type = registry.find(anchor.type) ?: fail(if (registry.isDisabled(anchor.type)) AcidFailure.DISABLED else AcidFailure.NOT_FOUND)
         return AcidBlock(anchor, citadel, type)
     }
@@ -108,7 +107,7 @@ class AcidService(
         val targets = mutableListOf<Target>()
         val seen = mutableSetOf(acid.citadel.runtimeId)
         for (face in FACES) {
-            val block = LoadedBlocks.findLoadedRelative(plugin.server, isChunkLoaded, acid.block, face) ?: continue
+            val block = blockFinder.findLoadedRelative(acid.block, face) ?: continue
             if (block.isEmpty) continue
             val reinforcements = reinforcementsAt(block)
             if (reinforcements.isEmpty() || reinforcements.keys.any { it in seen }) continue
@@ -129,9 +128,6 @@ class AcidService(
         }
         return reinforcements
     }
-
-    private fun loadedBlock(position: Position): Block =
-        LoadedBlocks.findLoadedBlock(plugin.server, isChunkLoaded, position)
 
     private inline fun <T> operation(onFailure: (AcidFailure) -> T, body: () -> T): T {
         if (!plugin.server.isPrimaryThread) return onFailure(AcidFailure.WRONG_THREAD)

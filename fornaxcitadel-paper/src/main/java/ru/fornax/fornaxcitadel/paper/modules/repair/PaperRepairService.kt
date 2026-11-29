@@ -1,6 +1,5 @@
 package ru.fornax.fornaxcitadel.paper.modules.repair
 
-import org.bukkit.Server
 import org.bukkit.entity.Player
 import ru.fornax.fornaxcitadel.core.citadel.CitadelDefinitionRegistry
 import ru.fornax.fornaxcitadel.core.citadel.CitadelOwner
@@ -12,11 +11,11 @@ import ru.fornax.fornaxcitadel.modules.repair.RepairAction
 import ru.fornax.fornaxcitadel.paper.material.MaterialRegistry
 import ru.fornax.fornaxcitadel.paper.material.consumeOneFromMainHand
 import ru.fornax.fornaxcitadel.paper.material.hasMaterial
-import ru.fornax.fornaxcitadel.paper.modules.findLoadedBlock
+import ru.fornax.fornaxcitadel.paper.modules.BlockFinderService
 
 /** Restores an authorized, owned reinforcement to its current maximum health. */
 class PaperRepairService(
-    private val server: Server,
+    private val blockFinder: BlockFinderService,
     private val citadels: CitadelFacade,
     private val health: HealthFacade,
     private val definitions: CitadelDefinitionRegistry,
@@ -33,10 +32,10 @@ class PaperRepairService(
 
     /** Applies an authorized request to the live reinforcement. */
     fun repair(player: Player, action: RepairAction): Boolean {
-        if (!enabled || !server.isPrimaryThread) return false
+        if (!enabled || !blockFinder.isPrimaryThread) return false
         val citadel = citadels.findAvailableProtecting(action.position) ?: return false
         if (citadel.getComponent(CitadelOwner::class.java) == null) return false
-        val block = server.findLoadedBlock(action.position) ?: return false
+        val block = blockFinder.findLoadedWorldBlock(action.position) ?: return false
         if (block.isEmpty) return false
         val currentHealth = citadel.getComponent(Health::class.java)?.health ?: return false
         if (!currentHealth.isFinite() || currentHealth < 0.0) return false

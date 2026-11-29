@@ -47,22 +47,22 @@ class PlacementValidationTest {
         val stone = fixture.block()
         val sand = fixture.block(3, 64, 2)
         fixture.material(Material.SAND, Position(fixture.worldId, 3, 64, 2))
-        val white = PlacementBlockListValidator(fixture.server, fixture.materials, BlockListType.WHITELIST, setOf(STONE))
-        val black = PlacementBlockListValidator(fixture.server, fixture.materials, BlockListType.BLACKLIST, setOf(STONE))
+        val white = PlacementBlockListValidator(fixture.blockFinder, fixture.materials, BlockListType.WHITELIST, setOf(STONE))
+        val black = PlacementBlockListValidator(fixture.blockFinder, fixture.materials, BlockListType.BLACKLIST, setOf(STONE))
 
         assertTrue(white.isAllowed(stone))
         assertFalse(white.isAllowed(sand))
         assertFalse(black.isAllowed(stone))
         assertTrue(black.isAllowed(sand))
-        assertFalse(PlacementBlockListValidator(fixture.server, fixture.materials,
+        assertFalse(PlacementBlockListValidator(fixture.blockFinder, fixture.materials,
             BlockListType.WHITELIST, emptySet()).isAllowed(stone))
-        assertTrue(PlacementBlockListValidator(fixture.server, fixture.materials,
+        assertTrue(PlacementBlockListValidator(fixture.blockFinder, fixture.materials,
             BlockListType.BLACKLIST, emptySet()).isAllowed(stone))
 
         val unresolved = TestMaterialRegistry()
-        assertFalse(PlacementBlockListValidator(fixture.server, unresolved,
+        assertFalse(PlacementBlockListValidator(fixture.blockFinder, unresolved,
             BlockListType.WHITELIST, setOf(STONE)).isAllowed(stone))
-        assertTrue(PlacementBlockListValidator(fixture.server, unresolved,
+        assertTrue(PlacementBlockListValidator(fixture.blockFinder, unresolved,
             BlockListType.BLACKLIST, setOf(STONE)).isAllowed(stone))
     }
 
@@ -77,13 +77,13 @@ class PlacementValidationTest {
 
         assertTrue(fixture.materials.register("thirdparty", TestMaterialRegistry(custom)))
 
-        assertTrue(PlacementBlockListValidator(fixture.server, fixture.materials,
+        assertTrue(PlacementBlockListValidator(fixture.blockFinder, fixture.materials,
             BlockListType.WHITELIST, setOf(customKey)).isAllowed(fixture.block()))
-        assertFalse(PlacementBlockListValidator(fixture.server, fixture.materials,
+        assertFalse(PlacementBlockListValidator(fixture.blockFinder, fixture.materials,
             BlockListType.WHITELIST, setOf(STONE)).isAllowed(fixture.block()))
-        assertTrue(PlacementBlockListValidator(fixture.server, fixture.materials,
+        assertTrue(PlacementBlockListValidator(fixture.blockFinder, fixture.materials,
             BlockListType.BLACKLIST, setOf(STONE)).isAllowed(fixture.block()))
-        assertFalse(PlacementBlockListValidator(fixture.server, fixture.materials,
+        assertFalse(PlacementBlockListValidator(fixture.blockFinder, fixture.materials,
             BlockListType.BLACKLIST, setOf(customKey)).isAllowed(fixture.block()))
         assertTrue(fixture.actions.runAction(fixture.installer.player, action).isSuccess)
         assertNotNull(fixture.manager.findCitadel(fixture.worldId, 1, 64, 2))
@@ -128,7 +128,7 @@ class PlacementValidationTest {
     @Test
     fun `missing blocks provide no policy vote and fail placement without loading chunks`() {
         val fixture = PaperTestFixture()
-        val validator = PlacementBlockListValidator(fixture.server, fixture.materials, BlockListType.WHITELIST, setOf(STONE))
+        val validator = PlacementBlockListValidator(fixture.blockFinder, fixture.materials, BlockListType.WHITELIST, setOf(STONE))
         fun checkUnavailable(position: Position = fixture.position) {
             val action = fixture.placeAction(position)
             assertEquals(Vote.ABSTAIN, validator.handle(fixture.installer.player, action))
