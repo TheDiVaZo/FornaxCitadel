@@ -10,7 +10,7 @@ import org.bukkit.block.Block
 import org.bukkit.inventory.ItemStack
 import ru.fornax.fornaxcitadel.core.citadel.CitadelKind
 import ru.fornax.fornaxcitadel.core.citadel.CitadelOwner
-import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
+import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.modules.dismantle.DismantleAction
 import ru.fornax.fornaxcitadel.modules.health.DamageAction
@@ -248,7 +248,7 @@ class PaperDismantleServiceTest {
         }
     }
 
-    private fun PaperTestFixture.action(position: CitadelPosition = this.position) =
+    private fun PaperTestFixture.action(position: Position = this.position) =
         DismantleAction(position)
 
     private fun PaperTestFixture.placeWithItem(key: Key?) {

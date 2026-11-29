@@ -17,7 +17,7 @@ import org.bukkit.event.world.ChunkUnloadEvent
 import org.bukkit.event.world.WorldUnloadEvent
 import ru.fornax.fornaxcitadel.addon.CoreGameplay
 import ru.fornax.fornaxcitadel.core.citadel.CitadelDefinition
-import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
+import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.component.TypeManager
 import ru.fornax.fornaxcitadel.core.facade.ReadableHandle
 import ru.fornax.fornaxcitadel.core.facade.ActionFacade
@@ -250,7 +250,7 @@ class PaperFull3DObservationTest {
                 Full3DObservationSettings(0, 0))
             try {
                 val (lower, upper) = paper.door(y = 79)
-                val publications = mutableListOf<Set<CitadelPosition>>()
+                val publications = mutableListOf<Set<Position>>()
                 provider.observe(paper.installer.player, ObservationPublisher { handles ->
                     publications.add(handles.map { it.position }.toSet())
                 })
@@ -271,8 +271,8 @@ class PaperFull3DObservationTest {
     fun `placement from publication callback in the newly entered cell triggers another refresh`() {
         Fixture(Full3DObservationSettings(0, 0)).use { fixture ->
             val existing = fixture.place(16, 64, 0)
-            val added = CitadelPosition(fixture.paper.worldId, 17, 64, 0)
-            val publications = mutableListOf<Set<CitadelPosition>>()
+            val added = Position(fixture.paper.worldId, 17, 64, 0)
+            val publications = mutableListOf<Set<Position>>()
             var placed = false
             fixture.provider.observe(fixture.paper.installer.player, ObservationPublisher { handles ->
                 val positions = handles.map { it.position }.toSet()
@@ -357,8 +357,8 @@ class PaperFull3DObservationTest {
     @Test
     fun `subscribers share listeners and last close cancels work across reuse`() {
         Fixture(Full3DObservationSettings(0, 0)).use { fixture ->
-            val first = mutableListOf<Set<CitadelPosition>>()
-            val second = mutableListOf<Set<CitadelPosition>>()
+            val first = mutableListOf<Set<Position>>()
+            val second = mutableListOf<Set<Position>>()
             val a = fixture.provider.observe(fixture.paper.installer.player, fixture.capture(first))
             val b = fixture.provider.observe(fixture.paper.stranger.player, fixture.capture(second))
             assertEquals(1, fixture.paper.listenerRegistrations.size)
@@ -484,9 +484,9 @@ class PaperFull3DObservationTest {
             manager.loadChunk(paper.worldId, 0, 0).join()
         }
 
-        fun place(x: Int, y: Int, z: Int, world: UUID = paper.worldId): CitadelPosition {
+        fun place(x: Int, y: Int, z: Int, world: UUID = paper.worldId): Position {
             manager.loadChunk(world, x shr 4, z shr 4).join()
-            val position = CitadelPosition(world, x, y, z)
+            val position = Position(world, x, y, z)
             // Use the core action pipeline without requiring Bukkit chunks for observation fixtures.
             withoutRecordingQueries {
                 assertTrue(actions.runAction(SystemSource, PlaceAction(position, PaperCitadelTypes.REINFORCED)).isSuccess)
@@ -494,11 +494,11 @@ class PaperFull3DObservationTest {
             return position
         }
 
-        fun remove(position: CitadelPosition) = withoutRecordingQueries {
+        fun remove(position: Position) = withoutRecordingQueries {
             assertTrue(actions.runAction(SystemSource, RemoveAction(position)).isSuccess)
         }
 
-        fun placeDirect(position: CitadelPosition) = withoutRecordingQueries {
+        fun placeDirect(position: Position) = withoutRecordingQueries {
             assertTrue(coreGameplay.place.place(PlaceAction(position, PaperCitadelTypes.REINFORCED), null))
         }
 
@@ -511,11 +511,11 @@ class PaperFull3DObservationTest {
             }
         }
 
-        fun capture(target: MutableList<Set<CitadelPosition>>) = ObservationPublisher { citadels ->
+        fun capture(target: MutableList<Set<Position>>) = ObservationPublisher { citadels ->
             target.add(citadels.map { it.position }.toSet())
         }
 
-        fun observe(): MutableList<Set<CitadelPosition>> = mutableListOf<Set<CitadelPosition>>().also {
+        fun observe(): MutableList<Set<Position>> = mutableListOf<Set<Position>>().also {
             subscriptions.add(provider.observe(paper.installer.player, capture(it)))
         }
 

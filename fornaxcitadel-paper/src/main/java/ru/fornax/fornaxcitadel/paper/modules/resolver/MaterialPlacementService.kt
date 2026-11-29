@@ -6,7 +6,7 @@ import org.bukkit.World
 import org.bukkit.block.Block
 import org.bukkit.block.data.type.Bed
 import org.bukkit.block.data.type.Door
-import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
+import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.resolver.CitadelResolver
 import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.paper.material.MaterialRegistry
@@ -61,7 +61,7 @@ class MaterialPlacementService(
         return related.takeIf { block.blockData is Door || block.blockData is Bed }
     }
 
-    override fun getResponsiblePosition(position: CitadelPosition): CitadelPosition {
+    override fun getResponsiblePosition(position: Position): Position {
         val block = LoadedBlocks.findLoadedBlock(server, isChunkLoaded, position)
         val responsible = getRule(block).getResponsibleBlock(block)
         val resolved = positionOf(responsible)
@@ -69,7 +69,7 @@ class MaterialPlacementService(
         return resolved
     }
 
-    override fun getProtectionCandidates(position: CitadelPosition): Sequence<CitadelPosition> {
+    override fun getProtectionCandidates(position: Position): Sequence<Position> {
         val block = LoadedBlocks.findLoadedBlock(server, isChunkLoaded, position)
         return getRule(block).getProtectionCandidates(block).map { candidate ->
             val resolved = positionOf(candidate)
@@ -78,9 +78,9 @@ class MaterialPlacementService(
         }
     }
 
-    private fun requireAvailable(position: CitadelPosition): World =
+    private fun requireAvailable(position: Position): World =
         LoadedBlocks.requireAvailable(server, isChunkLoaded, position)
 
-    private fun positionOf(block: Block): CitadelPosition =
-        CitadelPosition(block.world.uid, block.x, block.y, block.z)
+    private fun positionOf(block: Block): Position =
+        Position(block.world.uid, block.x, block.y, block.z)
 }

@@ -6,7 +6,7 @@ import org.bukkit.entity.Player
 import org.bukkit.plugin.Plugin
 import ru.fornax.fornaxcitadel.core.citadel.CitadelDefinitionRegistry
 import ru.fornax.fornaxcitadel.core.citadel.CitadelOwner
-import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
+import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.facade.CitadelFacade
 import ru.fornax.fornaxcitadel.core.facade.CitadelHandle
 import ru.fornax.fornaxcitadel.core.facade.MaturationFacade
@@ -61,7 +61,7 @@ class AcidService(
     }
 
     /** Activates an authorized source and returns the reason if activation failed. */
-    internal fun execute(position: CitadelPosition): AcidFailure? = operation({ it }) {
+    internal fun execute(position: Position): AcidFailure? = operation({ it }) {
         val acid = resolve(position)
         if (!maturation.isMature(acid.citadel)) fail(AcidFailure.IMMATURE)
         val selected = candidates(acid).take(acid.type.maxTargets)
@@ -91,7 +91,7 @@ class AcidService(
         return true
     }
 
-    private fun resolve(position: CitadelPosition?): AcidBlock {
+    private fun resolve(position: Position?): AcidBlock {
         if (!activationEnabled) fail(AcidFailure.DISABLED)
         if (position == null) fail(AcidFailure.NOT_FOUND)
         val block = loadedBlock(position)
@@ -130,7 +130,7 @@ class AcidService(
         return reinforcements
     }
 
-    private fun loadedBlock(position: CitadelPosition): Block =
+    private fun loadedBlock(position: Position): Block =
         LoadedBlocks.findLoadedBlock(plugin.server, isChunkLoaded, position)
 
     private inline fun <T> operation(onFailure: (AcidFailure) -> T, body: () -> T): T {
@@ -154,7 +154,7 @@ class AcidService(
 
     companion object {
         private val FACES = listOf(BlockFace.UP, BlockFace.DOWN, BlockFace.NORTH, BlockFace.SOUTH, BlockFace.EAST, BlockFace.WEST)
-        private fun position(block: Block) = CitadelPosition(block.world.uid, block.x, block.y, block.z)
+        private fun position(block: Block) = Position(block.world.uid, block.x, block.y, block.z)
     }
 }
 

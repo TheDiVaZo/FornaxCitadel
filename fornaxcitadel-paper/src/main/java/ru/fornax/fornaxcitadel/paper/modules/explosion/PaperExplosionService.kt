@@ -9,7 +9,7 @@ import org.bukkit.entity.Entity
 import org.bukkit.event.HandlerList
 import org.bukkit.plugin.Plugin
 import org.bukkit.scheduler.BukkitTask
-import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
+import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.facade.ActionFacade
 import ru.fornax.fornaxcitadel.core.facade.CitadelFacade
 import ru.fornax.fornaxcitadel.core.facade.ReadableHandle
@@ -92,7 +92,7 @@ class PaperExplosionService @JvmOverloads constructor(
     }
 
     private fun damageBlocks(blocks: MutableList<Block>, sourceFactory: () -> ExplosionSource) {
-        val targets = linkedMapOf<CitadelPosition, ExplosionTarget>()
+        val targets = linkedMapOf<Position, ExplosionTarget>()
         val iterator = blocks.iterator()
         while (iterator.hasNext()) {
             val block = iterator.next()
@@ -102,7 +102,7 @@ class PaperExplosionService @JvmOverloads constructor(
                 iterator.remove()
                 continue
             }
-            val originalPosition = CitadelPosition(world, block.x, block.y, block.z)
+            val originalPosition = Position(world, block.x, block.y, block.z)
             try {
                 val citadel = citadels.findProtecting(originalPosition) ?: continue
                 iterator.remove()
@@ -162,12 +162,12 @@ class PaperExplosionService @JvmOverloads constructor(
 
     private fun removeAt(location: Location) {
         val world = location.world?.uid ?: return
-        val position = CitadelPosition(world, location.blockX, location.blockY, location.blockZ)
+        val position = Position(world, location.blockX, location.blockY, location.blockZ)
         val citadel = citadels.findExact(position) ?: return
         citadels.removeCitadel(citadel)
     }
 
-    private class ExplosionTarget(val citadel: ReadableHandle, val originalPosition: CitadelPosition) {
+    private class ExplosionTarget(val citadel: ReadableHandle, val originalPosition: Position) {
         val blocks = mutableListOf<Block>()
     }
 

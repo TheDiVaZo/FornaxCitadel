@@ -14,7 +14,7 @@ import org.bukkit.event.block.BlockBreakEvent
 import org.bukkit.event.block.BlockExplodeEvent
 import org.bukkit.event.entity.EntityExplodeEvent
 import org.bukkit.event.entity.ExplosionPrimeEvent
-import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
+import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.storage.WXZCord
 import ru.fornax.fornaxcitadel.core.systems.dispatcher.Action
 import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler.Result as Vote
@@ -522,6 +522,6 @@ class PaperExplosionListenerTest {
 
     private fun PaperTestFixture.placeAt(block: Block) {
         // Source cleanup also covers old data on beds/anchors, outside today's placement allowlist.
-        assertTrue(coreGameplay.place.place(PlaceAction(CitadelPosition(worldId, block.x, block.y, block.z), PaperCitadelTypes.REINFORCED), installer.id))
+        assertTrue(coreGameplay.place.place(PlaceAction(Position(worldId, block.x, block.y, block.z), PaperCitadelTypes.REINFORCED), installer.id))
     }
 }

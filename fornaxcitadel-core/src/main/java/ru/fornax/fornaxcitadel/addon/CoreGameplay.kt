@@ -4,7 +4,7 @@ import ru.fornax.fornaxcitadel.core.citadel.CitadelDefinition
 import ru.fornax.fornaxcitadel.core.citadel.CitadelDefinitionRegistry
 import ru.fornax.fornaxcitadel.core.citadel.CitadelKind
 import ru.fornax.fornaxcitadel.core.citadel.CitadelOwner
-import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
+import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.facade.ActionFacade
 import ru.fornax.fornaxcitadel.core.facade.CitadelFacade
 import ru.fornax.fornaxcitadel.core.facade.HealthFacade
@@ -32,7 +32,7 @@ import java.util.UUID
 /** Registers the persisted core types at construction, before the first chunk is loaded. */
 class CoreGameplay @JvmOverloads constructor(
     citadelFacade: CitadelFacade,
-    canReinforce: (CitadelPosition) -> Boolean = { true }
+    canReinforce: (Position) -> Boolean = { true }
 ) {
     val definitions = CitadelDefinitionRegistry()
 

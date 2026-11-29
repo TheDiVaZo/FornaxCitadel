@@ -2,7 +2,7 @@ package ru.fornax.fornaxcitadel.paper;
 
 import org.bukkit.entity.Player;
 import org.junit.jupiter.api.Test;
-import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition;
+import ru.fornax.fornaxcitadel.core.citadel.Position;
 import ru.fornax.fornaxcitadel.core.facade.ActionFacade;
 import ru.fornax.fornaxcitadel.core.systems.dispatcher.Action;
 import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler.Result;
@@ -22,7 +22,7 @@ import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 class AddonActionApiTest {
-    private record SetWaypoint(CitadelPosition position) implements Action {
+    private record SetWaypoint(Position position) implements Action {
         private static final Key KEY = new Key("waypoints", "set");
 
         @Override
@@ -35,7 +35,7 @@ class AddonActionApiTest {
             ActionFacade actions = fixture.getActions();
             Player owner = fixture.getInstaller().getPlayer();
             SetWaypoint request = new SetWaypoint(fixture.getPosition());
-            Map<UUID, CitadelPosition> waypoints = new HashMap<>();
+            Map<UUID, Position> waypoints = new HashMap<>();
             Executor<Player, SetWaypoint> executor = (player, action) -> {
                 waypoints.put(player.getUniqueId(), action.position());
                 return true;

@@ -5,7 +5,7 @@ import ru.fornax.fornaxcitadel.core.storage.ChunkCord
 import java.util.UUID
 
 /** Immutable global block coordinates. Storage bounds are checked when accessing a chunk. */
-data class CitadelPosition(
+data class Position(
     override val world: UUID,
     override val x: Int,
     override val y: Int,

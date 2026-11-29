@@ -1,6 +1,6 @@
 package ru.fornax.fornaxcitadel.core.systems.observation
 
-import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
+import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.citadel.MutableCitadelDraft
 import ru.fornax.fornaxcitadel.core.component.Component
 import ru.fornax.fornaxcitadel.testing.ReadableTestValue
@@ -303,7 +303,7 @@ class ObservationReentrancyTest {
         }
 
         fun create(x: Int): CitadelHandle {
-            val draft = MutableCitadelDraft(CitadelPosition(WORLD, x, 0, 0))
+            val draft = MutableCitadelDraft(Position(WORLD, x, 0, 0))
             draft.addComponent(ValueComponent::class.java, ValueComponent(x))
             manager.createCitadel(draft)
             return checkNotNull(manager.findCitadel(WORLD, x, 0, 0))

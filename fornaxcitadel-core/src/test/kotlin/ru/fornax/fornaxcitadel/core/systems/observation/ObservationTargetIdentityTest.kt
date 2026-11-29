@@ -1,6 +1,6 @@
 package ru.fornax.fornaxcitadel.core.systems.observation
 
-import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
+import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.citadel.MutableCitadelDraft
 import ru.fornax.fornaxcitadel.core.component.Component
 import ru.fornax.fornaxcitadel.core.component.ReadableComponent
@@ -145,7 +145,7 @@ class ObservationTargetIdentityTest {
         }
 
         fun create(): CitadelHandle {
-            val draft = MutableCitadelDraft(CitadelPosition(WORLD, 2, 64, 3))
+            val draft = MutableCitadelDraft(Position(WORLD, 2, 64, 3))
             draft.addComponent(ValueComponent::class.java, ValueComponent())
             manager.createCitadel(draft)
             return find()

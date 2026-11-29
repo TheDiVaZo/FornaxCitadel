@@ -8,7 +8,7 @@ import ru.fornax.fornaxcitadel.core.resolver.ExactPositionResolver
 import ru.fornax.fornaxcitadel.core.citadel.CitadelDefinition
 import ru.fornax.fornaxcitadel.core.citadel.CitadelDraft
 import ru.fornax.fornaxcitadel.core.citadel.CitadelKind
-import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
+import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.citadel.MutableCitadelDraft
 import ru.fornax.fornaxcitadel.core.component.Component
 import ru.fornax.fornaxcitadel.core.component.ReadableComponent
@@ -170,7 +170,7 @@ class CitadelFacadeTest {
     @Test
     fun `raw placement damage and removal resolve protection without rewriting actions`() {
         Fixture().use { fixture ->
-            val initialized = mutableListOf<CitadelPosition>()
+            val initialized = mutableListOf<Position>()
             val placed = mutableListOf<PlaceAction>()
             fixture.addon.health.registerDefinition(CUSTOM_TYPE, HealthDefinition(100.0))
             fixture.addon.registerDefinition(CitadelDefinition(CUSTOM_TYPE, listOf(
@@ -272,12 +272,12 @@ class CitadelFacadeTest {
         var target = BOTTOM
         var responsibleLookups = 0
         private val resolver = object : CitadelResolver {
-            override fun getResponsiblePosition(position: CitadelPosition): CitadelPosition {
+            override fun getResponsiblePosition(position: Position): Position {
                 responsibleLookups++
                 return if (position == TOP) target else position
             }
 
-            override fun getProtectionCandidates(position: CitadelPosition): Sequence<CitadelPosition> =
+            override fun getProtectionCandidates(position: Position): Sequence<Position> =
                 when (position) {
                     TOP -> sequenceOf(position, target)
                     target -> sequenceOf(position, TOP)
@@ -308,7 +308,7 @@ class CitadelFacadeTest {
             HealthInitializer(addon.healthFacade).initialize(draft)
         }
 
-        fun createExact(position: CitadelPosition, type: Key = TYPE): CitadelHandle {
+        fun createExact(position: Position, type: Key = TYPE): CitadelHandle {
             val draft = MutableCitadelDraft(position)
             draft.addComponent(CitadelKind::class.java, CitadelKind(type))
             HealthInitializer(addon.healthFacade).initialize(draft)
@@ -316,10 +316,10 @@ class CitadelFacadeTest {
             return assertNotNull(exact(position))
         }
 
-        fun exact(position: CitadelPosition): CitadelHandle? =
+        fun exact(position: Position): CitadelHandle? =
             manager.findCitadel(position.world, position.x, position.y, position.z)
 
-        fun health(position: CitadelPosition): Double =
+        fun health(position: Position): Double =
             assertNotNull(assertNotNull(exact(position)).getComponent(Health::class.java)).health
 
         fun chunk() = assertNotNull(storage.getIfChunkLoaded(WXZCord(WORLD, 0, 0)))
@@ -344,9 +344,9 @@ class CitadelFacadeTest {
 
     private companion object {
         val WORLD = UUID(1L, 2L)
-        val TOP = CitadelPosition(WORLD, 1, 65, 2)
-        val BOTTOM = CitadelPosition(WORLD, 1, 64, 2)
-        val OTHER_CHUNK = CitadelPosition(WORLD, 16, 64, 2)
+        val TOP = Position(WORLD, 1, 65, 2)
+        val BOTTOM = Position(WORLD, 1, 64, 2)
+        val OTHER_CHUNK = Position(WORLD, 16, 64, 2)
         val TYPE = Key("test", "reinforced")
         val CUSTOM_TYPE = Key("test", "initialized")
         val BLOCKED_TYPE = Key("test", "invulnerable")

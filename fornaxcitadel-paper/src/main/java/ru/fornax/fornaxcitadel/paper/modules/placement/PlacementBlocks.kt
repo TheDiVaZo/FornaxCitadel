@@ -3,7 +3,7 @@ package ru.fornax.fornaxcitadel.paper.modules.placement
 import org.bukkit.Server
 import org.bukkit.Material
 import org.bukkit.block.Block
-import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
+import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.facade.ReadableCitadelFacade
 import ru.fornax.fornaxcitadel.core.resolver.CitadelResolutionUnavailableException
 import ru.fornax.fornaxcitadel.paper.modules.findLoadedBlock
@@ -13,10 +13,10 @@ internal fun Material.isReinforceable(): Boolean =
     isBlock && isSolid && this != Material.PISTON && this != Material.STICKY_PISTON &&
         this != Material.PISTON_HEAD && this != Material.MOVING_PISTON
 
-internal fun Server.isReinforceable(position: CitadelPosition): Boolean =
+internal fun Server.isReinforceable(position: Position): Boolean =
     isPrimaryThread && findLoadedBlock(position)?.type?.isReinforceable() == true
 
-internal fun Server.findLoadedPlacementBlock(target: CitadelPosition, citadels: ReadableCitadelFacade?): Block? {
+internal fun Server.findLoadedPlacementBlock(target: Position, citadels: ReadableCitadelFacade?): Block? {
     if (!isPrimaryThread) return null
     val position = try {
         citadels?.getResponsiblePosition(target) ?: target

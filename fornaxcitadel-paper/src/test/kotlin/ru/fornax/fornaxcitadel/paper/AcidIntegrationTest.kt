@@ -8,7 +8,7 @@ import org.bukkit.block.data.type.Chest
 import org.bukkit.command.Command
 import org.bukkit.command.CommandSender
 import org.bukkit.entity.Player
-import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
+import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.facade.ReadableCitadelFacade
 import ru.fornax.fornaxcitadel.core.systems.dispatcher.Action
 import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler.Result as Vote
@@ -77,7 +77,7 @@ class AcidIntegrationTest {
         val anchor = assertNotNull(f.citadels.findProtecting(f.position))
         val clicked = f.position.copy(world = UUID(9L, 10L))
         val citadels = object : ReadableCitadelFacade by f.citadels {
-            override fun findProtecting(position: CitadelPosition) = anchor.takeIf { position == clicked }
+            override fun findProtecting(position: Position) = anchor.takeIf { position == clicked }
         }
         val handler = AcidActionHandler(f.plugin.server, citadels, PaperMessages.defaults())
         val action = AcidAction(clicked)

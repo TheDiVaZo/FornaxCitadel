@@ -7,7 +7,7 @@ import ru.fornax.fornaxcitadel.core.citadel.CitadelDefinition
 import ru.fornax.fornaxcitadel.core.citadel.CitadelInitializer
 import ru.fornax.fornaxcitadel.core.citadel.CitadelKind
 import ru.fornax.fornaxcitadel.core.citadel.CitadelOwner
-import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
+import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.component.TypeManager
 import ru.fornax.fornaxcitadel.core.facade.CitadelHandle
 import ru.fornax.fornaxcitadel.core.facade.CitadelManager
@@ -209,13 +209,13 @@ class PlacementMetadataTest {
             manager.loadChunk(WORLD, 0, 0).join()
         }
 
-        fun place(source: NamedSource = SOURCE, position: CitadelPosition = POSITION) =
+        fun place(source: NamedSource = SOURCE, position: Position = POSITION) =
             actions.execute(NamedSource::class.java, source, PlaceAction(position, TYPE))
 
-        fun find(position: CitadelPosition = POSITION) =
+        fun find(position: Position = POSITION) =
             manager.findCitadel(position.world, position.x, position.y, position.z)
 
-        fun handle(position: CitadelPosition = POSITION) = assertNotNull(find(position))
+        fun handle(position: Position = POSITION) = assertNotNull(find(position))
         fun chunk() = assertNotNull(storage.getIfChunkLoaded(CHUNK))
 
         fun save() = manager.saveAll().join()
@@ -252,7 +252,7 @@ class PlacementMetadataTest {
     private companion object {
         val WORLD = UUID(1L, 2L)
         val CHUNK = WXZCord(WORLD, 0, 0)
-        val POSITION = CitadelPosition(WORLD, 1, 64, 2)
+        val POSITION = Position(WORLD, 1, 64, 2)
         val PLAYER = UUID(3L, 4L)
         val SOURCE = NamedSource(Key("test", "player"), PLAYER)
         val TYPE = Key("test", "reinforcement")

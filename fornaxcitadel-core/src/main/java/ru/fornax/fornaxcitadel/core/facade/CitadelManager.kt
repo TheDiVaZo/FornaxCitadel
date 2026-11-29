@@ -1,6 +1,6 @@
 package ru.fornax.fornaxcitadel.core.facade
 
-import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
+import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.citadel.MutableCitadelDraft
 import ru.fornax.fornaxcitadel.core.component.Component
 import ru.fornax.fornaxcitadel.core.component.ComponentType
@@ -68,7 +68,7 @@ class CitadelManager(
     fun findCitadel(world: UUID, x: Int, y: Int, z: Int): CitadelHandle? {
         val chunk = findChunk(world, x, y, z) ?: return null
         val entity = chunk.getCitadel(x and 15, y, z and 15) ?: return null
-        return CitadelHandle(this, CitadelPosition(world, x, y, z), entity.id)
+        return CitadelHandle(this, Position(world, x, y, z), entity.id)
     }
 
     /**
@@ -98,7 +98,7 @@ class CitadelManager(
         val baseX = chunkX shl 4
         val baseZ = chunkZ shl 4
         chunk.forEachCitadelInYRange(minY, maxY) { x, y, z, entity ->
-            action(CitadelHandle(this, CitadelPosition(world, baseX + x, y, baseZ + z), entity.id))
+            action(CitadelHandle(this, Position(world, baseX + x, y, baseZ + z), entity.id))
         }
     }
 

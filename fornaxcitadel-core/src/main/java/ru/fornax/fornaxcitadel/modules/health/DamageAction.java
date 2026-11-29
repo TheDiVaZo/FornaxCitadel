@@ -1,7 +1,7 @@
 package ru.fornax.fornaxcitadel.modules.health;
 
 import org.jetbrains.annotations.NotNull;
-import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition;
+import ru.fornax.fornaxcitadel.core.citadel.Position;
 import ru.fornax.fornaxcitadel.core.systems.dispatcher.CitadelAction;
 import ru.fornax.fornaxcitadel.core.util.Key;
 
@@ -18,15 +18,15 @@ public final class DamageAction implements CitadelAction {
      */
     public enum Mode { DAMAGE, DESTROY }
 
-    private final CitadelPosition position;
+    private final Position position;
     private final double damage;
     private final Mode mode;
 
-    public DamageAction(@NotNull CitadelPosition position, double damage) {
+    public DamageAction(@NotNull Position position, double damage) {
         this(position, damage, Mode.DAMAGE);
     }
 
-    public DamageAction(@NotNull CitadelPosition position,
+    public DamageAction(@NotNull Position position,
                         double damage, @NotNull Mode mode) {
         this.position = Objects.requireNonNull(position, "position");
         if (!Double.isFinite(damage) || damage < 0.0) {
@@ -37,7 +37,7 @@ public final class DamageAction implements CitadelAction {
     }
 
     public DamageAction(@NotNull UUID citadelW, int citadelX, int citadelY, int citadelZ, double damage) {
-        this(new CitadelPosition(citadelW, citadelX, citadelY, citadelZ), damage);
+        this(new Position(citadelW, citadelX, citadelY, citadelZ), damage);
     }
 
     @Override
@@ -46,7 +46,7 @@ public final class DamageAction implements CitadelAction {
     }
 
     @Override
-    public @NotNull CitadelPosition getPosition() {
+    public @NotNull Position getPosition() {
         return position;
     }
 

@@ -1,6 +1,6 @@
 package ru.fornax.fornaxcitadel.core.systems.observation
 
-import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
+import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.citadel.MutableCitadelDraft
 import ru.fornax.fornaxcitadel.core.component.Component
 import ru.fornax.fornaxcitadel.testing.ReadableTestValue
@@ -334,7 +334,7 @@ class ObservationRequirementsTest {
 
         fun create(primary: Primary? = Primary(), secondary: Secondary? = Secondary(), extra: Extra? = null): CitadelHandle {
             val x = nextX++
-            val draft = MutableCitadelDraft(CitadelPosition(WORLD, x, 0, 0))
+            val draft = MutableCitadelDraft(Position(WORLD, x, 0, 0))
             primary?.let { draft.addComponent(Primary::class.java, it) }
             secondary?.let { draft.addComponent(Secondary::class.java, it) }
             extra?.let { draft.addComponent(Extra::class.java, it) }

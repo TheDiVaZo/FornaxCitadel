@@ -7,7 +7,7 @@ import org.bukkit.event.HandlerList
 import ru.fornax.fornaxcitadel.core.facade.ActionFacade
 import ru.fornax.fornaxcitadel.core.facade.CitadelFacade
 import org.bukkit.plugin.Plugin
-import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
+import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.resolver.CitadelResolutionUnavailableException
 import ru.fornax.fornaxcitadel.core.lifecycle.LifecycleService
 import ru.fornax.fornaxcitadel.modules.health.DamageAction
@@ -52,7 +52,7 @@ class PaperBreakingService @JvmOverloads constructor(
                 messages.sendGameplay(player, "breaking.chunk-unavailable")
                 return false
             }
-            citadels.findProtecting(CitadelPosition(block.world.uid, block.x, block.y, block.z))
+            citadels.findProtecting(Position(block.world.uid, block.x, block.y, block.z))
             true
         } catch (_: CitadelResolutionUnavailableException) {
             messages.sendGameplay(player, "breaking.chunk-unavailable")
@@ -72,7 +72,7 @@ class PaperBreakingService @JvmOverloads constructor(
                 messages.sendGameplay(player, "breaking.chunk-unavailable")
                 return true
             }
-            val position = CitadelPosition(block.world.uid, block.x, block.y, block.z)
+            val position = Position(block.world.uid, block.x, block.y, block.z)
             val citadel = citadels.findProtecting(position) ?: return false
             val destroy = creativeModeEnabled && player.gameMode == GameMode.CREATIVE
             val mode = if (destroy) DamageAction.Mode.DESTROY else DamageAction.Mode.DAMAGE
@@ -101,4 +101,4 @@ class PaperBreakingService @JvmOverloads constructor(
 
 }
 
-internal fun Block.citadelPosition() = CitadelPosition(world.uid, x, y, z)
+internal fun Block.citadelPosition() = Position(world.uid, x, y, z)

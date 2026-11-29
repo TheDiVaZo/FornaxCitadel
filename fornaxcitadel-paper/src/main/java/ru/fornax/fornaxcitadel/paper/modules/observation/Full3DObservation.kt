@@ -13,7 +13,7 @@ import org.bukkit.event.player.PlayerRespawnEvent
 import org.bukkit.event.player.PlayerTeleportEvent
 import org.bukkit.plugin.Plugin
 import org.bukkit.scheduler.BukkitTask
-import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
+import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.facade.ReadableCitadelFacade
 import ru.fornax.fornaxcitadel.core.facade.ReadableHandle
 import ru.fornax.fornaxcitadel.core.systems.observation.Observation
@@ -146,7 +146,7 @@ class Full3DObservation @JvmOverloads constructor(
         previous?.task?.cancel()
     }
 
-    private fun changed(position: CitadelPosition) {
+    private fun changed(position: Position) {
         for (session in sessions.values.toList()) {
             val cell = session.cell ?: continue
             if (cell.world == position.world && cell.containsChunk(position.x shr 4, position.z shr 4) &&

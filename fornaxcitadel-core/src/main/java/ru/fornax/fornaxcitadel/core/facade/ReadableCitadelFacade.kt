@@ -1,14 +1,14 @@
 package ru.fornax.fornaxcitadel.core.facade
 
-import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
+import ru.fornax.fornaxcitadel.core.citadel.Position
 import java.util.UUID
 
 /** Resolves loaded reinforcement data without exposing creation or component mutation. */
 interface ReadableCitadelFacade {
-    fun getResponsiblePosition(position: CitadelPosition): CitadelPosition
+    fun getResponsiblePosition(position: Position): Position
 
     /** Null means no reinforcement; unavailable data is reported separately. */
-    fun findProtecting(position: CitadelPosition): ReadableHandle?
+    fun findProtecting(position: Position): ReadableHandle?
 
     /** Visits stored citadels in the inclusive height range of a loaded chunk. */
     fun forEachCitadel(

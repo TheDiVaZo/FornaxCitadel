@@ -4,7 +4,7 @@ import org.bukkit.Material
 import org.bukkit.block.Block
 import org.bukkit.block.BlockFace
 import org.bukkit.block.data.Bisected
-import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
+import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.resolver.CitadelResolutionUnavailableException
 import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.paper.modules.LoadedBlocks
@@ -164,7 +164,7 @@ class MaterialPlacementRulesTest {
             assertEquals(initialLookups, fixture.blockLookups)
 
             fixture.loadChunk(-1, -1)
-            val negative = CitadelPosition(fixture.worldId, -1, -64, -1)
+            val negative = Position(fixture.worldId, -1, -64, -1)
             assertEquals(negative, fixture.materialPlacement.getResponsiblePosition(negative))
         }
     }

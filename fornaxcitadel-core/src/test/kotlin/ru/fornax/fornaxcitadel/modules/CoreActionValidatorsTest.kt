@@ -4,7 +4,7 @@ import ru.fornax.fornaxcitadel.addon.CoreGameplay
 import ru.fornax.fornaxcitadel.core.facade.CitadelFacade
 import ru.fornax.fornaxcitadel.core.citadel.CitadelDefinition
 import ru.fornax.fornaxcitadel.core.citadel.CitadelKind
-import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
+import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.citadel.MutableCitadelDraft
 import ru.fornax.fornaxcitadel.core.component.TypeManager
 import ru.fornax.fornaxcitadel.core.facade.CitadelHandle
@@ -121,7 +121,7 @@ class CoreActionValidatorsTest {
 
     @Test
     fun `physical placement checks the responsible position before an initializer runs`() {
-        val evaluated = mutableListOf<CitadelPosition>()
+        val evaluated = mutableListOf<Position>()
         val fixture = Fixture { position ->
             evaluated.add(position)
             false
@@ -136,15 +136,15 @@ class CoreActionValidatorsTest {
         assertTrue(fixture.completed.isEmpty())
     }
 
-    private class Fixture(approve: Boolean = false, canReinforce: (CitadelPosition) -> Boolean = { true }) {
+    private class Fixture(approve: Boolean = false, canReinforce: (Position) -> Boolean = { true }) {
         val storage = MemoryStorage()
         val manager = CitadelManager(storage, TypeManager())
         var responsible = POSITION
         private val resolver = object : CitadelResolver {
-            override fun getResponsiblePosition(position: CitadelPosition) =
+            override fun getResponsiblePosition(position: Position) =
                 if (position == POSITION) responsible else position
 
-            override fun getProtectionCandidates(position: CitadelPosition) = sequenceOf(position)
+            override fun getProtectionCandidates(position: Position) = sequenceOf(position)
         }
         val citadels = CitadelFacade(manager, resolver)
         val addon: CoreGameplay
@@ -160,7 +160,7 @@ class CoreActionValidatorsTest {
             addon.registerDefinition(CitadelDefinition(TYPE, emptyList()))
         }
 
-        fun create(position: CitadelPosition = POSITION, withHealth: Boolean = true): CitadelHandle {
+        fun create(position: Position = POSITION, withHealth: Boolean = true): CitadelHandle {
             val draft = MutableCitadelDraft(position).apply {
                 addComponent(CitadelKind::class.java, CitadelKind(TYPE))
                 if (withHealth) addComponent(ru.fornax.fornaxcitadel.modules.health.Health::class.java, ru.fornax.fornaxcitadel.modules.health.Health(20.0))
@@ -187,12 +187,12 @@ class CoreActionValidatorsTest {
 
     private companion object {
         val WORLD = UUID(1L, 2L)
-        val POSITION = CitadelPosition(WORLD, 1, 64, 2)
+        val POSITION = Position(WORLD, 1, 64, 2)
         val SECOND = POSITION.copy(x = 2)
         val UNLOADED = POSITION.copy(x = 16)
         val TYPE = Key("test", "reinforced")
 
-        fun targetActions(position: CitadelPosition): List<Action> = listOf(
+        fun targetActions(position: Position): List<Action> = listOf(
             DamageAction(position, 1.0),
             DamageAction(position, 0.0, DamageAction.Mode.DESTROY),
             RemoveAction(position)

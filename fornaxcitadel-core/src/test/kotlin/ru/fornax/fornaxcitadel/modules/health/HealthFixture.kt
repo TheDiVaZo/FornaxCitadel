@@ -4,7 +4,7 @@ import ru.fornax.fornaxcitadel.core.systems.dispatcher.SystemSource
 import ru.fornax.fornaxcitadel.core.facade.ActionFacade
 import ru.fornax.fornaxcitadel.core.systems.dispatcher.Action
 import ru.fornax.fornaxcitadel.core.citadel.CitadelKind
-import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
+import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.citadel.MutableCitadelDraft
 import ru.fornax.fornaxcitadel.core.component.TypeManager
 import ru.fornax.fornaxcitadel.core.facade.CitadelFacade
@@ -58,7 +58,7 @@ internal class HealthFixture(
     }
 
     fun draft(x: Int = 0, definitionKey: Key = TYPE): MutableCitadelDraft =
-        MutableCitadelDraft(CitadelPosition(WORLD, x, 0, 0)).apply {
+        MutableCitadelDraft(Position(WORLD, x, 0, 0)).apply {
             addComponent(CitadelKind::class.java, CitadelKind(definitionKey))
         }
 

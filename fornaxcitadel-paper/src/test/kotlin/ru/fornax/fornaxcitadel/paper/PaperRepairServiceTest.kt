@@ -15,7 +15,7 @@ import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.inventory.EquipmentSlot
 import org.bukkit.inventory.ItemStack
 import ru.fornax.fornaxcitadel.core.citadel.CitadelOwner
-import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
+import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.modules.health.Health
 import ru.fornax.fornaxcitadel.modules.health.Maturing
@@ -348,7 +348,7 @@ class PaperRepairServiceTest {
             .editComponent(Health::class.java) { it.health = health })
     }
 
-    private fun PaperTestFixture.action(position: CitadelPosition = this.position) =
+    private fun PaperTestFixture.action(position: Position = this.position) =
         RepairAction(position)
 
     private fun PaperTestFixture.interact(

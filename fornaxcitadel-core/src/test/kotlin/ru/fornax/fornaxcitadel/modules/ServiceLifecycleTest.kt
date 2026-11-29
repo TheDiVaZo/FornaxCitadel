@@ -4,7 +4,7 @@ import ru.fornax.fornaxcitadel.addon.CoreGameplay
 import ru.fornax.fornaxcitadel.core.citadel.CitadelDefinition
 import ru.fornax.fornaxcitadel.core.citadel.CitadelInitializer
 import ru.fornax.fornaxcitadel.core.citadel.CitadelKind
-import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
+import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.citadel.CitadelOwner
 import ru.fornax.fornaxcitadel.core.component.TypeManager
 import ru.fornax.fornaxcitadel.core.facade.ActionFacade
@@ -176,7 +176,7 @@ class ServiceLifecycleTest {
     }
 
     private companion object {
-        val POSITION = CitadelPosition(UUID(1L, 2L), 1, 64, 2)
+        val POSITION = Position(UUID(1L, 2L), 1, 64, 2)
         val TYPE = Key("test", "standalone")
         fun initializers(): List<CitadelInitializer> = listOf(
             placementInitializer { draft -> draft.addComponent(Health::class.java, Health(10.0)) },

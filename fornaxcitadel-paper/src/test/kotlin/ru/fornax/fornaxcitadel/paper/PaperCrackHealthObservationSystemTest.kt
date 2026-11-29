@@ -9,7 +9,7 @@ import org.bukkit.entity.Player
 import ru.fornax.fornaxcitadel.core.citadel.CitadelDefinition
 import ru.fornax.fornaxcitadel.core.citadel.CitadelDraft
 import ru.fornax.fornaxcitadel.core.citadel.CitadelInitializer
-import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
+import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.facade.CitadelHandle
 import ru.fornax.fornaxcitadel.core.systems.dispatcher.Action
 import ru.fornax.fornaxcitadel.core.systems.observation.Observation
@@ -385,7 +385,7 @@ class PaperCrackHealthObservationSystemTest {
         }
 
         fun create(x: Int, z: Int = paper.position.z, type: Key = TYPE): CitadelHandle {
-            val position = CitadelPosition(paper.worldId, x, paper.position.y, z)
+            val position = Position(paper.worldId, x, paper.position.y, z)
             paper.manager.loadChunk(position.world, x shr 4, z shr 4).join()
             // Observation fixtures seed core data independently of Bukkit chunk availability.
             return assertNotNull(paper.citadels.createCitadel(position, paper.citadelTypes.require(type)::initialize))
@@ -411,7 +411,7 @@ class PaperCrackHealthObservationSystemTest {
 
     private class ReplacementHealth(current: Double) : Health(current)
 
-    private fun TestBlockDamage.position() = CitadelPosition(checkNotNull(location.world).uid,
+    private fun TestBlockDamage.position() = Position(checkNotNull(location.world).uid,
         location.blockX, location.blockY, location.blockZ)
 
     private fun otherWorld(): World = paperProxy("other crack-display world") { method, _ ->

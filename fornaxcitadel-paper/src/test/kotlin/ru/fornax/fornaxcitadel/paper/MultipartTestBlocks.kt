@@ -9,7 +9,7 @@ import org.bukkit.block.data.type.Bed
 import org.bukkit.block.data.type.Chest
 import org.bukkit.block.data.type.Door
 import ru.fornax.fornaxcitadel.core.citadel.CitadelKind
-import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
+import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.citadel.MutableCitadelDraft
 import ru.fornax.fornaxcitadel.core.facade.CitadelHandle
 import ru.fornax.fornaxcitadel.core.util.Key
@@ -17,7 +17,7 @@ import ru.fornax.fornaxcitadel.modules.health.Health
 import ru.fornax.fornaxcitadel.paper.modules.placement.PaperCitadelTypes
 import kotlin.test.assertNotNull
 
-internal fun Block.testPosition() = CitadelPosition(world.uid, x, y, z)
+internal fun Block.testPosition() = Position(world.uid, x, y, z)
 
 internal fun PaperTestFixture.door(
     x: Int = 1,

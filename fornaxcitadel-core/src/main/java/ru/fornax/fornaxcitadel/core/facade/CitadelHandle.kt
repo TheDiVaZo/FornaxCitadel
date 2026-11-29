@@ -1,6 +1,6 @@
 package ru.fornax.fornaxcitadel.core.facade
 
-import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
+import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.component.Component
 
 /**
@@ -9,7 +9,7 @@ import ru.fornax.fornaxcitadel.core.component.Component
  */
 class CitadelHandle internal constructor(
     manager: CitadelManager,
-    position: CitadelPosition,
+    position: Position,
     runtimeId: Int
 ) : ReadableHandle(manager, position, runtimeId) {
     /** Inserts a component and returns the previous instance. Throws if this handle has expired. */

@@ -10,7 +10,7 @@ import ru.fornax.fornaxcitadel.core.resolver.ExactPositionResolver
 import ru.fornax.fornaxcitadel.core.citadel.CitadelDefinition
 import ru.fornax.fornaxcitadel.core.citadel.CitadelInitializer
 import ru.fornax.fornaxcitadel.core.citadel.CitadelKind
-import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
+import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.component.TypeManager
 import ru.fornax.fornaxcitadel.core.facade.CitadelManager
 import ru.fornax.fornaxcitadel.core.facade.ReadableHandle
@@ -603,25 +603,25 @@ class CoreGameplayTest {
         fun load() { manager.loadChunk(WORLD, 0, 0).join() }
 
         fun place(
-            position: CitadelPosition = POSITION,
+            position: Position = POSITION,
             key: Key = DEFAULT_KIND,
             source: NamedSource = PLACER_SOURCE
         ) = execute(PlaceAction(position, key), source)
 
-        fun damage(source: NamedSource, damage: Double, position: CitadelPosition = POSITION) =
+        fun damage(source: NamedSource, damage: Double, position: Position = POSITION) =
             execute(DamageAction(position, damage), source)
 
-        fun destroy(source: NamedSource, position: CitadelPosition = POSITION) =
+        fun destroy(source: NamedSource, position: Position = POSITION) =
             execute(DamageAction(position, 0.0, DamageAction.Mode.DESTROY), source)
 
-        fun remove(source: NamedSource, position: CitadelPosition = POSITION) =
+        fun remove(source: NamedSource, position: Position = POSITION) =
             execute(RemoveAction(position), source)
 
-        fun find(position: CitadelPosition = POSITION) =
+        fun find(position: Position = POSITION) =
             manager.findCitadel(position.world, position.x, position.y, position.z)
 
-        fun handle(position: CitadelPosition = POSITION) = assertNotNull(find(position))
-        fun health(position: CitadelPosition = POSITION) = assertNotNull(handle(position).getComponent(Health::class.java))
+        fun handle(position: Position = POSITION) = assertNotNull(find(position))
+        fun health(position: Position = POSITION) = assertNotNull(handle(position).getComponent(Health::class.java))
         fun chunk() = assertNotNull(storage.getIfChunkLoaded(WXZCord(WORLD, 0, 0)))
 
         fun <T : Action> reject(type: Class<T>) {
@@ -646,8 +646,8 @@ class CoreGameplayTest {
         val PLACER: UUID = UUID(3L, 4L)
         val STRANGER: UUID = UUID(5L, 6L)
         val ADMIN: UUID = UUID(7L, 8L)
-        val POSITION = CitadelPosition(WORLD, 1, 64, 2)
-        val SECOND_POSITION = CitadelPosition(WORLD, 3, 64, 4)
+        val POSITION = Position(WORLD, 1, 64, 2)
+        val SECOND_POSITION = Position(WORLD, 3, 64, 4)
         val DEFAULT_KIND = Key("test", "basic")
         val MATURING_KIND = Key("test", "maturing")
         val PLAYER_SOURCE = Key("test", "player")

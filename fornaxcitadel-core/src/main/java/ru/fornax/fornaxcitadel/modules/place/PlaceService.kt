@@ -2,7 +2,7 @@ package ru.fornax.fornaxcitadel.modules.place
 
 import ru.fornax.fornaxcitadel.core.citadel.CitadelDefinitionRegistry
 import ru.fornax.fornaxcitadel.core.citadel.CitadelOwner
-import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
+import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.facade.CitadelFacade
 import java.util.UUID
 
@@ -10,7 +10,7 @@ import java.util.UUID
 class PlaceService @JvmOverloads constructor(
     private val definitions: CitadelDefinitionRegistry,
     private val citadels: CitadelFacade,
-    private val canReinforce: (CitadelPosition) -> Boolean = { true }
+    private val canReinforce: (Position) -> Boolean = { true }
 ) {
     fun place(action: PlaceAction, ownerId: UUID?): Boolean {
         val definition = definitions.find(action.definitionKey) ?: return false

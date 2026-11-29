@@ -40,7 +40,7 @@ import org.bukkit.plugin.RegisteredListener
 import org.bukkit.scheduler.BukkitScheduler
 import org.bukkit.scheduler.BukkitTask
 import ru.fornax.fornaxcitadel.addon.CoreGameplay
-import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
+import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.component.TypeManager
 import ru.fornax.fornaxcitadel.core.facade.ActionFacade
 import ru.fornax.fornaxcitadel.core.facade.CitadelFacade
@@ -94,8 +94,8 @@ import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 
 internal object ExactTestCitadelResolver : CitadelResolver {
-    override fun getResponsiblePosition(position: CitadelPosition) = position
-    override fun getProtectionCandidates(position: CitadelPosition) = sequenceOf(position)
+    override fun getResponsiblePosition(position: Position) = position
+    override fun getProtectionCandidates(position: Position) = sequenceOf(position)
 }
 
 /** Real core lifecycle with a deliberately small Bukkit interface boundary. */
@@ -131,7 +131,7 @@ internal class PaperTestFixture(
     serviceMaterials: (MaterialRegistry) -> MaterialRegistry = { it }
 ) : AutoCloseable {
     val worldId = UUID(1L, 2L)
-    val position = CitadelPosition(worldId, 1, 64, 2)
+    val position = Position(worldId, 1, 64, 2)
     var mainThread = true
     var enabled = true
     var worldChunkLoaded = true
@@ -489,11 +489,11 @@ internal class PaperTestFixture(
         }
     }
 
-    fun material(material: Material, position: CitadelPosition = this.position) {
+    fun material(material: Material, position: Position = this.position) {
         blockMaterials[Triple(position.x, position.y, position.z)] = material
     }
 
-    fun blockData(data: BlockData, position: CitadelPosition = this.position) {
+    fun blockData(data: BlockData, position: Position = this.position) {
         blockData[Triple(position.x, position.y, position.z)] = data
     }
 

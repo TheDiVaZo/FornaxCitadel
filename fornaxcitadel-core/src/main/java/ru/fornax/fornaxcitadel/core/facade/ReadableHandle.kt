@@ -1,6 +1,6 @@
 package ru.fornax.fornaxcitadel.core.facade
 
-import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
+import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.component.Component
 import ru.fornax.fornaxcitadel.core.component.ReadableComponent
 
@@ -14,7 +14,7 @@ import ru.fornax.fornaxcitadel.core.component.ReadableComponent
 abstract class ReadableHandle internal constructor(
     @get:JvmSynthetic
     protected val manager: CitadelManager,
-    val position: CitadelPosition,
+    val position: Position,
     val runtimeId: Int
 ) : ICitadelReference by position {
     val isCurrent: Boolean get() = manager.isCurrent(this)

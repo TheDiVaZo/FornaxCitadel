@@ -10,7 +10,7 @@ import org.bukkit.plugin.Plugin
 import ru.fornax.fornaxcitadel.core.citadel.CitadelDefinition
 import ru.fornax.fornaxcitadel.core.citadel.CitadelDefinitionRegistry
 import ru.fornax.fornaxcitadel.core.citadel.CitadelKind
-import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
+import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.facade.ActionFacade
 import ru.fornax.fornaxcitadel.core.facade.CitadelFacade
 import ru.fornax.fornaxcitadel.core.facade.HealthFacade
@@ -183,7 +183,7 @@ class CitadelCommand(
             sender.message("commands.invalid-target")
             return
         }
-        val position = CitadelPosition(block.world.uid, block.x, block.y, block.z)
+        val position = Position(block.world.uid, block.x, block.y, block.z)
         when (operation) {
             "place" -> {
                 val type = findType(args[1])

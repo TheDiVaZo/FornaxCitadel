@@ -1,6 +1,6 @@
 package ru.fornax.fornaxcitadel.core.resolver
 
-import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
+import ru.fornax.fornaxcitadel.core.citadel.Position
 
 /**
  * Resolves a world position without changing the original action. Implementations are read-only,
@@ -8,8 +8,8 @@ import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
  * Missing data must throw [CitadelResolutionUnavailableException], not report absent protection.
  */
 interface CitadelResolver {
-    fun getResponsiblePosition(position: CitadelPosition): CitadelPosition
+    fun getResponsiblePosition(position: Position): Position
 
     /** Yields positions in lookup order. The facade stops at the first stored citadel. */
-    fun getProtectionCandidates(position: CitadelPosition): Sequence<CitadelPosition>
+    fun getProtectionCandidates(position: Position): Sequence<Position>
 }

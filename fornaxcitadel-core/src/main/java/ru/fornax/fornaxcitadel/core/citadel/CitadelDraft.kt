@@ -5,7 +5,7 @@ import ru.fornax.fornaxcitadel.core.facade.ICitadelReference
 
 /** Components being prepared for one new citadel, not yet visible in storage. */
 interface CitadelDraft : ICitadelReference {
-    val position: CitadelPosition
+    val position: Position
     override val world get() = position.world
     override val x get() = position.x
     override val y get() = position.y
@@ -19,7 +19,7 @@ interface CitadelDraft : ICitadelReference {
  * Preserves initialization order and rejects duplicate component types. A successful commit
  * consumes this draft; instances transferred to storage must then follow the live access rules.
  */
-class MutableCitadelDraft(override val position: CitadelPosition) : CitadelDraft {
+class MutableCitadelDraft(override val position: Position) : CitadelDraft {
     private val components = LinkedHashMap<Class<out Component<*>>, Component<*>>()
     private var committed = false
 

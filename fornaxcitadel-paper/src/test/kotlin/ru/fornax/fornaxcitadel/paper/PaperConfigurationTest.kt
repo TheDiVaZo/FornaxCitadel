@@ -1,7 +1,7 @@
 package ru.fornax.fornaxcitadel.paper
 
 import org.bukkit.configuration.file.YamlConfiguration
-import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
+import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.citadel.CitadelKind
 import ru.fornax.fornaxcitadel.modules.health.Health
 import ru.fornax.fornaxcitadel.modules.health.Maturing
@@ -30,7 +30,7 @@ class PaperConfigurationTest {
 
         fixture.installer.permissions.add("fornaxcitadel.admin")
         val handles = fixture.citadelTypes.keys.mapIndexed { index, type ->
-            val position = CitadelPosition(fixture.worldId, index, 64, 2)
+            val position = Position(fixture.worldId, index, 64, 2)
             assertTrue(fixture.actions.runAction(fixture.installer.player, PlaceAction(position, type)).isSuccess)
             type.key to assertNotNull(fixture.manager.findCitadel(position.world, position.x, position.y, position.z))
         }.toMap()

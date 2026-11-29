@@ -1,6 +1,6 @@
 package ru.fornax.fornaxcitadel.core.facade
 
-import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
+import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.citadel.ReadableCitadelKind
 import ru.fornax.fornaxcitadel.core.citadel.ReadableCitadelOwner
 import ru.fornax.fornaxcitadel.modules.health.Health
@@ -127,7 +127,7 @@ class CitadelManagerTest {
         assertEquals(ReadableComponent::class.java,
             ReadableHandle::class.java.getMethod("getComponent", Class::class.java).returnType)
         assertEquals(ReadableHandle::class.java,
-            ReadableCitadelFacade::class.java.getMethod("findProtecting", CitadelPosition::class.java).returnType)
+            ReadableCitadelFacade::class.java.getMethod("findProtecting", Position::class.java).returnType)
     }
 
     @Test
@@ -135,7 +135,7 @@ class CitadelManagerTest {
         val fixture = Fixture()
         fixture.manager.registerComponent(Key("test", "other"), OtherComponent::class.java)
         fixture.manager.loadChunk(WORLD, -2, 1).join()
-        val position = CitadelPosition(WORLD, -17, 319, 31)
+        val position = Position(WORLD, -17, 319, 31)
         val value = ValueComponent(42)
         val other = OtherComponent()
         val draft = MutableCitadelDraft(position).apply {
@@ -159,7 +159,7 @@ class CitadelManagerTest {
 
     @Test
     fun `draft validation rejects duplicate and mismatched component types without replacing data`() {
-        val draft = MutableCitadelDraft(CitadelPosition(WORLD, 0, 0, 0))
+        val draft = MutableCitadelDraft(Position(WORLD, 0, 0, 0))
         val original = ValueComponent(42)
         draft.addComponent(ValueComponent::class.java, original)
 
@@ -178,7 +178,7 @@ class CitadelManagerTest {
     @Test
     fun `creation rejects unavailable positions and validates every component before mutation`() {
         val fixture = Fixture()
-        val position = CitadelPosition(WORLD, 0, 0, 0)
+        val position = Position(WORLD, 0, 0, 0)
         val draft = MutableCitadelDraft(position).apply {
             addComponent(ValueComponent::class.java, ValueComponent(42))
         }
@@ -191,7 +191,7 @@ class CitadelManagerTest {
         assertTrue(fixture.chunk().isEmpty)
         assertFalse(fixture.chunk().isDirty)
         for (y in listOf(-65, 320)) {
-            val invalidPosition = MutableCitadelDraft(CitadelPosition(WORLD, 0, y, 0))
+            val invalidPosition = MutableCitadelDraft(Position(WORLD, 0, y, 0))
             assertFailsWith<IllegalArgumentException> { fixture.manager.createCitadel(invalidPosition) }
         }
         assertTrue(fixture.chunk().isEmpty)
@@ -606,7 +606,7 @@ class CitadelManagerTest {
         assertFalse(fixture.manager.isChunkLoaded(WORLD, 0, 0))
         fixture.load()
         assertTrue(
-            fixture.manager.createCitadel(MutableCitadelDraft(CitadelPosition(WORLD, 0, 0, 0))))
+            fixture.manager.createCitadel(MutableCitadelDraft(Position(WORLD, 0, 0, 0))))
         val handle = fixture.handle()
         fixture.manager.unloadChunk(WORLD, 0, 0).join()
 
@@ -880,7 +880,7 @@ class CitadelManagerTest {
             componentClass: Class<T>, world: UUID, x: Int, y: Int, z: Int, component: T
         ): T? {
             if (manager.findCitadel(world, x, y, z) == null) {
-                check(manager.createCitadel(MutableCitadelDraft(CitadelPosition(world, x, y, z))))
+                check(manager.createCitadel(MutableCitadelDraft(Position(world, x, y, z))))
             }
             return handle(world, x, y, z).putComponent(componentClass, component)
         }

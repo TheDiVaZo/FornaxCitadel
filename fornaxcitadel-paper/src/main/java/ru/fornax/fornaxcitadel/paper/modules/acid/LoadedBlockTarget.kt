@@ -3,7 +3,7 @@ package ru.fornax.fornaxcitadel.paper.modules.acid
 import org.bukkit.FluidCollisionMode
 import org.bukkit.block.Block
 import org.bukkit.entity.Player
-import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
+import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.paper.modules.ChunkLoadCheck
 import ru.fornax.fornaxcitadel.paper.modules.LoadedBlocks
 import kotlin.math.floor
@@ -26,7 +26,7 @@ internal object LoadedBlockTarget {
         var travelled = 0.0
         while (travelled <= distance) {
             val (x, y, z) = coordinates
-            if (y !in world.minHeight until world.maxHeight || !CitadelPosition.isSupported(x, y, z)) return null
+            if (y !in world.minHeight until world.maxHeight || !Position.isSupported(x, y, z)) return null
             LoadedBlocks.requireAvailable(world, isChunkLoaded, x, y, z)
             val block = world.getBlockAt(x, y, z)
             if (!block.isEmpty && block.rayTrace(eye, direction, distance.toDouble(), FluidCollisionMode.NEVER) != null) return block

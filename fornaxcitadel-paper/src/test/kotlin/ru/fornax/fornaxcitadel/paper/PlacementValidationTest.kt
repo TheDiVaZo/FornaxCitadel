@@ -10,7 +10,7 @@ import org.bukkit.event.Event
 import org.bukkit.event.block.Action
 import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.inventory.EquipmentSlot
-import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
+import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.modules.place.PlaceAction
 import ru.fornax.fornaxcitadel.paper.modules.permission.PaperPermissionValidator
@@ -46,7 +46,7 @@ class PlacementValidationTest {
         val fixture = PaperTestFixture()
         val stone = fixture.block()
         val sand = fixture.block(3, 64, 2)
-        fixture.material(Material.SAND, CitadelPosition(fixture.worldId, 3, 64, 2))
+        fixture.material(Material.SAND, Position(fixture.worldId, 3, 64, 2))
         val white = PlacementBlockListValidator(fixture.server, fixture.materials, BlockListType.WHITELIST, setOf(STONE))
         val black = PlacementBlockListValidator(fixture.server, fixture.materials, BlockListType.BLACKLIST, setOf(STONE))
 
@@ -129,7 +129,7 @@ class PlacementValidationTest {
     fun `missing blocks provide no policy vote and fail placement without loading chunks`() {
         val fixture = PaperTestFixture()
         val validator = PlacementBlockListValidator(fixture.server, fixture.materials, BlockListType.WHITELIST, setOf(STONE))
-        fun checkUnavailable(position: CitadelPosition = fixture.position) {
+        fun checkUnavailable(position: Position = fixture.position) {
             val action = fixture.placeAction(position)
             assertEquals(Vote.ABSTAIN, validator.handle(fixture.installer.player, action))
             assertEquals(DispatchResult.Failed.EXECUTOR_FAILED, fixture.actions.runAction(fixture.installer.player, action))
@@ -141,11 +141,11 @@ class PlacementValidationTest {
         checkUnavailable()
         fixture.worldChunkLoaded = true
         for (position in listOf(
-            CitadelPosition(UUID(9L, 9L), 1, 64, 2),
-            CitadelPosition(fixture.worldId, 16, 64, 2),
-            CitadelPosition(fixture.worldId, 1, -65, 2),
-            CitadelPosition(fixture.worldId, 1, 320, 2),
-            CitadelPosition(fixture.worldId, Int.MAX_VALUE, 64, 2)
+            Position(UUID(9L, 9L), 1, 64, 2),
+            Position(fixture.worldId, 16, 64, 2),
+            Position(fixture.worldId, 1, -65, 2),
+            Position(fixture.worldId, 1, 320, 2),
+            Position(fixture.worldId, Int.MAX_VALUE, 64, 2)
         )) {
             checkUnavailable(position)
         }
@@ -165,7 +165,7 @@ class PlacementValidationTest {
         }
     }
 
-    private fun PaperTestFixture.placeAction(at: CitadelPosition = position): PlaceAction =
+    private fun PaperTestFixture.placeAction(at: Position = position): PlaceAction =
         PlaceAction(at, PaperCitadelTypes.REINFORCED)
 
     private object TestCommand : Command("citadel") {

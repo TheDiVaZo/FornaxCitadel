@@ -1,6 +1,6 @@
 package ru.fornax.fornaxcitadel.core.systems.observation
 
-import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
+import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.citadel.MutableCitadelDraft
 import ru.fornax.fornaxcitadel.core.component.Component
 import ru.fornax.fornaxcitadel.testing.ReadableTestValue
@@ -772,7 +772,7 @@ class ObservationServiceTest {
         }
 
         fun create(x: Int, withComponent: Boolean = true): CitadelHandle {
-            val draft = MutableCitadelDraft(CitadelPosition(WORLD, x, 0, 0))
+            val draft = MutableCitadelDraft(Position(WORLD, x, 0, 0))
             if (withComponent) draft.addComponent(ValueComponent::class.java, ValueComponent(x))
             manager.createCitadel(draft)
             return find(x)

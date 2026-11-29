@@ -22,7 +22,7 @@ import org.bukkit.event.block.BlockPistonExtendEvent
 import org.bukkit.event.entity.EntityExplodeEvent
 import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.inventory.EquipmentSlot
-import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
+import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.modules.health.DamageAction
 import ru.fornax.fornaxcitadel.modules.health.Health
@@ -72,7 +72,7 @@ class MultipartReinforcementTest {
         fixture().use { fixture ->
             val (lower, upper) = fixture.door()
             val source = upper.testPosition()
-            val observed = mutableListOf<CitadelPosition>()
+            val observed = mutableListOf<Position>()
             fixture.actions.rule(DamageAction::class.java) { _, action ->
                 observed.add(action.position)
                 Vote.ABSTAIN

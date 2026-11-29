@@ -8,7 +8,7 @@ import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.inventory.ItemStack
 import org.bukkit.plugin.Plugin
 import ru.fornax.fornaxcitadel.core.citadel.CitadelDefinitionRegistry
-import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
+import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.facade.ActionFacade
 import ru.fornax.fornaxcitadel.core.facade.HealthFacade
 import ru.fornax.fornaxcitadel.core.facade.ReadableCitadelFacade
@@ -84,7 +84,7 @@ class PaperPlacementService @JvmOverloads constructor(
         if (resolveMaterialKey(held) != materialKey) return
         var messageGroup = "placement"
         try {
-            val position = CitadelPosition(block.world.uid, block.x, block.y, block.z)
+            val position = Position(block.world.uid, block.x, block.y, block.z)
             val citadel = if (block.supportsCitadelData()) citadels.findProtecting(position) else null
             if (citadel != null) {
                 val action = if (definitions.itemKey(citadel) == materialKey) {
@@ -135,7 +135,7 @@ class PaperPlacementService @JvmOverloads constructor(
 
         val result = try {
             actions.execute(Player::class.java, player, PlaceAction(
-                CitadelPosition(block.world.uid, block.x, block.y, block.z),
+                Position(block.world.uid, block.x, block.y, block.z),
                 definitionKey
             ))
         } catch (exception: Exception) {

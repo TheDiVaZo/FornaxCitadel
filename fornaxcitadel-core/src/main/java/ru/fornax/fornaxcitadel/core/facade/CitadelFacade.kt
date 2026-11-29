@@ -1,7 +1,7 @@
 package ru.fornax.fornaxcitadel.core.facade
 
 import ru.fornax.fornaxcitadel.core.citadel.CitadelDraft
-import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
+import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.citadel.MutableCitadelDraft
 import ru.fornax.fornaxcitadel.core.component.Component
 import ru.fornax.fornaxcitadel.core.resolver.CitadelResolutionUnavailableException
@@ -20,13 +20,13 @@ class CitadelFacade(
     fun <T : Component<*>> registerComponent(key: Key, componentClass: Class<T>) =
         citadelManager.registerComponent(key, componentClass)
 
-    override fun getResponsiblePosition(position: CitadelPosition): CitadelPosition {
+    override fun getResponsiblePosition(position: Position): Position {
         requireAvailable(position)
         return resolver.getResponsiblePosition(position).also(::requireAvailable)
     }
 
     /** Null means no reinforcement; unavailable data is reported separately. */
-    override fun findProtecting(position: CitadelPosition): CitadelHandle? {
+    override fun findProtecting(position: Position): CitadelHandle? {
         if (!isSupported(position)) return null
         requireAvailable(position)
         return resolver.getProtectionCandidates(position).firstNotNullOfOrNull { candidate ->
@@ -36,14 +36,14 @@ class CitadelFacade(
     }
 
     /** Returns a current target only when its protection data can be read without loading a chunk. */
-    fun findAvailableProtecting(position: CitadelPosition): CitadelHandle? = try {
+    fun findAvailableProtecting(position: Position): CitadelHandle? = try {
         findProtecting(position)
     } catch (_: CitadelResolutionUnavailableException) {
         null
     }
 
     /** Looks up the stored reinforcement at these exact coordinates. Unavailable positions return null. */
-    fun findExact(position: CitadelPosition): CitadelHandle? {
+    fun findExact(position: Position): CitadelHandle? {
         if (!isSupported(position)) return null
         return citadelManager.findCitadel(position.world, position.x, position.y, position.z)
     }
@@ -71,12 +71,12 @@ class CitadelFacade(
      * at the resolved position and may only fill its draft. It must not mutate the world or storage.
      * Callback/commit failures propagate without publishing a partially initialized reinforcement.
      */
-    fun createCitadel(position: CitadelPosition, fillDraft: (CitadelDraft) -> Unit): CitadelHandle? =
+    fun createCitadel(position: Position, fillDraft: (CitadelDraft) -> Unit): CitadelHandle? =
         createCitadel(position, { true }, fillDraft)
 
     internal fun createCitadel(
-        position: CitadelPosition,
-        canReinforce: (CitadelPosition) -> Boolean,
+        position: Position,
+        canReinforce: (Position) -> Boolean,
         fillDraft: (CitadelDraft) -> Unit
     ): CitadelHandle? {
         val responsible = findPlacementPosition(position) ?: return null
@@ -90,7 +90,7 @@ class CitadelFacade(
     }
 
     /** The loaded, unoccupied location where placement at [position] would create a reinforcement. */
-    private fun findPlacementPosition(position: CitadelPosition): CitadelPosition? {
+    private fun findPlacementPosition(position: Position): Position? {
         val responsible = try {
             getResponsiblePosition(position)
         } catch (_: CitadelResolutionUnavailableException) {
@@ -99,7 +99,7 @@ class CitadelFacade(
         return responsible.takeIf { canCreate(position, it) }
     }
 
-    private fun canCreate(source: CitadelPosition, responsible: CitadelPosition): Boolean = try {
+    private fun canCreate(source: Position, responsible: Position): Boolean = try {
         requireAvailable(source)
         requireAvailable(responsible)
         findProtecting(source) == null && (source == responsible || findProtecting(responsible) == null)
@@ -107,12 +107,12 @@ class CitadelFacade(
         false
     }
 
-    private fun requireAvailable(position: CitadelPosition) {
+    private fun requireAvailable(position: Position) {
         if (!isSupported(position) || !isChunkLoaded(position.world, position.x shr 4, position.z shr 4)) {
             throw CitadelResolutionUnavailableException(position)
         }
     }
 
-    private fun isSupported(position: CitadelPosition): Boolean =
-        CitadelPosition.isSupported(position.x, position.y, position.z)
+    private fun isSupported(position: Position): Boolean =
+        Position.isSupported(position.x, position.y, position.z)
 }

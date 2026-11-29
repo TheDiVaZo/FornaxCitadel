@@ -1,6 +1,6 @@
 package ru.fornax.fornaxcitadel.core.facade
 
-import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
+import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.component.TypeManager
 import ru.fornax.fornaxcitadel.core.storage.ChunkCord
 import ru.fornax.fornaxcitadel.core.storage.CitadelStorage
@@ -35,9 +35,9 @@ class CitadelRangeQueryTest {
 
         assertEquals(
             listOf(
-                CitadelPosition(WORLD, -31, -41, -46),
-                CitadelPosition(WORLD, -17, -40, -33),
-                CitadelPosition(WORLD, -24, -39, -41)
+                Position(WORLD, -31, -41, -46),
+                Position(WORLD, -17, -40, -33),
+                Position(WORLD, -24, -39, -41)
             ),
             found.map { it.position }
         )
@@ -104,7 +104,7 @@ class CitadelRangeQueryTest {
 
         val found = fixture.query(WORLD, chunkX, chunkZ, 5, 5).single()
 
-        assertEquals(CitadelPosition(WORLD, -524288, 5, 524287), found.position)
+        assertEquals(Position(WORLD, -524288, 5, 524287), found.position)
         assertTrue(found.isCurrent)
     }
 

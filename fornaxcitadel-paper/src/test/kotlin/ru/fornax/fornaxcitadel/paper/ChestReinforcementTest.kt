@@ -19,7 +19,7 @@ import org.bukkit.event.block.BlockPistonExtendEvent
 import org.bukkit.event.entity.EntityExplodeEvent
 import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.inventory.EquipmentSlot
-import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
+import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.resolver.CitadelResolutionUnavailableException
 import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.modules.health.DamageAction
@@ -189,7 +189,7 @@ class ChestReinforcementTest {
                 val (left, right) = fixture.doubleChest()
                 val selected = (if (selectLeft) left else right).testPosition()
                 val source = (if (selectLeft) right else left).testPosition()
-                val observed = mutableListOf<CitadelPosition>()
+                val observed = mutableListOf<Position>()
                 fixture.actions.rule(DamageAction::class.java) { _, action ->
                     observed.add(action.position)
                     Vote.ABSTAIN
