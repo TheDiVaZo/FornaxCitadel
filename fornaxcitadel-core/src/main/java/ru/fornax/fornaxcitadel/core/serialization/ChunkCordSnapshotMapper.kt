@@ -32,7 +32,7 @@ class ChunkCordSnapshotMapper(
     private val typeManager: TypeManager,
     private val corruptedComponentHandler: (CorruptedComponentPayload) -> Unit = {}
 ) {
-    /** Omits components whose write fails; the live chunk is left unchanged. */
+    /** Captures the whole chunk or propagates the component write failure. */
     fun snapshot(chunk: ChunkCord): ChunkCordSnapshot {
         val citadels = ArrayList<CitadelSnapshot>(chunk.size)
         chunk.forEachCitadel { _, _, _, entity ->
@@ -43,13 +43,7 @@ class ChunkCordSnapshotMapper(
                 check(componentKeys.add(type.key)) {
                     "Duplicate component key ${type.key} for citadel ${entity.id}"
                 }
-                val snapshot = try {
-                    ComponentSerializer.encode(type, component)
-                } catch (_: Exception) {
-                    // Discard the failed component, including any partially written payload.
-                    return@forEachComponent
-                }
-                components.add(snapshot)
+                components.add(ComponentSerializer.encode(type, component))
             }
             chunk.forEachOpaqueComponent(entity) { component ->
                 check(componentKeys.add(component.key)) {

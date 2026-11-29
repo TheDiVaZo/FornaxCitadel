@@ -14,8 +14,9 @@ import java.util.concurrent.Executor
  * Coordinates loaded chunks, their owner-thread access, and backend persistence.
  *
  * Every location owns one [ChunkSlot]. Its FIFO queue serializes loads, updates, snapshots, and
- * unloads, while different locations remain independent. A failed unload keeps its immutable
- * snapshot in the slot until a later load, save, or close retries the write.
+ * unloads, while different locations remain independent. If snapshot creation fails, the dirty
+ * chunk stays loaded for the next save. If a backend write fails during unload, the slot keeps
+ * the completed snapshot for a later write.
  */
 class ChunkBackendLifecycleCoordinator(
     private val backend: DBStorage,

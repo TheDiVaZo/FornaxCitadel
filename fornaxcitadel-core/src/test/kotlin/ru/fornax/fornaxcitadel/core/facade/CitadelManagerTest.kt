@@ -804,43 +804,58 @@ class CitadelManagerTest {
     }
 
     @Test
-    fun `failed component writes are omitted and repaired components can be saved again`() {
+    fun `failed component writes preserve the previous snapshot until a retry succeeds`() {
         val fixture = Fixture()
         fixture.load()
         val component = fixture.put(1)
-        component.writeFailure = IllegalStateException("Cannot serialize")
-
         fixture.manager.saveAll().join()
+        val failure = IllegalStateException("Cannot serialize")
+        assertTrue(fixture.handle().editComponent(ValueComponent::class.java) {
+            it.value = 2
+            it.writeFailure = failure
+        })
 
-        assertTrue(fixture.backend.saves.single().citadels.single().components.isEmpty())
-        assertFalse(fixture.chunk().isDirty)
+        assertSame(failure, assertFailsWith<CompletionException> { fixture.manager.saveAll().join() }.cause)
+        assertEquals(1, fixture.backend.saves.size)
+        assertEquals(1, fixture.savedValue())
+        assertTrue(fixture.chunk().isDirty)
         assertSame(component, fixture.current())
         component.writeFailure = null
-        assertTrue(fixture.handle().markDirty(ValueComponent::class.java, component))
         fixture.manager.saveAll().join()
-        assertEquals(1, fixture.savedValue())
+        assertEquals(2, fixture.backend.saves.size)
+        assertEquals(2, fixture.savedValue())
+        assertFalse(fixture.chunk().isDirty)
     }
 
     @Test
-    fun `failed component writes do not prevent unload or close from saving other components`() {
+    fun `failed component writes keep the chunk available for a retry of unload or close`() {
         for (close in listOf(false, true)) {
             val fixture = Fixture()
             fixture.manager.registerComponent(Key("test", "other"), OtherComponent::class.java)
             fixture.load()
-            fixture.put(1).writeFailure = IllegalStateException("Cannot serialize")
+            val chunk = fixture.chunk()
+            val failure = IllegalStateException("Cannot serialize")
+            val component = fixture.put(1).apply { writeFailure = failure }
             fixture.putComponent(OtherComponent::class.java, WORLD, 0, 0, 0, OtherComponent())
 
-            val saving = if (close) fixture.manager.closeAndSaveAll()
+            fun finish() = if (close) fixture.manager.closeAndSaveAll()
                 else fixture.manager.unloadChunk(WORLD, 0, 0)
-            assertNull(saving.join())
 
+            assertSame(failure, assertFailsWith<CompletionException> { finish().join() }.cause)
+            assertTrue(fixture.backend.saves.isEmpty())
+            assertFalse(fixture.backend.closed)
+            assertSame(chunk, fixture.chunk())
+            assertTrue(chunk.isDirty)
+
+            component.writeFailure = null
+            finish().join()
             assertFalse(fixture.manager.isChunkLoaded(WORLD, 0, 0))
             assertEquals(close, fixture.backend.closed)
             val restored = fixture.mapper.restore(fixture.backend.saves.single())
             val entity = assertNotNull(restored.getCitadel(0, 0, 0))
             val valueType = assertNotNull(fixture.types.getType(ValueComponent::class.java))
             val otherType = assertNotNull(fixture.types.getType(OtherComponent::class.java))
-            assertNull(restored.getComponent(entity, valueType))
+            assertEquals(1, assertNotNull(restored.getComponent(entity, valueType)).value)
             assertNotNull(restored.getComponent(entity, otherType))
         }
     }

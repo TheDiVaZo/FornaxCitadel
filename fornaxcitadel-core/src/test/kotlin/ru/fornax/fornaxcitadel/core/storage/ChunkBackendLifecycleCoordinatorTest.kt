@@ -170,7 +170,7 @@ class ChunkBackendLifecycleCoordinatorTest {
     }
 
     @Test
-    fun `clean checkpoints skip serialization and failed components are omitted from dirty saves`() {
+    fun `clean checkpoints skip serialization and failed component writes leave dirty chunks for retry`() {
         val types = TypeManager()
         val type = types.registerType(INT_KEY, IntComponent::class.java)
         val location = location(7, 7)
@@ -179,27 +179,28 @@ class ChunkBackendLifecycleCoordinatorTest {
                 location, ComponentSnapshot(INT_KEY, IntComponent(10).toByteArray())
             )))
             enqueueSave(CompletableFuture.completedFuture(null))
-            enqueueSave(CompletableFuture.completedFuture(null))
         }
         val storage = createStorage(backend, ChunkCordSnapshotMapper(types))
         val chunk = storage.loadChunk(location).join()
         val entity = assertNotNull(chunk.getCitadel(2, 40, 4))
         val component = assertNotNull(chunk.getComponent(entity, type))
-        component.writeFailure = IllegalStateException("serialization failed")
+        val failure = IllegalStateException("serialization failed")
+        component.writeFailure = failure
 
         storage.saveAll().join()
         assertTrue(backend.saveCalls.isEmpty())
+        component.value = 20
         chunk.markDirty()
-        storage.saveAll().join()
-        assertTrue(backend.saveCalls.single().citadels.single().components.isEmpty())
-        assertFalse(chunk.isDirty)
+        assertSame(failure, assertFailsWith<CompletionException> { storage.saveAll().join() }.cause)
+        assertTrue(backend.saveCalls.isEmpty())
+        assertTrue(chunk.isDirty)
         assertSame(component, chunk.getComponent(entity, type))
 
         component.writeFailure = null
-        chunk.markDirty()
         storage.saveAll().join()
-        assertEquals(2, backend.saveCalls.size)
-        assertEquals(INT_KEY, backend.saveCalls.last().citadels.single().components.single().key)
+        val saved = backend.saveCalls.single().citadels.single().components.single()
+        assertEquals(INT_KEY, saved.key)
+        assertContentEquals(IntComponent(20).toByteArray(), saved.payload)
         assertFalse(chunk.isDirty)
     }
 

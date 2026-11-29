@@ -106,7 +106,7 @@ class PaperChunkService(
             requireCompleted(manager.unloadChunk(chunk.world.uid, chunk.x, chunk.z))
             saved = true
         } catch (failure: Exception) {
-            // Keep the backend binding and core's pending snapshot for a later retry.
+            // Keep the binding so core can retry with the dirty chunk or the pending snapshot.
             report("save and unload", chunk, failure)
         } finally {
             try {

@@ -31,7 +31,7 @@ import kotlin.test.assertTrue
 class ReadAndWriteAbleTest {
 
     @Test
-    fun `failed writes discard partial payloads and preserve other components and positions`() {
+    fun `failed component writes abort the snapshot and a retry preserves all components and positions`() {
         for (failure in listOf(IOException("write failed"), IllegalStateException("write failed"))) {
             val types = TypeManager()
             val intType = types.registerType(INT_KEY, IntComponent::class.java)
@@ -46,10 +46,15 @@ class ReadAndWriteAbleTest {
             chunk.putComponent(second, intType, IntComponent(99))
             val mapper = ChunkCordSnapshotMapper(types)
 
+            val error = assertFailsWith<RuntimeException> { mapper.snapshot(chunk) }
+            assertSame(failure, error.cause ?: error)
+            assertSame(broken, chunk.getComponent(first, intType))
+
+            broken.writeFailure = null
             val snapshot = ChunkCordSnapshot.fromByteArray(mapper.snapshot(chunk).toByteArray())
 
             val firstSnapshot = snapshot.citadels.single { it.packedPosition == first.packedPosition }
-            assertEquals(setOf(OTHER_KEY, UNKNOWN_KEY), firstSnapshot.components.map { it.key }.toSet())
+            assertEquals(setOf(INT_KEY, OTHER_KEY, UNKNOWN_KEY), firstSnapshot.components.map { it.key }.toSet())
             assertContentEquals(
                 byteArrayOf(1, 2, 3),
                 firstSnapshot.components.single { it.key == UNKNOWN_KEY }.payload
@@ -57,10 +62,9 @@ class ReadAndWriteAbleTest {
             val restored = mapper.restore(snapshot)
             val restoredFirst = assertNotNull(restored.getCitadel(1, 20, 2))
             val restoredSecond = assertNotNull(restored.getCitadel(3, 40, 4))
-            assertNull(restored.getComponent(restoredFirst, intType))
+            assertEquals(42, assertNotNull(restored.getComponent(restoredFirst, intType)).value)
             assertNotNull(restored.getComponent(restoredFirst, otherType))
             assertEquals(99, assertNotNull(restored.getComponent(restoredSecond, intType)).value)
-            assertSame(broken, chunk.getComponent(first, intType))
         }
     }
 
