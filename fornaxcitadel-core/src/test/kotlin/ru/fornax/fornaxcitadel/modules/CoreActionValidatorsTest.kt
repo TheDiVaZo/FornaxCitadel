@@ -8,7 +8,7 @@ import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
 import ru.fornax.fornaxcitadel.core.citadel.MutableCitadelDraft
 import ru.fornax.fornaxcitadel.core.component.TypeManager
 import ru.fornax.fornaxcitadel.core.facade.CitadelHandle
-import ru.fornax.fornaxcitadel.core.facade.ComponentManager
+import ru.fornax.fornaxcitadel.core.facade.CitadelManager
 import ru.fornax.fornaxcitadel.core.resolver.CitadelResolver
 import ru.fornax.fornaxcitadel.core.storage.ChunkCord
 import ru.fornax.fornaxcitadel.core.storage.CitadelStorage
@@ -138,7 +138,7 @@ class CoreActionValidatorsTest {
 
     private class Fixture(approve: Boolean = false, canReinforce: (CitadelPosition) -> Boolean = { true }) {
         val storage = MemoryStorage()
-        val manager = ComponentManager(storage, TypeManager())
+        val manager = CitadelManager(storage, TypeManager())
         var responsible = POSITION
         private val resolver = object : CitadelResolver {
             override fun getResponsiblePosition(position: CitadelPosition) =

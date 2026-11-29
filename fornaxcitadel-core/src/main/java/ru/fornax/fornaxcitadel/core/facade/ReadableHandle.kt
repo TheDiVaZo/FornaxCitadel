@@ -13,14 +13,14 @@ import ru.fornax.fornaxcitadel.core.component.ReadableComponent
  */
 abstract class ReadableHandle internal constructor(
     @get:JvmSynthetic
-    protected val manager: ComponentManager,
+    protected val manager: CitadelManager,
     val position: CitadelPosition,
     val runtimeId: Int
 ) : ICitadelReference by position {
     val isCurrent: Boolean get() = manager.isCurrent(this)
 
     @JvmSynthetic
-    internal fun belongsTo(candidate: ComponentManager): Boolean = manager === candidate
+    internal fun belongsTo(candidate: CitadelManager): Boolean = manager === candidate
 
     /** Returns current component state without refreshing, mutating, or marking it dirty. */
     fun <R : ReadableComponent> getComponent(componentClass: Class<out Component<out R>>): R? =

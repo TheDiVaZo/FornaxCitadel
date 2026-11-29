@@ -8,7 +8,7 @@ import ru.fornax.fornaxcitadel.core.component.Component
  * Edits must stay on the owning game thread and finish before the component is replaced or unloaded.
  */
 class CitadelHandle internal constructor(
-    manager: ComponentManager,
+    manager: CitadelManager,
     position: CitadelPosition,
     runtimeId: Int
 ) : ReadableHandle(manager, position, runtimeId) {

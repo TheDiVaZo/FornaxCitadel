@@ -10,7 +10,7 @@ import ru.fornax.fornaxcitadel.addon.CoreGameplay
 import ru.fornax.fornaxcitadel.core.component.TypeManager
 import ru.fornax.fornaxcitadel.core.facade.ActionFacade
 import ru.fornax.fornaxcitadel.core.facade.CitadelFacade
-import ru.fornax.fornaxcitadel.core.facade.ComponentManager
+import ru.fornax.fornaxcitadel.core.facade.CitadelManager
 import ru.fornax.fornaxcitadel.core.facade.ObservationFacade
 import ru.fornax.fornaxcitadel.core.serialization.ChunkCordSnapshotMapper
 import ru.fornax.fornaxcitadel.core.storage.ChunkBackendLifecycleCoordinator
@@ -66,7 +66,7 @@ class FornaxCitadel : JavaPlugin() {
             // Do not replace this executor with a worker pool without redesigning chunk unload.
             val storage = ChunkBackendLifecycleCoordinator(backend, scheduler, mapper, Executor { it.run() })
                 .also { citadelStorage = it }
-            val manager = ComponentManager(storage, types)
+            val manager = CitadelManager(storage, types)
             val materials = CombineMaterialRegistry()
             val materialPlacement = MaterialPlacementService(server, materials, manager::isChunkLoaded)
             val actions = ActionFacade(CitadelActionEventPublisher(this))

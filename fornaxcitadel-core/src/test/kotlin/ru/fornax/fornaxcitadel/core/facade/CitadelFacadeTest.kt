@@ -268,7 +268,7 @@ class CitadelFacadeTest {
         val scheduler = ManualScheduler()
         private val storage = ChunkBackendLifecycleCoordinator(MemoryBackend(), scheduler,
             ChunkCordSnapshotMapper(types), Executor(Runnable::run))
-        val manager = ComponentManager(storage, types)
+        val manager = CitadelManager(storage, types)
         var target = BOTTOM
         var responsibleLookups = 0
         private val resolver = object : CitadelResolver {

@@ -10,7 +10,7 @@ import ru.fornax.fornaxcitadel.core.component.TypeManager
 import ru.fornax.fornaxcitadel.core.facade.ActionFacade
 import ru.fornax.fornaxcitadel.core.facade.CitadelFacade
 import ru.fornax.fornaxcitadel.core.resolver.ExactPositionResolver
-import ru.fornax.fornaxcitadel.core.facade.ComponentManager
+import ru.fornax.fornaxcitadel.core.facade.CitadelManager
 import ru.fornax.fornaxcitadel.core.storage.ChunkCord
 import ru.fornax.fornaxcitadel.core.storage.CitadelStorage
 import ru.fornax.fornaxcitadel.core.storage.WXZCord
@@ -150,7 +150,7 @@ class ServiceLifecycleTest {
     private class RootFixture {
         val types = TypeManager()
         private val storage = MemoryStorage()
-        val citadels = CitadelFacade(ComponentManager(storage, types), ExactPositionResolver)
+        val citadels = CitadelFacade(CitadelManager(storage, types), ExactPositionResolver)
         val actions = ActionFacade { _, _ -> }
         val addon = CoreGameplay(citadels)
 

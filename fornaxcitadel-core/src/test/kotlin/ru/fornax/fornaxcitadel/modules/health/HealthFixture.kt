@@ -9,7 +9,7 @@ import ru.fornax.fornaxcitadel.core.citadel.MutableCitadelDraft
 import ru.fornax.fornaxcitadel.core.component.TypeManager
 import ru.fornax.fornaxcitadel.core.facade.CitadelFacade
 import ru.fornax.fornaxcitadel.core.facade.CitadelHandle
-import ru.fornax.fornaxcitadel.core.facade.ComponentManager
+import ru.fornax.fornaxcitadel.core.facade.CitadelManager
 import ru.fornax.fornaxcitadel.core.resolver.ExactPositionResolver
 import ru.fornax.fornaxcitadel.core.storage.ChunkCord
 import ru.fornax.fornaxcitadel.core.storage.CitadelStorage
@@ -33,7 +33,7 @@ internal class HealthFixture(
 ) {
     val types = TypeManager()
     val storage = MemoryStorage(if (loaded) ChunkCord(WXZCord(WORLD, 0, 0)) else null)
-    val manager = ComponentManager(storage, types)
+    val manager = CitadelManager(storage, types)
     val citadels = CitadelFacade(manager, ExactPositionResolver)
     val maturation = MaturationService(clock)
     val service = HealthService(citadels)

@@ -39,7 +39,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
-class ComponentManagerTest {
+class CitadelManagerTest {
     @Test
     fun `read facade returns live components without dirtying and observes edits`() {
         val fixture = Fixture()
@@ -119,9 +119,9 @@ class ComponentManagerTest {
             assertTrue(type.methods.none { it.name in mutators }, "Read contract exposes a mutator: ${type.name}")
         }
         for (type in readTypes + listOf(CitadelFacade::class.java, CitadelHandle::class.java)) {
-            assertTrue(type.methods.none { it.returnType == ComponentManager::class.java },
+            assertTrue(type.methods.none { it.returnType == CitadelManager::class.java },
                 "Public method exposes writable storage: ${type.name}")
-            assertTrue(type.fields.none { it.type == ComponentManager::class.java },
+            assertTrue(type.fields.none { it.type == CitadelManager::class.java },
                 "Public field exposes writable storage: ${type.name}")
         }
         assertEquals(ReadableComponent::class.java,
@@ -230,7 +230,7 @@ class ComponentManagerTest {
         val original = fixture.put(1)
         val old = assertNotNull(fixture.manager.findCitadel(WORLD, 0, 0, 0))
         fixture.manager.saveAll().join()
-        val foreignManager = ComponentManager(fixture.storage, fixture.types)
+        val foreignManager = CitadelManager(fixture.storage, fixture.types)
         assertFalse(foreignManager.isCurrent(old))
         assertFalse(foreignManager.removeCitadel(old))
         assertFailsWith<IllegalStateException> {
@@ -864,7 +864,7 @@ class ComponentManagerTest {
         val mapper = ChunkCordSnapshotMapper(types)
         val backend = MemoryBackend()
         val storage = ChunkBackendLifecycleCoordinator(backend, DirectScheduler, mapper, Executor(Runnable::run))
-        val manager = ComponentManager(storage, types)
+        val manager = CitadelManager(storage, types)
 
         init {
             manager.registerComponent(Key("test", "value"), ValueComponent::class.java)

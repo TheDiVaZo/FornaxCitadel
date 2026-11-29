@@ -44,7 +44,7 @@ import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
 import ru.fornax.fornaxcitadel.core.component.TypeManager
 import ru.fornax.fornaxcitadel.core.facade.ActionFacade
 import ru.fornax.fornaxcitadel.core.facade.CitadelFacade
-import ru.fornax.fornaxcitadel.core.facade.ComponentManager
+import ru.fornax.fornaxcitadel.core.facade.CitadelManager
 import ru.fornax.fornaxcitadel.core.resolver.CitadelResolver
 import ru.fornax.fornaxcitadel.core.scheduler.ScheduledTask
 import ru.fornax.fornaxcitadel.core.scheduler.Scheduler
@@ -277,7 +277,7 @@ internal class PaperTestFixture(
     val types = TypeManager()
     val backend = MemoryBackend()
     val storage = ChunkBackendLifecycleCoordinator(backend, DirectScheduler, ChunkCordSnapshotMapper(types), Executor(Runnable::run))
-    val manager = ComponentManager(storage, types)
+    val manager = CitadelManager(storage, types)
     val materials = CombineMaterialRegistry()
     val materialPlacement = MaterialPlacementService(server, materials, manager::isChunkLoaded)
     val actions = ActionFacade(publisher)

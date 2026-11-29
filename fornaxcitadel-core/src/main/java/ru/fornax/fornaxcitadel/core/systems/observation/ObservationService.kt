@@ -3,7 +3,7 @@ package ru.fornax.fornaxcitadel.core.systems.observation
 import ru.fornax.fornaxcitadel.core.component.Component
 import ru.fornax.fornaxcitadel.core.component.ReadableComponent
 import ru.fornax.fornaxcitadel.core.facade.ReadableHandle
-import ru.fornax.fornaxcitadel.core.facade.ComponentManager
+import ru.fornax.fornaxcitadel.core.facade.CitadelManager
 import ru.fornax.fornaxcitadel.core.lifecycle.LifecycleService
 import ru.fornax.fornaxcitadel.core.scheduler.ScheduledTask
 import ru.fornax.fornaxcitadel.core.scheduler.Scheduler
@@ -24,7 +24,7 @@ import java.util.logging.Logger
  * Discovery implementations, platform listeners and persistent component registration are external.
  */
 class ObservationService<V : Any> @JvmOverloads constructor(
-    private val componentManager: ComponentManager,
+    private val citadelManager: CitadelManager,
     private val scheduler: Scheduler,
     private val intervalTicks: Long = 1,
     private val failureHandler: (Exception) -> Unit = DEFAULT_FAILURE_HANDLER
@@ -142,7 +142,7 @@ class ObservationService<V : Any> @JvmOverloads constructor(
         // Materialize before changing anything: iterators can fail or refer to a mutable collection.
         val snapshot = LinkedHashMap<ObservationTarget, ReadableHandle>()
         for (citadel in citadels) {
-            if (componentManager.isCurrent(citadel)) {
+            if (citadelManager.isCurrent(citadel)) {
                 snapshot.putIfAbsent(ObservationTarget(citadel.position, citadel.runtimeId), citadel)
             }
         }
@@ -433,7 +433,7 @@ class ObservationService<V : Any> @JvmOverloads constructor(
     }
 
     private fun isCurrent(handle: ReadableHandle): Boolean = try {
-        componentManager.isCurrent(handle)
+        citadelManager.isCurrent(handle)
     } catch (failure: Exception) {
         report("check citadel at ${handle.position}", failure)
         false

@@ -7,7 +7,7 @@ import ru.fornax.fornaxcitadel.testing.ReadableTestValue
 import ru.fornax.fornaxcitadel.core.component.TypeManager
 import ru.fornax.fornaxcitadel.core.facade.CitadelHandle
 import ru.fornax.fornaxcitadel.core.facade.ReadableHandle
-import ru.fornax.fornaxcitadel.core.facade.ComponentManager
+import ru.fornax.fornaxcitadel.core.facade.CitadelManager
 import ru.fornax.fornaxcitadel.core.scheduler.ManualScheduler
 import ru.fornax.fornaxcitadel.core.storage.ChunkCord
 import ru.fornax.fornaxcitadel.core.storage.CitadelStorage
@@ -293,7 +293,7 @@ class ObservationReentrancyTest {
 
     private class Fixture : AutoCloseable {
         val scheduler = ManualScheduler()
-        val manager = ComponentManager(MemoryStorage(), TypeManager())
+        val manager = CitadelManager(MemoryStorage(), TypeManager())
         val failures = mutableListOf<Exception>()
         val service = ObservationService<String>(manager, scheduler, failureHandler = failures::add)
 

@@ -12,7 +12,7 @@ import ru.fornax.fornaxcitadel.core.citadel.CitadelInitializer
 import ru.fornax.fornaxcitadel.core.citadel.CitadelKind
 import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
 import ru.fornax.fornaxcitadel.core.component.TypeManager
-import ru.fornax.fornaxcitadel.core.facade.ComponentManager
+import ru.fornax.fornaxcitadel.core.facade.CitadelManager
 import ru.fornax.fornaxcitadel.core.facade.ReadableHandle
 import ru.fornax.fornaxcitadel.core.scheduler.ManualScheduler
 import ru.fornax.fornaxcitadel.core.serialization.ChunkCordSnapshotMapper
@@ -558,7 +558,7 @@ class CoreGameplayTest {
         val backend = MemoryBackend()
         val scheduler = ManualScheduler()
         val storage = ChunkBackendLifecycleCoordinator(backend, scheduler, mapper, Executor(Runnable::run))
-        val manager = ComponentManager(storage, types)
+        val manager = CitadelManager(storage, types)
         val citadels = CitadelFacade(manager, ExactPositionResolver)
         val addon = CoreGameplay(citadels)
 

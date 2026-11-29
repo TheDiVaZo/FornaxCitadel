@@ -27,7 +27,7 @@ import java.util.concurrent.CompletableFuture
  * retained writable references require [CitadelHandle.markDirty] after further changes, including nested data.
  * The coordinate pool supports chunk x and z in -32768..32767.
  */
-class ComponentManager(
+class CitadelManager(
     private val citadelStorage: CitadelStorage,
     private val typeManager: TypeManager
 ) {

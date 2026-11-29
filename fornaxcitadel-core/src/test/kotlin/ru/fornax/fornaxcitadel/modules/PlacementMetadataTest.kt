@@ -10,7 +10,7 @@ import ru.fornax.fornaxcitadel.core.citadel.CitadelOwner
 import ru.fornax.fornaxcitadel.core.citadel.CitadelPosition
 import ru.fornax.fornaxcitadel.core.component.TypeManager
 import ru.fornax.fornaxcitadel.core.facade.CitadelHandle
-import ru.fornax.fornaxcitadel.core.facade.ComponentManager
+import ru.fornax.fornaxcitadel.core.facade.CitadelManager
 import ru.fornax.fornaxcitadel.core.scheduler.ManualScheduler
 import ru.fornax.fornaxcitadel.core.serialization.ChunkCordSnapshotMapper
 import ru.fornax.fornaxcitadel.core.storage.ChunkBackendLifecycleCoordinator
@@ -196,7 +196,7 @@ class PlacementMetadataTest {
         private val storage = ChunkBackendLifecycleCoordinator(
             MemoryBackend(snapshot), scheduler, ChunkCordSnapshotMapper(types), Executor(Runnable::run)
         )
-        private val manager = ComponentManager(storage, types)
+        private val manager = CitadelManager(storage, types)
         var observePlacement: (PlaceAction) -> Unit = {}
         val actions = ActionFacade { _, action -> if (action is PlaceAction) observePlacement(action) }
         val citadels = CitadelFacade(manager, ExactPositionResolver)

@@ -14,11 +14,11 @@ import java.util.UUID
  * External callers request changes through [ActionFacade] for authorization and notification.
  */
 class CitadelFacade(
-    private val componentManager: ComponentManager,
+    private val citadelManager: CitadelManager,
     private val resolver: CitadelResolver
 ) : ReadableCitadelFacade {
     fun <T : Component<*>> registerComponent(key: Key, componentClass: Class<T>) =
-        componentManager.registerComponent(key, componentClass)
+        citadelManager.registerComponent(key, componentClass)
 
     override fun getResponsiblePosition(position: CitadelPosition): CitadelPosition {
         requireAvailable(position)
@@ -45,11 +45,11 @@ class CitadelFacade(
     /** Looks up the stored reinforcement at these exact coordinates. Unavailable positions return null. */
     fun findExact(position: CitadelPosition): CitadelHandle? {
         if (!isSupported(position)) return null
-        return componentManager.findCitadel(position.world, position.x, position.y, position.z)
+        return citadelManager.findCitadel(position.world, position.x, position.y, position.z)
     }
 
     fun isChunkLoaded(world: UUID, chunkX: Int, chunkZ: Int): Boolean =
-        componentManager.isChunkLoaded(world, chunkX, chunkZ)
+        citadelManager.isChunkLoaded(world, chunkX, chunkZ)
 
     override fun forEachCitadel(
         world: UUID,
@@ -58,13 +58,13 @@ class CitadelFacade(
         minY: Int,
         maxY: Int,
         visit: (ReadableHandle) -> Unit
-    ) = componentManager.forEachCitadel(world, chunkX, chunkZ, minY, maxY, visit)
+    ) = citadelManager.forEachCitadel(world, chunkX, chunkZ, minY, maxY, visit)
 
     /** Checks that the handle identifies a currently loaded entity owned by this facade's manager. */
-    fun isCurrent(handle: ReadableHandle): Boolean = componentManager.isCurrent(handle)
+    fun isCurrent(handle: ReadableHandle): Boolean = citadelManager.isCurrent(handle)
 
     /** Removes the entity identified by this handle. Returns false for expired or foreign handles. */
-    fun removeCitadel(handle: CitadelHandle): Boolean = componentManager.removeCitadel(handle)
+    fun removeCitadel(handle: CitadelHandle): Boolean = citadelManager.removeCitadel(handle)
 
     /**
      * Rejects unavailable or protected positions before allocating a draft. The callback runs once
@@ -85,7 +85,7 @@ class CitadelFacade(
         fillDraft(draft)
         // A draft does not reserve storage. Keep the chosen position, but recheck before publishing.
         if (!canCreate(position, responsible)) return null
-        if (!componentManager.createCitadel(draft)) return null
+        if (!citadelManager.createCitadel(draft)) return null
         return checkNotNull(findExact(responsible))
     }
 

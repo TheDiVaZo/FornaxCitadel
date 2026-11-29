@@ -16,7 +16,7 @@ import ru.fornax.fornaxcitadel.core.component.TypeManager
 import ru.fornax.fornaxcitadel.core.facade.ActionFacade
 import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler.Result
 import ru.fornax.fornaxcitadel.core.facade.CitadelFacade
-import ru.fornax.fornaxcitadel.core.facade.ComponentManager
+import ru.fornax.fornaxcitadel.core.facade.CitadelManager
 import ru.fornax.fornaxcitadel.core.scheduler.Scheduler
 import ru.fornax.fornaxcitadel.core.serialization.ChunkCordSnapshotMapper
 import ru.fornax.fornaxcitadel.core.storage.ChunkBackendLifecycleCoordinator
@@ -319,7 +319,7 @@ class PaperChunkPersistenceTest {
         val backend = PersistContainerChunkStorage(paper.plugin, scheduler)
         private val types = TypeManager()
         private val storage = ChunkBackendLifecycleCoordinator(backend, scheduler, ChunkCordSnapshotMapper(types), Executor(Runnable::run))
-        val manager = ComponentManager(storage, types)
+        val manager = CitadelManager(storage, types)
         val actions = ActionFacade(paper.publisher)
         val citadels = CitadelFacade(manager, ExactTestCitadelResolver)
         val coreGameplay = CoreGameplay(citadels)

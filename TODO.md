@@ -58,7 +58,7 @@
   - Сохранить проверки актуальности `CitadelHandle` и экземпляра компонента: устаревшая ссылка не должна менять заменённую сущность.
   - Проверить: все поддерживаемые внешние операции изменения автоматически учитываются при сохранении, включая частичные изменения при исключении; ссылки после удаления, замены или перезагрузки чанка безопасно отклоняются.
 
-Код: [ComponentManager.kt](fornaxcitadel-core/src/main/java/ru/fornax/fornaxcitadel/core/facade/ComponentManager.kt), [CitadelHandle.kt](fornaxcitadel-core/src/main/java/ru/fornax/fornaxcitadel/core/facade/CitadelHandle.kt).
+Код: [ComponentManager.kt](fornaxcitadel-core/src/main/java/ru/fornax/fornaxcitadel/core/facade/CitadelManager.kt), [CitadelHandle.kt](fornaxcitadel-core/src/main/java/ru/fornax/fornaxcitadel/core/facade/CitadelHandle.kt).
 
 ## P2 — Ограниченный жизненный цикл пула координат
 
@@ -67,7 +67,7 @@
   - Измерить пользу интернирования и выбрать ограниченный кэш, очистку с учётом незавершённых операций или отказ от пула.
   - Проверить: после многократной загрузки и выгрузки разных чанков число удерживаемых записей ограничено выбранной политикой; повторные сохранения и проверки актуальности сущностей работают корректно.
 
-Код: [WXZCordPool.kt](fornaxcitadel-core/src/main/java/ru/fornax/fornaxcitadel/core/pool/WXZCordPool.kt), [ComponentManager.kt](fornaxcitadel-core/src/main/java/ru/fornax/fornaxcitadel/core/facade/ComponentManager.kt).
+Код: [WXZCordPool.kt](fornaxcitadel-core/src/main/java/ru/fornax/fornaxcitadel/core/pool/WXZCordPool.kt), [ComponentManager.kt](fornaxcitadel-core/src/main/java/ru/fornax/fornaxcitadel/core/facade/CitadelManager.kt).
 
 ## P2 — Бюджет автосохранения на тик
 

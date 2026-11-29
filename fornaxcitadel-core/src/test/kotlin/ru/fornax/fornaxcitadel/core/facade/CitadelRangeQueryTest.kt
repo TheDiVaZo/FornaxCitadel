@@ -149,7 +149,7 @@ class CitadelRangeQueryTest {
 
     private class Fixture {
         val storage = ReadOnlyQueryStorage()
-        val manager = ComponentManager(storage, TypeManager())
+        val manager = CitadelManager(storage, TypeManager())
 
         fun seed(world: UUID, chunkX: Int, chunkZ: Int): ChunkCord {
             val location = WXZCord(world, chunkX, chunkZ)

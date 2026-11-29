@@ -17,7 +17,7 @@ import kotlin.test.assertNotSame
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
-class ComponentManagerPoolTest {
+class CitadelManagerPoolTest {
     @Test
     fun `pending unload retains the same key for lookups and loads`() {
         val fixture = Fixture()
@@ -134,7 +134,7 @@ class ComponentManagerPoolTest {
 
     private class Fixture {
         val storage = RecordingStorage()
-        val manager = ComponentManager(storage, TypeManager())
+        val manager = CitadelManager(storage, TypeManager())
 
         fun lookup(x: Int = X): WXZCord {
             manager.isChunkLoaded(WORLD, x, Z)

@@ -23,7 +23,7 @@ import ru.fornax.fornaxcitadel.core.facade.ReadableHandle
 import ru.fornax.fornaxcitadel.core.facade.ActionFacade
 import ru.fornax.fornaxcitadel.paper.modules.placement.PlacementSettings
 import ru.fornax.fornaxcitadel.core.facade.CitadelFacade
-import ru.fornax.fornaxcitadel.core.facade.ComponentManager
+import ru.fornax.fornaxcitadel.core.facade.CitadelManager
 import ru.fornax.fornaxcitadel.core.serialization.ChunkCordSnapshotMapper
 import ru.fornax.fornaxcitadel.core.storage.ChunkBackendLifecycleCoordinator
 import ru.fornax.fornaxcitadel.core.storage.ChunkCord
@@ -426,7 +426,7 @@ class PaperFull3DObservationTest {
         private val backend = PersistContainerChunkStorage(paper.plugin, scheduler)
         private val storage = ChunkBackendLifecycleCoordinator(backend, scheduler,
             ChunkCordSnapshotMapper(types), Executor(Runnable::run))
-        private val manager = ComponentManager(storage, types)
+        private val manager = CitadelManager(storage, types)
         private val citadels = CitadelFacade(manager, ExactTestCitadelResolver)
         private val coreGameplay = CoreGameplay(citadels)
         private val actions = observationActions(paper, coreGameplay)
@@ -469,7 +469,7 @@ class PaperFull3DObservationTest {
                 return storage.getIfChunkLoaded(location)
             }
         }
-        private val manager = ComponentManager(observedStorage, types)
+        private val manager = CitadelManager(observedStorage, types)
         private val citadels = CitadelFacade(manager, ExactTestCitadelResolver)
         private val coreGameplay = CoreGameplay(citadels)
         private val actions = observationActions(paper, coreGameplay)
