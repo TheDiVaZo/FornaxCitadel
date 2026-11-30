@@ -1,0 +1,13 @@
+name: fornaxcitadel-worldedit
+description: $description
+prefix: FornaxCitadel
+version: '${version}'
+
+main: ru.fornax.fornaxcitadel.addon.worldedit.FCWorldEdit
+api-version: '26.3'
+load: POSTWORLD
+
+authors: [TheDiVaZo]
+depend:
+  - FornaxCitadel
+  - WorldEdit

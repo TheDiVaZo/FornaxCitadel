@@ -3,4 +3,4 @@ plugins {
 }
 
 rootProject.name = "fornaxcitadel"
-include("fornaxcitadel-core", "fornaxcitadel-paper")
+include("fornaxcitadel-core", "fornaxcitadel-paper", "fornaxcitadel-worldedit")
