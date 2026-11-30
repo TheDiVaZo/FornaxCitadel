@@ -4,6 +4,7 @@ import ru.fornax.fornaxcitadel.core.citadel.CitadelDraft
 import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.citadel.MutableCitadelDraft
 import ru.fornax.fornaxcitadel.core.component.Component
+import ru.fornax.fornaxcitadel.core.component.OpaqueComponent
 import ru.fornax.fornaxcitadel.core.resolver.CitadelResolutionUnavailableException
 import ru.fornax.fornaxcitadel.core.resolver.CitadelResolver
 import ru.fornax.fornaxcitadel.core.util.Key
@@ -67,6 +68,17 @@ class CitadelFacade(
     fun removeCitadel(handle: CitadelHandle): Boolean = citadelManager.removeCitadel(handle)
 
     /**
+     * Replaces the reinforcement at these exact coordinates on the owning thread.
+     * Null removes it; an empty list creates a reinforcement with no components.
+     * Returns true only when the stored contents change. Unavailable positions throw
+     * [CitadelResolutionUnavailableException] without loading a chunk.
+     */
+    fun replaceExact(position: Position, components: List<OpaqueComponent>?): Boolean {
+        requireAvailable(position)
+        return citadelManager.replaceExact(position, components)
+    }
+
+    /**
      * Rejects unavailable or protected positions before allocating a draft. The callback runs once
      * at the resolved position and may only fill its draft. It must not mutate the world or storage.
      * Callback/commit failures propagate without publishing a partially initialized reinforcement.
@@ -74,10 +86,16 @@ class CitadelFacade(
     fun createCitadel(position: Position, fillDraft: (CitadelDraft) -> Unit): CitadelHandle? =
         createCitadel(position, { true }, fillDraft)
 
+    fun createCitadel(position: Position, opaqueComponents: List<OpaqueComponent>): CitadelHandle? {
+        return createCitadel(position, { true }) { draft ->
+            draft.restoreComponents(opaqueComponents, citadelManager.typeManager)
+        }
+    }
+
     internal fun createCitadel(
         position: Position,
         canReinforce: (Position) -> Boolean,
-        fillDraft: (CitadelDraft) -> Unit
+        fillDraft: (MutableCitadelDraft) -> Unit
     ): CitadelHandle? {
         val responsible = findPlacementPosition(position) ?: return null
         if (!canReinforce(responsible)) return null

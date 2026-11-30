@@ -28,6 +28,24 @@ internal data class OpaqueComponentResolution(
     val result: ComponentDecodeResult
 )
 
+internal fun snapshotCitadel(chunk: ChunkCord, entity: CitadelEntity): CitadelSnapshot {
+    val componentKeys = HashSet<Key>()
+    val components = ArrayList<ComponentSnapshot>()
+    chunk.forEachComponent(entity) { type, component ->
+        check(componentKeys.add(type.key)) {
+            "Duplicate component key ${type.key} for citadel ${entity.id}"
+        }
+        components.add(ComponentSerializer.encode(type, component))
+    }
+    chunk.forEachOpaqueComponent(entity) { component ->
+        check(componentKeys.add(component.key)) {
+            "Duplicate component key ${component.key} for citadel ${entity.id}"
+        }
+        components.add(ComponentSerializer.encode(component))
+    }
+    return CitadelSnapshot(entity.packedPosition, components)
+}
+
 class ChunkCordSnapshotMapper(
     private val typeManager: TypeManager,
     private val corruptedComponentHandler: (CorruptedComponentPayload) -> Unit = {}
@@ -36,23 +54,7 @@ class ChunkCordSnapshotMapper(
     fun snapshot(chunk: ChunkCord): ChunkCordSnapshot {
         val citadels = ArrayList<CitadelSnapshot>(chunk.size)
         chunk.forEachCitadel { _, _, _, entity ->
-            val componentKeys = HashSet<Key>()
-            val components = ArrayList<ComponentSnapshot>()
-
-            chunk.forEachComponent(entity) { type, component ->
-                check(componentKeys.add(type.key)) {
-                    "Duplicate component key ${type.key} for citadel ${entity.id}"
-                }
-                components.add(ComponentSerializer.encode(type, component))
-            }
-            chunk.forEachOpaqueComponent(entity) { component ->
-                check(componentKeys.add(component.key)) {
-                    "Duplicate component key ${component.key} for citadel ${entity.id}"
-                }
-                components.add(ComponentSerializer.encode(component))
-            }
-
-            citadels.add(CitadelSnapshot(entity.packedPosition, components))
+            citadels.add(snapshotCitadel(chunk, entity))
         }
 
         return ChunkCordSnapshot(chunk.location, citadels)

@@ -11,14 +11,17 @@ import ru.fornax.fornaxcitadel.core.citadel.CitadelKind
 import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.citadel.MutableCitadelDraft
 import ru.fornax.fornaxcitadel.core.component.Component
-import ru.fornax.fornaxcitadel.core.component.ReadableComponent
+import ru.fornax.fornaxcitadel.core.component.OpaqueComponent
 import ru.fornax.fornaxcitadel.core.component.TypeManager
 import ru.fornax.fornaxcitadel.core.resolver.CitadelResolutionUnavailableException
 import ru.fornax.fornaxcitadel.core.resolver.CitadelResolver
 import ru.fornax.fornaxcitadel.core.scheduler.ManualScheduler
 import ru.fornax.fornaxcitadel.core.serialization.ChunkCordSnapshotMapper
 import ru.fornax.fornaxcitadel.core.storage.ChunkBackendLifecycleCoordinator
+import ru.fornax.fornaxcitadel.core.storage.ChunkCord
 import ru.fornax.fornaxcitadel.core.storage.ChunkCordSnapshot
+import ru.fornax.fornaxcitadel.core.storage.CitadelSnapshot
+import ru.fornax.fornaxcitadel.core.storage.ComponentSnapshot
 import ru.fornax.fornaxcitadel.core.storage.DBStorage
 import ru.fornax.fornaxcitadel.core.storage.WXZCord
 import ru.fornax.fornaxcitadel.core.util.Key
@@ -31,12 +34,14 @@ import ru.fornax.fornaxcitadel.modules.health.HealthDefinition
 import ru.fornax.fornaxcitadel.modules.health.HealthInitializer
 import ru.fornax.fornaxcitadel.modules.place.PlaceAction
 import ru.fornax.fornaxcitadel.modules.remove.RemoveAction
+import ru.fornax.fornaxcitadel.testing.ReadableTestValue
 import java.io.DataInput
 import java.io.DataOutput
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executor
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -46,6 +51,117 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class CitadelFacadeTest {
+    @Test
+    fun `replaceExact overwrites only the addressed half and persists the new components`() {
+        Fixture().use { fixture ->
+            val facade = fixture.citadels
+            val top = fixture.createExact(TOP)
+            val bottom = fixture.createExact(BOTTOM)
+            val hp = OpaqueComponent(Health.KEY, Health(17.5).toByteArray())
+            val addon = OpaqueComponent(Key("addon", "counter"), byteArrayOf(7, 3))
+            assertTrue(facade.replaceExact(TOP, listOf(hp, addon)))
+            assertFalse(top.isCurrent)
+            assertTrue(bottom.isCurrent)
+            assertEquals(100.0, fixture.health(BOTTOM))
+            val current = assertNotNull(facade.findExact(TOP))
+            assertEquals(17.5, current.getComponent(Health::class.java)?.health)
+            assertNull(current.getComponent(CitadelKind::class.java))
+
+            fixture.manager.saveAll().join()
+            assertFalse(facade.replaceExact(TOP, listOf(addon, hp)))
+            assertTrue(current.isCurrent)
+            assertFalse(fixture.chunk().isDirty)
+            assertFailsWith<IllegalArgumentException> { facade.replaceExact(TOP, listOf(hp, hp)) }
+            assertTrue(current.isCurrent)
+            assertFalse(fixture.chunk().isDirty)
+
+            fixture.manager.unloadChunk(WORLD, 0, 0).join()
+            fixture.manager.loadChunk(WORLD, 0, 0).join()
+            val restored = assertNotNull(facade.findExact(TOP))
+            val opaque = assertNotNull(restored.snapshot()).components.single { it.key == addon.key }
+            assertContentEquals(addon.toByteArray(), opaque.toByteArray())
+            assertEquals(17.5, restored.getComponent(Health::class.java)?.health)
+        }
+    }
+
+    @Test
+    fun `replaceExact distinguishes empty from absent and rejects unavailable chunks`() {
+        Fixture().use { fixture ->
+            val facade = fixture.citadels
+            assertFalse(facade.replaceExact(TOP, null))
+            assertTrue(facade.replaceExact(TOP, emptyList()))
+            val empty = assertNotNull(facade.findExact(TOP))
+            assertTrue(assertNotNull(empty.snapshot()).components.isEmpty())
+            assertFalse(facade.replaceExact(TOP, emptyList()))
+            assertTrue(facade.replaceExact(TOP, null))
+            assertNull(facade.findExact(TOP))
+            assertFalse(empty.isCurrent)
+            assertFalse(facade.replaceExact(TOP, null))
+            assertFailsWith<CitadelResolutionUnavailableException> { facade.replaceExact(OTHER_CHUNK, null) }
+            assertFalse(facade.isChunkLoaded(WORLD, 1, 0))
+            assertEquals(0, fixture.responsibleLookups)
+        }
+    }
+
+    @Test
+    fun `snapshot and import preserve stored addon bytes while its type is unavailable`() {
+        val addonKey = Key("addon", "counter")
+        val addonPayload = AddonComponent(73).toByteArray()
+        val savedCitadel = CitadelSnapshot(
+            ChunkCord.packPosition(TOP.x, TOP.y, TOP.z),
+            listOf(
+                ComponentSnapshot(Health.KEY, Health(42.5).toByteArray()),
+                ComponentSnapshot(addonKey, addonPayload)
+            )
+        )
+        val saved = ChunkCordSnapshot(WXZCord(WORLD, 0, 0), listOf(savedCitadel))
+
+        Fixture(useRules = false, saved = saved).use { fixture ->
+            val facade = fixture.citadels
+            val source = assertNotNull(facade.findExact(TOP))
+            val snapshot = assertNotNull(source.snapshot())
+            assertEquals(TOP, snapshot.position)
+            assertContentEquals(addonPayload, snapshot.components.single { it.key == addonKey }.toByteArray())
+
+            val copy = assertNotNull(facade.createCitadel(BOTTOM, snapshot.components))
+            assertEquals(42.5, copy.getComponent(Health::class.java)?.health)
+            val copiedSnapshot = assertNotNull(copy.snapshot())
+            assertEquals(BOTTOM, copiedSnapshot.position)
+            assertContentEquals(addonPayload, copiedSnapshot.components.single { it.key == addonKey }.toByteArray())
+
+            facade.registerComponent(addonKey, AddonComponent::class.java)
+            val restored = assertNotNull(facade.createCitadel(TOP.copy(x = 3), copiedSnapshot.components))
+            assertEquals(73, restored.getComponent(AddonComponent::class.java)?.value)
+            assertEquals(42.5, restored.getComponent(Health::class.java)?.health)
+        }
+    }
+
+    @Test
+    fun `import retains unreadable payload of a registered component for future copies`() {
+        Fixture(useRules = false).use { fixture ->
+            val truncated = byteArrayOf(1, 2, 3)
+            val copy = assertNotNull(fixture.citadels.createCitadel(TOP, listOf(OpaqueComponent(Health.KEY, truncated))))
+            assertNull(copy.getComponent(Health::class.java))
+            val preserved = assertNotNull(copy.snapshot()).components.single()
+            assertEquals(Health.KEY, preserved.key)
+            assertContentEquals(truncated, preserved.toByteArray())
+        }
+    }
+
+    @Test
+    fun `empty current reinforcements can be copied and stale handles have no snapshot`() {
+        Fixture(useRules = false).use { fixture ->
+            val facade = fixture.citadels
+            val source = assertNotNull(facade.createCitadel(TOP) {})
+            val snapshot = assertNotNull(source.snapshot())
+            assertTrue(snapshot.components.isEmpty())
+            val copy = assertNotNull(facade.createCitadel(BOTTOM, snapshot.components))
+            assertTrue(assertNotNull(copy.snapshot()).components.isEmpty())
+            assertTrue(facade.removeCitadel(source))
+            assertNull(source.snapshot())
+        }
+    }
+
     @Test
     fun `direct resolver keeps exact coordinates and distinguishes unavailable data`() {
         Fixture(useRules = false).use { fixture ->
@@ -143,7 +259,7 @@ class CitadelFacadeTest {
             }
             assertFailsWith<IllegalArgumentException> {
                 fixture.citadels.createCitadel(TOP) { draft ->
-                    draft.addComponent(UnregisteredComponent::class.java, UnregisteredComponent())
+                    draft.addComponent(AddonComponent::class.java, AddonComponent())
                 }
             }
             assertNull(fixture.exact(BOTTOM))
@@ -263,10 +379,10 @@ class CitadelFacadeTest {
         }
     }
 
-    private class Fixture(useRules: Boolean = true) : AutoCloseable {
+    private class Fixture(useRules: Boolean = true, saved: ChunkCordSnapshot? = null) : AutoCloseable {
         private val types = TypeManager()
         val scheduler = ManualScheduler()
-        private val storage = ChunkBackendLifecycleCoordinator(MemoryBackend(), scheduler,
+        private val storage = ChunkBackendLifecycleCoordinator(MemoryBackend(saved), scheduler,
             ChunkCordSnapshotMapper(types), Executor(Runnable::run))
         val manager = CitadelManager(storage, types)
         var target = BOTTOM
@@ -329,17 +445,21 @@ class CitadelFacadeTest {
         }
     }
 
-    private class UnregisteredComponent : Component<ReadableComponent>(), ReadableComponent {
-        override val readable: ReadableComponent get() = this
-        override fun write(output: DataOutput) = Unit
-        override fun read(input: DataInput) = Unit
+    private class AddonComponent(override var value: Int = 0) : Component<ReadableTestValue>(), ReadableTestValue {
+        override val readable: ReadableTestValue get() = this
+        override fun write(output: DataOutput) = output.writeInt(value)
+        override fun read(input: DataInput) {
+            value = input.readInt()
+        }
     }
 
-    private class MemoryBackend : DBStorage {
+    private class MemoryBackend(private var saved: ChunkCordSnapshot?) : DBStorage {
         override fun loadChunk(location: WXZCord): CompletableFuture<ChunkCordSnapshot?> =
-            CompletableFuture.completedFuture(null)
-        override fun saveChunk(snapshot: ChunkCordSnapshot): CompletableFuture<Void> =
-            CompletableFuture.completedFuture(null)
+            CompletableFuture.completedFuture(saved?.takeIf { it.location == location })
+        override fun saveChunk(snapshot: ChunkCordSnapshot): CompletableFuture<Void> {
+            saved = ChunkCordSnapshot.fromByteArray(snapshot.toByteArray())
+            return CompletableFuture.completedFuture(null)
+        }
     }
 
     private companion object {

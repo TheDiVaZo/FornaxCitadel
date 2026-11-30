@@ -5,6 +5,7 @@ import ru.fornax.fornaxcitadel.core.util.Key
 
 class OpaqueComponent internal constructor(
     val key: Key,
+    @JvmSynthetic
     internal val payloadData: ImmutablePayload
 ) {
     constructor(key: Key, payload: ByteArray) : this(

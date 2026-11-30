@@ -9,13 +9,15 @@ import java.io.DataOutput
 import java.io.DataOutputStream
 import java.io.IOException
 
-internal class ImmutablePayload private constructor(
+class ImmutablePayload private constructor(
     private val data: ByteArray
 ) {
     val size: Int
         get() = data.size
 
     fun copy(): ByteArray = data.copyOf()
+
+    internal fun hasSameBytes(other: ImmutablePayload): Boolean = data.contentEquals(other.data)
 
     @Throws(IOException::class)
     fun writeTo(output: DataOutput) {

@@ -4,9 +4,12 @@ import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.citadel.MutableCitadelDraft
 import ru.fornax.fornaxcitadel.core.component.Component
 import ru.fornax.fornaxcitadel.core.component.ComponentType
+import ru.fornax.fornaxcitadel.core.component.OpaqueComponent
 import ru.fornax.fornaxcitadel.core.component.ReadableComponent
 import ru.fornax.fornaxcitadel.core.component.TypeManager
 import ru.fornax.fornaxcitadel.core.pool.WXZCordPool
+import ru.fornax.fornaxcitadel.core.resolver.CitadelResolutionUnavailableException
+import ru.fornax.fornaxcitadel.core.serialization.snapshotCitadel
 import ru.fornax.fornaxcitadel.core.storage.ChunkCord
 import ru.fornax.fornaxcitadel.core.storage.CitadelEntity
 import ru.fornax.fornaxcitadel.core.storage.CitadelStorage
@@ -29,7 +32,7 @@ import java.util.concurrent.CompletableFuture
  */
 class CitadelManager(
     private val citadelStorage: CitadelStorage,
-    private val typeManager: TypeManager
+    val typeManager: TypeManager
 ) {
     private val pool = WXZCordPool()
 
@@ -44,9 +47,7 @@ class CitadelManager(
      * the loaded chunk dirty.
      */
     fun createCitadel(draft: MutableCitadelDraft): Boolean {
-        val prepared = draft.componentsForCommit().map { (componentClass, component) ->
-            prepareComponent(componentClass, component)
-        }
+        val prepared = prepareComponents(draft)
         val position = draft.position
         val chunk = findChunk(position.world, position.x, position.y, position.z)
             ?: return false
@@ -54,14 +55,33 @@ class CitadelManager(
             return false
         }
 
-        val entity = chunk.putCitadel(position.x and 15, position.y, position.z and 15)
-        try {
-            for ((type, component) in prepared) chunk.putComponent(entity, type, component)
-            draft.markCommitted()
-        } catch (failure: Exception) {
-            chunk.removeCitadel(position.x and 15, position.y, position.z and 15)
-            throw failure
+        chunk.replaceCitadel(position.x and 15, position.y, position.z and 15, prepared, draft.opaqueComponents)
+        draft.markCommitted()
+        return true
+    }
+
+    internal fun replaceExact(position: Position, components: List<OpaqueComponent>?): Boolean {
+        val chunk = findChunk(position.world, position.x, position.y, position.z)
+            ?: throw CitadelResolutionUnavailableException(position)
+        val x = position.x and 15
+        val z = position.z and 15
+        if (components == null) return chunk.removeCitadel(x, position.y, z) != null
+
+        val existing = chunk.getCitadel(x, position.y, z)
+        val draft = MutableCitadelDraft(position)
+        draft.restoreComponents(components, typeManager)
+        val previous = existing?.let { snapshotCitadel(chunk, it).components.associateBy { entry -> entry.key } }
+        check(findChunk(position.world, position.x, position.y, position.z) === chunk &&
+            chunk.getCitadel(x, position.y, z) === existing) {
+            "Citadel at $position changed during component serialization"
         }
+        if (previous != null && previous.size == components.size) {
+            val unchanged = components.all { component ->
+                previous[component.key]?.payloadData?.hasSameBytes(component.payloadData) == true
+            }
+            if (unchanged) return false
+        }
+        chunk.replaceCitadel(x, position.y, z, prepareComponents(draft), draft.opaqueComponents)
         return true
     }
 
@@ -134,6 +154,14 @@ class CitadelManager(
             true
         } ?: false
     }
+
+    internal fun snapshot(handle: ReadableHandle): ReadableHandle.CitadelSnapshot? =
+        withCurrentCitadel(handle) { chunk, entity ->
+            val components = snapshotCitadel(chunk, entity).components.map {
+                OpaqueComponent(it.key, it.payloadData)
+            }
+            ReadableHandle.CitadelSnapshot(handle.position, components)
+        }
 
     internal fun <T : Component<*>> markDirty(
         handle: CitadelHandle, componentClass: Class<T>, component: T
@@ -271,6 +299,9 @@ class CitadelManager(
             "Component ${componentClass.name} is not registered"
         }
     }
+
+    private fun prepareComponents(draft: MutableCitadelDraft) =
+        draft.componentsForCommit().map { (type, component) -> prepareComponent(type, component) }
 
     @Suppress("UNCHECKED_CAST")
     private fun prepareComponent(

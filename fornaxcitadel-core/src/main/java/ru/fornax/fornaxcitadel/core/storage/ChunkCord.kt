@@ -137,6 +137,28 @@ class ChunkCord(val location: WXZCord) {
         return removed
     }
 
+    /** Validates all component store slots before publishing the new entity and its data. */
+    internal fun replaceCitadel(
+        locX: Int, y: Int, locZ: Int,
+        decoded: List<Pair<ComponentType<Component<*>>, Component<*>>>,
+        opaque: List<OpaqueComponent>
+    ) {
+        val packed = packPosition(locX, y, locZ)
+        for ((type, component) in decoded) {
+            require(type.componentClass.isInstance(component))
+            components.getComponent(packed, type) // Checks compatibility with the chunk's type registry.
+        }
+        val entity = CitadelEntity(packed)
+        if (citadels.removeCitadel(locX, y, locZ) != null) {
+            components.removeAllComponents(packed)
+            opaqueComponents.removeAll(packed)
+        }
+        citadels.putCitadel(locX, y, locZ, entity)
+        for ((type, component) in decoded) components.putComponent(packed, entity, type, component)
+        for (component in opaque) opaqueComponents.put(packed, component)
+        markDirty()
+    }
+
     fun forEachCitadel(
         action: (
             x: Int,

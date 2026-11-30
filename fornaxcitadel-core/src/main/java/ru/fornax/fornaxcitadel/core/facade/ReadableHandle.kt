@@ -2,6 +2,7 @@ package ru.fornax.fornaxcitadel.core.facade
 
 import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.component.Component
+import ru.fornax.fornaxcitadel.core.component.OpaqueComponent
 import ru.fornax.fornaxcitadel.core.component.ReadableComponent
 
 /**
@@ -25,4 +26,12 @@ abstract class ReadableHandle internal constructor(
     /** Returns current component state without refreshing, mutating, or marking it dirty. */
     fun <R : ReadableComponent> getComponent(componentClass: Class<out Component<out R>>): R? =
         manager.getComponent(this, componentClass)
+
+    /** Includes opaque component payloads. Returns null if the handle has expired. */
+    fun snapshot(): CitadelSnapshot? = manager.snapshot(this)
+
+    class CitadelSnapshot(
+        val position: Position,
+        val components: List<OpaqueComponent>
+    )
 }

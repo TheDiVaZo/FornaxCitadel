@@ -89,6 +89,16 @@ object ComponentSerializer {
         return value
     }
 
+    @Throws(IOException::class)
+    fun <T : Component<*>> decode(
+        payload: ImmutablePayload,
+        type: ComponentType<T>
+    ): T {
+        val value = createComponent(type)
+        payload.readInto(value)
+        return value
+    }
+
     fun decodeSafely(
         component: ComponentSnapshot,
         type: ComponentType<out Component<*>>?
