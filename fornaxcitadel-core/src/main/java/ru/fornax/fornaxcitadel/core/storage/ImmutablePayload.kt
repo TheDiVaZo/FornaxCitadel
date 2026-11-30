@@ -1,7 +1,12 @@
 package ru.fornax.fornaxcitadel.core.storage
 
 import ru.fornax.fornaxcitadel.core.serialization.ReadAndWriteAble
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
+import java.io.DataInput
+import java.io.DataInputStream
 import java.io.DataOutput
+import java.io.DataOutputStream
 import java.io.IOException
 
 internal class ImmutablePayload private constructor(
@@ -14,7 +19,8 @@ internal class ImmutablePayload private constructor(
 
     @Throws(IOException::class)
     fun writeTo(output: DataOutput) {
-        output.write(data)
+        // A caller-supplied output can retain the array passed to write().
+        output.write(if (output is SnapshotByteArrayOutput) data else data.copyOf())
     }
 
     @Throws(IOException::class)
@@ -27,8 +33,32 @@ internal class ImmutablePayload private constructor(
             return ImmutablePayload(data.copyOf())
         }
 
+        @Deprecated("Use copyOf", ReplaceWith("ImmutablePayload.copyOf(data)"))
         fun takeOwnership(data: ByteArray): ImmutablePayload {
-            return ImmutablePayload(data)
+            return copyOf(data)
+        }
+
+        @JvmSynthetic
+        internal fun encode(value: ReadAndWriteAble): ImmutablePayload {
+            return ImmutablePayload(value.toByteArray())
+        }
+
+        @JvmSynthetic
+        internal fun readFrom(input: DataInput, size: Int): ImmutablePayload {
+            val data = ByteArray(size)
+            input.readFully(data)
+            // Only our final, memory-backed input cannot retain its destination.
+            return if (input is SnapshotByteArrayInput) ImmutablePayload(data) else copyOf(data)
         }
     }
+}
+
+internal class SnapshotByteArrayInput(bytes: ByteArray) : DataInputStream(ByteArrayInputStream(bytes))
+
+internal class SnapshotByteArrayOutput private constructor(
+    private val bytes: ByteArrayOutputStream
+) : DataOutputStream(bytes) {
+    constructor() : this(ByteArrayOutputStream())
+
+    fun toByteArray(): ByteArray = bytes.toByteArray()
 }

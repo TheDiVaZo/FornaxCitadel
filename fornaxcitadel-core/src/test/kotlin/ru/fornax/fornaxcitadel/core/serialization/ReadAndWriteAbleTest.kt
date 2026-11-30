@@ -9,11 +9,16 @@ import ru.fornax.fornaxcitadel.core.storage.ChunkCord
 import ru.fornax.fornaxcitadel.core.storage.ChunkCordSnapshot
 import ru.fornax.fornaxcitadel.core.storage.CitadelSnapshot
 import ru.fornax.fornaxcitadel.core.storage.ComponentSnapshot
+import ru.fornax.fornaxcitadel.core.storage.ImmutablePayload
 import ru.fornax.fornaxcitadel.core.storage.OpaqueUpdateResult
 import ru.fornax.fornaxcitadel.core.storage.WXZCord
 import ru.fornax.fornaxcitadel.core.util.Key
+import java.io.ByteArrayInputStream
+import java.io.ByteArrayOutputStream
 import java.io.DataInput
+import java.io.DataInputStream
 import java.io.DataOutput
+import java.io.DataOutputStream
 import java.io.IOException
 import java.nio.ByteBuffer
 import java.util.UUID
@@ -108,6 +113,55 @@ class ReadAndWriteAbleTest {
         assertSame(opaque.payloadData, snapshot.payloadData)
         assertContentEquals(byteArrayOf(1, 2, 3), opaque.toByteArray())
         assertContentEquals(byteArrayOf(1, 2, 3), snapshot.toByteArray())
+    }
+
+    @Test
+    @Suppress("DEPRECATION")
+    fun `legacy ownership factories isolate payload from the caller array`() {
+        val source = byteArrayOf(1, 2, 3)
+        val payload = ImmutablePayload.takeOwnership(source)
+        val component = ComponentSnapshot.takeOwnership(INT_KEY, source)
+
+        source.fill(0)
+
+        assertContentEquals(byteArrayOf(1, 2, 3), payload.copy())
+        assertContentEquals(byteArrayOf(1, 2, 3), component.payload)
+    }
+
+    @Test
+    fun `snapshot streams may retain their buffers without changing the snapshots`() {
+        val original = byteArrayOf(1, 2, 3)
+        val opaque = OpaqueComponent(UNKNOWN_KEY, original)
+        val component = ComponentSerializer.encode(opaque)
+        val snapshot = ChunkCordSnapshot(
+            WXZCord(UUID.randomUUID(), 1, -2),
+            listOf(CitadelSnapshot(0, listOf(component)))
+        )
+        val bytes = ByteArrayOutputStream()
+        val writer = DataOutputStream(bytes)
+        lateinit var written: ByteArray
+        snapshot.write(object : DataOutput by writer {
+            override fun write(buffer: ByteArray) {
+                writer.write(buffer)
+                written = buffer
+            }
+        })
+        written.fill(0)
+        assertContentEquals(original, component.payload)
+        assertContentEquals(original, opaque.toByteArray())
+        assertContentEquals(snapshot.toByteArray(), bytes.toByteArray())
+
+        val reader = DataInputStream(ByteArrayInputStream(bytes.toByteArray()))
+        lateinit var read: ByteArray
+        val decoded = ChunkCordSnapshot.read(object : DataInput by reader {
+            override fun readFully(buffer: ByteArray) {
+                reader.readFully(buffer)
+                read = buffer
+            }
+        })
+        read.fill(0)
+        assertContentEquals(original, decoded.citadels.single().components.single().payload)
+        assertContentEquals(snapshot.toByteArray(), decoded.toByteArray())
     }
 
     @Test

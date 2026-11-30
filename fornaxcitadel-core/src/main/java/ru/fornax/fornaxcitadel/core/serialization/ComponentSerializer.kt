@@ -4,6 +4,7 @@ import ru.fornax.fornaxcitadel.core.component.Component
 import ru.fornax.fornaxcitadel.core.component.ComponentType
 import ru.fornax.fornaxcitadel.core.component.OpaqueComponent
 import ru.fornax.fornaxcitadel.core.storage.ComponentSnapshot
+import ru.fornax.fornaxcitadel.core.storage.ImmutablePayload
 import ru.fornax.fornaxcitadel.core.util.InvalidKeyException
 import ru.fornax.fornaxcitadel.core.util.Key
 import java.io.DataInput
@@ -37,7 +38,7 @@ object ComponentSerializer {
                 "Component ${component.javaClass.name} does not match type ${type.componentClass.name}"
             )
         }
-        return ComponentSnapshot.takeOwnership(type.key, component.toByteArray())
+        return ComponentSnapshot(type.key, ImmutablePayload.encode(component))
     }
 
     fun encode(component: OpaqueComponent): ComponentSnapshot {
@@ -71,8 +72,7 @@ object ComponentSerializer {
         }
         val key = canonicalizeKey(parsedKey)
         val dataSize = input.readInt()
-        val data = readData(input, dataSize)
-        return ComponentSnapshot.takeOwnership(key, data)
+        return ComponentSnapshot(key, readData(input, dataSize))
     }
 
     @Throws(IOException::class)
@@ -149,11 +149,11 @@ object ComponentSerializer {
     }
 
     @Throws(IOException::class)
-    private fun readData(input: DataInput, size: Int): ByteArray {
+    private fun readData(input: DataInput, size: Int): ImmutablePayload {
         if (size !in 0..ComponentSnapshot.MAX_PAYLOAD_SIZE) {
             throw IOException("Invalid component data size: $size")
         }
 
-        return ByteArray(size).also(input::readFully)
+        return ImmutablePayload.readFrom(input, size)
     }
 }

@@ -3,12 +3,8 @@ package ru.fornax.fornaxcitadel.core.storage
 import ru.fornax.fornaxcitadel.core.serialization.ComponentSerializer
 import ru.fornax.fornaxcitadel.core.serialization.ReadAndWriteAble
 import ru.fornax.fornaxcitadel.core.util.Key
-import java.io.ByteArrayInputStream
-import java.io.ByteArrayOutputStream
 import java.io.DataInput
-import java.io.DataInputStream
 import java.io.DataOutput
-import java.io.DataOutputStream
 import java.io.IOException
 import java.io.UncheckedIOException
 import java.util.Collections
@@ -34,9 +30,9 @@ class ChunkCordSnapshot(
 
     fun toByteArray(): ByteArray {
         return try {
-            ByteArrayOutputStream().use { bytes ->
-                DataOutputStream(bytes).use(::write)
-                bytes.toByteArray()
+            SnapshotByteArrayOutput().use { output ->
+                write(output)
+                output.toByteArray()
             }
         } catch (exception: IOException) {
             throw UncheckedIOException(exception)
@@ -68,7 +64,7 @@ class ChunkCordSnapshot(
         @JvmStatic
         @Throws(IOException::class)
         fun fromByteArray(bytes: ByteArray): ChunkCordSnapshot {
-            DataInputStream(ByteArrayInputStream(bytes)).use { input ->
+            SnapshotByteArrayInput(bytes).use { input ->
                 val snapshot = read(input)
                 if (input.available() != 0) {
                     throw IOException("Unread trailing data: ${input.available()} bytes")
@@ -193,9 +189,8 @@ class ComponentSnapshot internal constructor(
         internal const val MAX_PAYLOAD_SIZE = 16 * 1024 * 1024
         private const val MAX_UTF_BYTES = 65_535
 
-        fun takeOwnership(key: Key, payload: ByteArray): ComponentSnapshot {
-            return ComponentSnapshot(key, ImmutablePayload.takeOwnership(payload))
-        }
+        @Deprecated("Use the copying constructor", ReplaceWith("ComponentSnapshot(key, payload)"))
+        fun takeOwnership(key: Key, payload: ByteArray): ComponentSnapshot = ComponentSnapshot(key, payload)
     }
 }
 
