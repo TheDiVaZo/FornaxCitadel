@@ -166,6 +166,19 @@ class ComponentSnapshot internal constructor(
     val key: Key,
     internal val payloadData: ImmutablePayload
 ) {
+    init {
+        require(payloadData.size <= MAX_PAYLOAD_SIZE) {
+            "Component data is too large: ${payloadData.size}"
+        }
+        // Key permits only non-NUL ASCII, so each character occupies one byte in writeUTF.
+        require(key.namespace.length <= MAX_UTF_BYTES) {
+            "Component namespace is too long: ${key.namespace.length} bytes"
+        }
+        require(key.key.length <= MAX_UTF_BYTES) {
+            "Component key is too long: ${key.key.length} bytes"
+        }
+    }
+
     constructor(key: Key, payload: ByteArray) : this(
         key,
         ImmutablePayload.copyOf(payload)
@@ -177,6 +190,9 @@ class ComponentSnapshot internal constructor(
     fun toByteArray(): ByteArray = payloadData.copy()
 
     internal companion object {
+        internal const val MAX_PAYLOAD_SIZE = 16 * 1024 * 1024
+        private const val MAX_UTF_BYTES = 65_535
+
         fun takeOwnership(key: Key, payload: ByteArray): ComponentSnapshot {
             return ComponentSnapshot(key, ImmutablePayload.takeOwnership(payload))
         }

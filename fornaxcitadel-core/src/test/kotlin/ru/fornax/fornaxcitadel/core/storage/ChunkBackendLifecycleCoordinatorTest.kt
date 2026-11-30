@@ -439,6 +439,39 @@ class ChunkBackendLifecycleCoordinatorTest {
     }
 
     @Test
+    fun `oversized component leaves the live chunk available to fix and unload again`() {
+        val types = TypeManager()
+        val type = types.registerType(Key("test", "bytes"), BytesComponent::class.java)
+        val backend = FakeDBStorage().apply {
+            enqueueLoad(CompletableFuture.completedFuture(null))
+            enqueueSave(CompletableFuture.completedFuture(null))
+        }
+        val storage = createStorage(backend, ChunkCordSnapshotMapper(types))
+        val location = location(7, 8)
+        val chunk = storage.loadChunk(location).join()
+        val entity = chunk.putCitadel(1, 0, 1)
+        // The serialized component includes a four-byte length before its contents.
+        val component = BytesComponent(ByteArray(16 * 1024 * 1024 - 3))
+        chunk.putComponent(entity, type, component)
+
+        val failure = assertFailsWith<CompletionException> { storage.unloadChunk(location).join() }
+        assertTrue(failure.cause is IllegalArgumentException)
+        assertSame(chunk, storage.getIfChunkLoaded(location))
+        assertTrue(chunk.isDirty)
+        assertTrue(backend.saveCalls.isEmpty())
+
+        component.bytes = byteArrayOf(1, 2, 3)
+        chunk.markDirty()
+        storage.unloadChunk(location).join()
+        assertNull(storage.getIfChunkLoaded(location))
+        val saved = ChunkCordSnapshot.fromByteArray(backend.saveCalls.single().toByteArray())
+        backend.enqueueLoad(CompletableFuture.completedFuture(saved))
+        val restored = storage.loadChunk(location).join()
+        val restoredEntity = assertNotNull(restored.getCitadel(1, 0, 1))
+        assertContentEquals(component.bytes, assertNotNull(restored.getComponent(restoredEntity, type)).bytes)
+    }
+
+    @Test
     fun `unreadable payload survives two saves and reloads with changes to a neighbor`() {
         val types = TypeManager()
         val intType = types.registerType(INT_KEY, IntComponent::class.java)
@@ -1769,6 +1802,19 @@ class ChunkBackendLifecycleCoordinatorTest {
         fun runNext() {
             check(tasks.isNotEmpty()) { "No executor task" }
             tasks.removeFirst().run()
+        }
+    }
+
+    private class BytesComponent(var bytes: ByteArray = byteArrayOf()) : Component<ReadableComponent>(), ReadableComponent {
+        override val readable: ReadableComponent get() = this
+
+        override fun write(output: DataOutput) {
+            output.writeInt(bytes.size)
+            output.write(bytes)
+        }
+
+        override fun read(input: DataInput) {
+            bytes = ByteArray(input.readInt()).also(input::readFully)
         }
     }
 

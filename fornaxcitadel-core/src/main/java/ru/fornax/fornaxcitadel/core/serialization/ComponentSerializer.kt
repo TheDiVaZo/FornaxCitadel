@@ -28,8 +28,6 @@ sealed interface ComponentDecodeResult {
 }
 
 object ComponentSerializer {
-    private const val MAX_COMPONENT_DATA_SIZE = 16 * 1024 * 1024
-
     fun encode(
         type: ComponentType<*>,
         component: Component<*>
@@ -48,10 +46,6 @@ object ComponentSerializer {
 
     @Throws(IOException::class)
     fun write(component: ComponentSnapshot, output: DataOutput) {
-        if (component.payloadData.size > MAX_COMPONENT_DATA_SIZE) {
-            throw IOException("Component data is too large: ${component.payloadData.size}")
-        }
-
         output.writeUTF(component.key.namespace)
         output.writeUTF(component.key.key)
         output.writeInt(component.payloadData.size)
@@ -156,7 +150,7 @@ object ComponentSerializer {
 
     @Throws(IOException::class)
     private fun readData(input: DataInput, size: Int): ByteArray {
-        if (size !in 0..MAX_COMPONENT_DATA_SIZE) {
+        if (size !in 0..ComponentSnapshot.MAX_PAYLOAD_SIZE) {
             throw IOException("Invalid component data size: $size")
         }
 
