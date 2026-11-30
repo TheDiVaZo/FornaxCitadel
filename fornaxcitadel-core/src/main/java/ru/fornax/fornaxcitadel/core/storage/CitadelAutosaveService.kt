@@ -7,12 +7,20 @@ import java.util.concurrent.CompletableFuture
 
 /** Schedules one storage-wide batch per game tick during each autosave pass. */
 class CitadelAutosaveService(
-    private val storage: CitadelStorage,
+    private val beginSavePass: () -> SavePass,
     private val scheduler: Scheduler,
     private val saveIntervalTicks: Long,
     private val maxChunksPerTick: Int,
     private val onFailure: (WXZCord?, Throwable) -> Unit
 ) : LifecycleService {
+    constructor(
+        storage: CitadelStorage,
+        scheduler: Scheduler,
+        saveIntervalTicks: Long,
+        maxChunksPerTick: Int,
+        onFailure: (WXZCord?, Throwable) -> Unit
+    ) : this(storage::beginSavePass, scheduler, saveIntervalTicks, maxChunksPerTick, onFailure)
+
     private var run: Run? = null
     // An accepted write belongs to storage and may outlive disable/enable.
     private var inFlight: CompletableFuture<SaveBatchResult>? = null
@@ -47,7 +55,7 @@ class CitadelAutosaveService(
             if (pass == null) {
                 if (current.ticksUntilPass > 0) return
                 current.ticksUntilPass = saveIntervalTicks
-                pass = storage.beginSavePass()
+                pass = beginSavePass()
                 current.pass = pass
             }
             inFlight = pass.saveNext(maxChunksPerTick)

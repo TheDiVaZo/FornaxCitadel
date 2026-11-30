@@ -1,7 +1,6 @@
 package ru.fornax.fornaxcitadel.core.storage
 
 import ru.fornax.fornaxcitadel.core.scheduler.ManualScheduler
-import ru.fornax.fornaxcitadel.core.util.Key
 import java.util.ArrayDeque
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
@@ -114,26 +113,17 @@ class CitadelAutosaveServiceTest {
         var beginFailure: Exception? = null
         private var tick = 0
         private var passes = 0
-        private val storage = object : CitadelStorage {
-            override fun beginSavePass(): SavePass {
-                beginFailure?.let { throw it }
-                val pass = ++passes
-                return SavePass { limit ->
-                    calls.add(Call(tick, pass, limit))
-                    batches.removeFirst()
-                }
-            }
-
-            override fun getIfChunkLoaded(location: WXZCord): Nothing = error("Unexpected read")
-            override fun loadChunk(location: WXZCord): Nothing = error("Unexpected load")
-            override fun unloadChunk(location: WXZCord): Nothing = error("Unexpected unload")
-            override fun updateOpaque(chunk: ChunkCord): Nothing = error("Unexpected update")
-            override fun updateOpaque(key: Key): Nothing = error("Unexpected update")
-            override fun saveAll(): Nothing = error("Unexpected full save")
-            override fun closeAndSaveAll(): Nothing = error("Unexpected close")
-        }
-        val service = CitadelAutosaveService(storage, scheduler, interval, budget) { location, failure ->
+        val service = CitadelAutosaveService(::beginSavePass, scheduler, interval, budget) { location, failure ->
             failures.add(location to failure)
+        }
+
+        private fun beginSavePass(): SavePass {
+            beginFailure?.let { throw it }
+            val pass = ++passes
+            return SavePass { limit ->
+                calls.add(Call(tick, pass, limit))
+                batches.removeFirst()
+            }
         }
 
         fun batch(finished: Boolean) {

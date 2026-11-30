@@ -79,7 +79,7 @@ class FornaxCitadel : JavaPlugin() {
             settings.citadelTypes.register(coreGameplay)
             val chunks = PaperChunkService(this, manager, backend).also { chunkService = it }
             val autosave = CitadelAutosaveService(
-                storage, scheduler, settings.saveIntervalTicks, settings.maxChunksPerTick
+                storage::beginSavePass, scheduler, settings.saveIntervalTicks, settings.maxChunksPerTick
             ) { location, failure ->
                 val message = if (location == null) {
                     "Could not run citadel autosave"
