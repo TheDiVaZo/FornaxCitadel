@@ -7,7 +7,11 @@ import ru.fornax.fornaxcitadel.core.systems.dispatcher.EventPublisher
 import ru.fornax.fornaxcitadel.core.systems.dispatcher.Executor
 import ru.fornax.fornaxcitadel.core.util.Key
 
-/** Registers and executes actions on the owning game thread, keyed by the declared source type. */
+/**
+ * Entry point for gameplay actions requested by players or other sources on the owning game thread.
+ * The declared source type selects the handlers and executor for each action.
+ * Addons can also use [CitadelFacade] directly to read or edit reinforcements.
+ */
 class ActionFacade(private val publisher: EventPublisher<Any>) {
     private val dispatchers = mutableMapOf<Class<*>, Dispatcher<*>>()
     private var registrationUndo: MutableList<() -> Unit>? = null

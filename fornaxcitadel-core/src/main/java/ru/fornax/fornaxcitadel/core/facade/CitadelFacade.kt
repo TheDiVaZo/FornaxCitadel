@@ -11,8 +11,9 @@ import ru.fornax.fornaxcitadel.core.util.Key
 import java.util.UUID
 
 /**
- * Resolves gameplay positions and accesses their reinforcement on the owning game thread.
- * External callers request changes through [ActionFacade] for authorization and notification.
+ * Resolves gameplay positions and gives addons direct read and write access to reinforcements on the owning game thread.
+ * For example, an editor can use [replaceExact] to restore a reinforcement during undo.
+ * Use [ActionFacade] when requesting a gameplay action on behalf of a player or another source.
  */
 class CitadelFacade(
     private val citadelManager: CitadelManager,
