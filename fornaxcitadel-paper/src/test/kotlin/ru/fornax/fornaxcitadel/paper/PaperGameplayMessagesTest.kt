@@ -11,9 +11,14 @@ import org.bukkit.event.block.BlockBreakEvent
 import org.bukkit.event.block.BlockDamageEvent
 import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.inventory.EquipmentSlot
+import ru.fornax.fornaxcitadel.modules.health.DamageAction
 import ru.fornax.fornaxcitadel.modules.place.PlaceAction
+import ru.fornax.fornaxcitadel.modules.remove.RemoveAction
+import ru.fornax.fornaxcitadel.modules.repair.RepairAction
+import ru.fornax.fornaxcitadel.modules.upgrade.UpgradeAction
 import ru.fornax.fornaxcitadel.paper.config.PaperMessages
 import ru.fornax.fornaxcitadel.paper.modules.breaking.damage.PlayerDamageModifier
+import ru.fornax.fornaxcitadel.paper.modules.placement.PaperCitadelTypes
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -22,6 +27,61 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PaperGameplayMessagesTest {
+    @Test
+    fun `action feedback reflects committed health after damage and repair`() {
+        val messages = PaperMessages.read(YamlConfiguration().apply {
+            set("placement.success.text", "{type} {type_health}")
+            set("breaking.damaged.text", "{type_key} {type_health}")
+            set("breaking.removed.text", "{type_key} {type_health}")
+            set("repair.success.text", "{type} {type_health}")
+            set("repair.denied.text", "{type} {old_type} {type_health}")
+        })
+        PaperTestFixture(messages = messages).use { f ->
+            val type = PaperCitadelTypes.REINFORCED
+            val name = type.asString()
+            f.installer.permissions.add("fornaxcitadel.admin")
+            f.installer.held = f.reinforcementStack()
+            assertTrue(f.actions.runAction(f.installer.player, PlaceAction(f.position, type)).isSuccess)
+            assertDelivery(f.installer, "ACTION_BAR", "$name 100")
+            assertFalse(f.actions.runAction(f.installer.player, RepairAction(f.position)).isSuccess)
+            assertDelivery(f.installer, "ACTION_BAR", "$name $name 100")
+
+            f.coreGameplay.health.registerModifier { _, _, amount -> amount * 2 }
+            val hit = DamageAction(f.position, 6.25)
+            assertTrue(f.actions.runAction(f.stranger.player, hit).isSuccess)
+            assertDelivery(f.stranger, "ACTION_BAR", "$name 87.5")
+            assertTrue(f.actions.runAction(f.stranger.player, hit).isSuccess)
+            assertDelivery(f.stranger, "ACTION_BAR", "$name 75")
+            assertTrue(f.actions.runAction(f.installer.player, RepairAction(f.position)).isSuccess)
+            assertDelivery(f.installer, "ACTION_BAR", "$name 100")
+
+            assertTrue(f.actions.runAction(f.installer.player, RemoveAction(f.position)).isSuccess)
+            assertDelivery(f.installer, "ACTION_BAR", "$name 100")
+            f.place()
+            assertTrue(f.actions.runAction(f.stranger.player, DamageAction(f.position, 100.0)).isSuccess)
+            assertDelivery(f.stranger, "ACTION_BAR", "$name 0")
+        }
+    }
+
+    @Test
+    fun `upgrade feedback uses the original and destination types through rejection and commit`() {
+        val messages = PaperMessages.read(YamlConfiguration().apply {
+            set("upgrade.denied.text", "{old_type_name} → {type_name}")
+            set("upgrade.success.text", "{old_type} {old_type_lvl} {type} {type_lvl} {type_health}")
+        })
+        PaperTestFixture(messages = messages).use { f ->
+            f.place()
+            val source = PaperCitadelTypes.REINFORCED
+            val destination = PaperCitadelTypes.MATURING
+            val action = UpgradeAction(f.position, destination)
+            assertFalse(f.actions.runAction(f.installer.player, action).isSuccess)
+            assertDelivery(f.installer, "ACTION_BAR", "Железное укрепление → Созревающее укрепление")
+            f.installer.held = f.reinforcementStack(destination)
+            assertTrue(f.actions.runAction(f.installer.player, action).isSuccess)
+            assertDelivery(f.installer, "ACTION_BAR", "${source.asString()} 2 ${destination.asString()} 4 40")
+        }
+    }
+
     @Test
     fun `placement routing preserves consumption and rejected interaction behavior`() {
         for (channel in CHANNELS) {

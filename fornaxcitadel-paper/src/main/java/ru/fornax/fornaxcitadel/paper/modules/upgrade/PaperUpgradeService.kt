@@ -18,6 +18,9 @@ import ru.fornax.fornaxcitadel.paper.modules.dismantle.DismantleSettings
 import ru.fornax.fornaxcitadel.paper.modules.dismantle.ReinforcementRefunds
 import ru.fornax.fornaxcitadel.paper.modules.placement.findLoadedPlacementBlock
 import ru.fornax.fornaxcitadel.paper.modules.placement.isReinforceable
+import ru.fornax.fornaxcitadel.paper.modules.placeholder.PlaceholderContext
+import ru.fornax.fornaxcitadel.paper.modules.placeholder.denialContext
+import ru.fornax.fornaxcitadel.paper.modules.placeholder.snapshotAt
 import java.util.logging.Level
 import kotlin.random.Random
 
@@ -96,9 +99,20 @@ class PaperUpgradeService @JvmOverloads constructor(
                 materials, registration.blockFinder, registration.settings.dismantle, random
             )
             val messages = registration.messages
+            val placeholders = registration.placeholders
+            val citadels = registration.citadels
             registration.actionRegistration.playerActionWithOwnerRule("upgrade_owner", UpgradeAction::class.java) { source, action ->
+                val oldContext = messages.contextFor(source, "upgrade.success") {
+                    PlaceholderContext(oldType = placeholders.snapshotAt(citadels, action.position))
+                }
                 val success = service.upgrade(source, action)
-                messages.sendActionFeedback(source, if (success) "upgrade.success" else "upgrade.denied")
+                if (success) {
+                    messages.sendActionFeedback(source, "upgrade.success") {
+                        PlaceholderContext(type = placeholders.snapshotAt(citadels, action.position), oldType = oldContext?.oldType)
+                    }
+                } else messages.reportActionDenial(source, action) {
+                    placeholders.denialContext(action, citadels)
+                }
                 success
             }
             return registration.manage(service)

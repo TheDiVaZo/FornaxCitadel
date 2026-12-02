@@ -12,6 +12,7 @@ import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.facade.ActionFacade
 import ru.fornax.fornaxcitadel.core.facade.HealthFacade
 import ru.fornax.fornaxcitadel.core.facade.ReadableCitadelFacade
+import ru.fornax.fornaxcitadel.core.facade.ReadableHandle
 import ru.fornax.fornaxcitadel.core.lifecycle.LifecycleService
 import ru.fornax.fornaxcitadel.core.resolver.CitadelResolutionUnavailableException
 import ru.fornax.fornaxcitadel.core.systems.dispatcher.CitadelAction
@@ -24,6 +25,7 @@ import ru.fornax.fornaxcitadel.paper.config.PaperMessages
 import ru.fornax.fornaxcitadel.paper.material.MaterialRegistry
 import ru.fornax.fornaxcitadel.paper.material.consumeOneFromMainHand
 import ru.fornax.fornaxcitadel.paper.modules.BlockFinderService
+import ru.fornax.fornaxcitadel.paper.modules.placeholder.PlaceholderContext
 import ru.fornax.fornaxcitadel.paper.modules.supportsCitadelData
 import java.util.logging.Level
 
@@ -87,10 +89,12 @@ class PaperPlacementService @JvmOverloads constructor(
         val held = player.inventory.itemInMainHand
         if (resolveMaterialKey(held) != materialKey) return
         var messageGroup = "placement"
+        var target: ReadableHandle? = null
         try {
             val position = Position(block.world.uid, block.x, block.y, block.z)
             val citadel = if (block.supportsCitadelData()) citadels.findProtecting(position) else null
             if (citadel != null) {
+                target = citadel
                 val action = if (definitions.itemKey(citadel) == materialKey) {
                     messageGroup = "repair"
                     val currentHealth = health.currentHealth(citadel)
@@ -110,7 +114,15 @@ class PaperPlacementService @JvmOverloads constructor(
             place(player, block, destination.key, held)
         } catch (_: CitadelResolutionUnavailableException) {
             denyUse(event)
-            messages.sendGameplay(player, "$messageGroup.denied")
+            val key = "$messageGroup.denied"
+            val context = messages.contextFor(player, key) {
+                messages.placeholders?.let { placeholders ->
+                    val previous = target?.let(placeholders::snapshot)
+                    val type = if (messageGroup == "repair" && previous != null) previous else placeholders.snapshot(destination.key)
+                    PlaceholderContext(type, oldType = previous)
+                }
+            }
+            messages.sendGameplay(player, key, context)
         } catch (exception: Exception) {
             denyUse(event)
             plugin.logger.log(Level.SEVERE, "Could not use a reinforcement item", exception)

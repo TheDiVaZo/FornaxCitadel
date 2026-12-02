@@ -6,6 +6,8 @@ import com.sk89q.worldguard.protection.RegionResultSet
 import com.sk89q.worldguard.protection.association.Associables
 import com.sk89q.worldguard.protection.flags.StateFlag
 import com.sk89q.worldguard.protection.regions.ProtectedCuboidRegion
+import net.kyori.adventure.text.Component
+import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.Material
 import org.bukkit.block.BlockFace
 import org.bukkit.configuration.file.YamlConfiguration
@@ -46,7 +48,7 @@ class WorldGuardGameplayTest {
                 val subject = Associables.constant(membership[actor.uniqueId] ?: Association.NON_MEMBER)
                 validateWorldGuardRegions(placing, subject, RegionResultSet(regions, null), null, reinforce)
             }
-            WorldGuardIntegration.register(f.actions, messages, validator)
+            WorldGuardIntegration.register(f.actions, messages, validator, f.citadels)
         }
     }
 
@@ -147,7 +149,7 @@ class WorldGuardGameplayTest {
     @Test
     fun `a placement denied by the region sends the configured message once`() {
         val messages = PaperMessages.read(YamlConfiguration().apply {
-            set("placement.denied.text", "Region placement denied")
+            set("placement.denied.text", "Region denied {type} ({type_lvl})")
             set("placement.denied.channel", "CHAT")
         })
         fixture(messages).use { f ->
@@ -159,7 +161,8 @@ class WorldGuardGameplayTest {
 
             assertNull(f.citadels.findProtecting(f.position))
             assertEquals(2, f.installer.held.amount)
-            assertEquals<Any?>(messages.render("placement.denied"), f.installer.chatMessages.single())
+            assertEquals("Region denied fornaxcitadel:reinforced (2)",
+                PlainTextComponentSerializer.plainText().serialize(f.installer.chatMessages.single() as Component))
             assertEquals(1, f.installer.messages.size)
         }
     }

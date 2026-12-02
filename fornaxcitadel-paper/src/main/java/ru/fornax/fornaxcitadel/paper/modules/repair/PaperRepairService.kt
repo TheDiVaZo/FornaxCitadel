@@ -13,6 +13,9 @@ import ru.fornax.fornaxcitadel.paper.material.MaterialRegistry
 import ru.fornax.fornaxcitadel.paper.material.consumeOneFromMainHand
 import ru.fornax.fornaxcitadel.paper.material.hasMaterial
 import ru.fornax.fornaxcitadel.paper.modules.BlockFinderService
+import ru.fornax.fornaxcitadel.paper.modules.placeholder.PlaceholderContext
+import ru.fornax.fornaxcitadel.paper.modules.placeholder.denialContext
+import ru.fornax.fornaxcitadel.paper.modules.placeholder.snapshotAt
 
 /** Restores an authorized, owned reinforcement to its current maximum health. */
 class PaperRepairService(
@@ -61,9 +64,17 @@ class PaperRepairService(
                 registration.core.definitions, materials
             )
             val messages = registration.messages
+            val placeholders = registration.placeholders
+            val citadels = registration.citadels
             registration.actionRegistration.playerActionWithOwnerRule("repair_owner", RepairAction::class.java) { source, action ->
                 val success = service.repair(source, action)
-                messages.sendActionFeedback(source, if (success) "repair.success" else "repair.denied")
+                if (success) {
+                    messages.sendActionFeedback(source, "repair.success") {
+                        PlaceholderContext(type = placeholders.snapshotAt(citadels, action.position))
+                    }
+                } else messages.reportActionDenial(source, action) {
+                    placeholders.denialContext(action, citadels)
+                }
                 success
             }
             return registration.manage(service)

@@ -19,6 +19,19 @@ citadel-types:
 # NONE sends nothing to either channel and does not change the action itself.
 # Commands use chat for input errors and help. Actions use the same feedback for every player entry point.
 # Run /citadel reload after editing.
+#
+# Every message accepts {id_name}, {id_lvl}, {id_max_health}, {id_maturing}, {id_item} from the type registry.
+# Replace id with a short or namespaced definition key, e.g. {reinforced_lvl} or {fornaxcitadel:reinforced_max_health}.
+# Placement and repair success/denied, upgrade success/denied, and breaking removed/damaged accept {type}.
+# {type} and {type_key} give the full definition key for these actions. {type_lvl}, {type_max_health},
+# {type_maturing} (configured seconds) and {type_item} describe that definition.
+# Maximum HP is ∞ for explicitly invulnerable types. A missing health profile leaves maximum HP unresolved.
+# With a target, {type_health} gives its current HP, {type_maturation_health} its HP available at this stage of
+# maturation, and {type_maturation} the seconds until maturity (0 once mature).
+# {type_name} is the current type's display name. For upgrades and denied repairs,
+# {old_type} is the previous definition key and {old_type_name} is its display name.
+# Its definition supplies {old_type_lvl}, {old_type_max_health} and {old_type_maturing}.
+# Unresolved placeholders stay in braces. A console warning lists the message key and missing placeholders.
 placement:
   invalid-block:
     text: '<red>В этой точке нельзя установить укрепление.</red>'

@@ -5,12 +5,14 @@ import com.sk89q.worldguard.protection.flags.RegionGroup
 import com.sk89q.worldguard.protection.flags.StateFlag
 import org.bukkit.entity.Player
 import ru.fornax.fornaxcitadel.core.facade.ActionFacade
+import ru.fornax.fornaxcitadel.core.facade.CitadelFacade
 import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler
 import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler.Result
 import ru.fornax.fornaxcitadel.core.systems.dispatcher.CitadelAction
 import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.paper.FornaxCitadelAPI
 import ru.fornax.fornaxcitadel.paper.config.PaperMessages
+import ru.fornax.fornaxcitadel.paper.modules.placeholder.denialContext
 
 internal object WorldGuardIntegration {
     private const val FLAG_NAME = "citadel-reinforce"
@@ -32,13 +34,15 @@ internal object WorldGuardIntegration {
     }
 
     fun register(api: FornaxCitadelAPI, messages: PaperMessages) {
-        register(api.action, messages, WorldGuardActionValidator(reinforceFlag, api.citadel))
+        register(api.action, messages, WorldGuardActionValidator(reinforceFlag, api.citadel), api.citadel)
     }
 
-    fun register(actions: ActionFacade, messages: PaperMessages, validator: ActionHandler<Player, CitadelAction>) {
+    fun register(actions: ActionFacade, messages: PaperMessages, validator: ActionHandler<Player, CitadelAction>, citadels: CitadelFacade) {
         actions.registerHandler(Player::class.java, Key("paper", "worldguard"), CitadelAction::class.java) { player, action ->
             val result = validator.handle(player, action)
-            if (result == Result.DENY) messages.reportActionDenial(player, action)
+            if (result == Result.DENY) messages.reportActionDenial(player, action) {
+                messages.placeholders?.denialContext(action, citadels)
+            }
             result
         }
     }

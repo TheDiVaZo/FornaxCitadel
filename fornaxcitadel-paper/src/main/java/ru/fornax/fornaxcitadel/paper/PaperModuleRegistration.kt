@@ -27,7 +27,8 @@ internal class PaperModuleRegistration(
     val blockFinder: BlockFinderService
 ) {
     val placeholders = CitadelPlaceholderService(core, TypeNameRegistry(messages)).also(messages::usePlaceholders)
-    val actionRegistration = PaperActionRegistration(actions, messages, core, OwnerActionValidator(plugin.server, citadels))
+    val actionRegistration = PaperActionRegistration(actions, messages, core, citadels, placeholders,
+        OwnerActionValidator(plugin.server, citadels))
     private val lifecycle = mutableListOf<LifecycleService>()
     val services: List<LifecycleService> get() = lifecycle
 
