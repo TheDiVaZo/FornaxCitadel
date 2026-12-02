@@ -58,7 +58,7 @@ class CitadelCommand(
                 return true
             }
             if (operation !in OPERATIONS) {
-                sender.message("commands.unknown-command")
+                sender.message(if (sender.mayViewHelp()) "commands.unknown-command" else "commands.unknown-command-without-help")
                 return true
             }
             val permission = when (operation) {
@@ -91,31 +91,7 @@ class CitadelCommand(
     }
 
     private fun help(sender: CommandSender) {
-        val admin = sender.hasPermission(ADMIN)
-        val example = if (sender is Player && sender.mayUse("fornaxcitadel.place")) {
-            definitions.keys.asSequence()
-                .filter { admin || !health.isInvulnerable(it) }
-                .mapNotNull(definitions::itemKey)
-                .firstOrNull { materials.getType(it) != null }
-        } else null
-        if (example != null) sender.message("commands.help.start", "item" to example.asString())
-        val info = sender.mayUse(INFO)
-        val acid = sender.mayUse(ACID)
-        val dismantle = sender.mayUse(DISMANTLE)
-        if (info) sender.message("commands.help.info")
-        when {
-            acid && info -> sender.message("commands.help.acid")
-            acid -> sender.message("commands.help.acid-activate")
-            info -> sender.message("commands.help.acid-info")
-        }
-        if (dismantle) sender.message("commands.help.dismantle")
-        if (admin) {
-            sender.message("commands.help.give")
-            sender.message("commands.help.admin")
-            sender.message("commands.help.types", "types" to typeNames().joinToString())
-        } else if (example == null && !info && !acid && !dismantle) {
-            sender.message("commands.no-permission")
-        }
+        sender.message(if (sender.mayViewHelp()) "commands.help" else "commands.no-permission")
     }
 
     private fun acid(sender: CommandSender, args: Array<out String>) {
@@ -254,6 +230,7 @@ class CitadelCommand(
             args.size == 1 -> {
                 val operations = if (sender.hasPermission(ADMIN)) OPERATIONS else listOf("info", "dismantle", "acid", "help")
                 operations.filter { when (it) {
+                    "help" -> sender.mayViewHelp()
                     "info" -> sender.mayUse(INFO)
                     "dismantle" -> sender.mayUse(DISMANTLE)
                     "acid" -> sender.mayUse(ACID) || sender.mayUse(INFO)
@@ -289,12 +266,15 @@ class CitadelCommand(
 
     private fun CommandSender.mayUse(permission: String) = hasPermission(permission) || hasPermission(ADMIN)
 
+    private fun CommandSender.mayViewHelp() = mayUse(HELP) || isOp
+
     private fun CommandSender.message(key: String, vararg parameters: Pair<String, String>) {
         messages.sendCommand(this, key, *parameters)
     }
 
     private companion object {
         const val ADMIN = "fornaxcitadel.admin"
+        const val HELP = "fornaxcitadel.help"
         const val INFO = "fornaxcitadel.info"
         const val DISMANTLE = "fornaxcitadel.dismantle"
         const val ACID = "fornaxcitadel.acid"

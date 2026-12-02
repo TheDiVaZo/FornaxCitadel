@@ -74,17 +74,20 @@ commands:
     dismantle: '<red>/citadel dismantle</red>'
     info: '<red>/citadel info</red>'
     give: '<red>/citadel give \<{types}> [игрок] [1–64]</red>'
-  help:
-    start: '<green>Первое укрепление: возьми {item} в основную руку и нажми ПКМ по блоку. Для сундука, двери и других интерактивных блоков зажми Shift.</green>'
-    acid: '<green>/citadel acid — активировать кислоту; /citadel acid info — информация</green>'
-    acid-activate: '<green>/citadel acid — активировать кислоту</green>'
-    acid-info: '<green>/citadel acid info — посмотреть состояние кислоты и число целей</green>'
-    info: '<green>/citadel info — укрепление блока под прицелом</green>'
-    dismantle: '<green>/citadel dismantle — снять своё укрепление с блока</green>'
-    give: '<green>/citadel give \<тип> [игрок] [1–64]</green>'
-    admin: '<green>/citadel place \<тип>, /citadel remove, /citadel save</green>'
-    types: '<green>Типы: {types}</green>'
+  help: |-
+    <green>Чтобы укрепить блок, возьми материал укрепления в основную руку и нажми ПКМ по блоку. Для сундука, двери и других интерактивных блоков зажми Shift.</green>
+    <green>/citadel help — показать справку</green>
+    <green>/citadel info — посмотреть тип и прочность укрепления под прицелом</green>
+    <green>/citadel dismantle — снять своё укрепление с блока</green>
+    <green>/citadel acid — активировать кислоту</green>
+    <green>/citadel acid info — посмотреть состояние кислоты и число целей</green>
+    <green>Команды администратора</green>
+    <green>/citadel give \<тип> [игрок] [1–64] — выдать материал укрепления</green>
+    <green>/citadel place \<тип> — укрепить блок под прицелом</green>
+    <green>/citadel remove — снять укрепление под прицелом</green>
+    <green>/citadel save — сохранить данные укреплений</green>
   unknown-command: '<red>Неизвестная команда. /citadel help</red>'
+  unknown-command-without-help: '<red>Неизвестная команда.</red>'
   acid:
     not-found: '<red>Посмотри на кислотный блок в пределах расстояния активации.</red>'
     not-reinforced: '<red>Кислотный блок не укреплён.</red>'

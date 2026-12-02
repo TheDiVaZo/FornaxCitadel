@@ -25,7 +25,8 @@ class PaperMessagesTest {
         )
         val commands = listOf(
             "description", "usage.help", "usage.save", "usage.place", "usage.remove", "usage.dismantle", "usage.info", "usage.give",
-            "help.info", "help.dismantle", "help.give", "help.admin", "help.types", "unknown-command", "no-permission", "error", "saved",
+            "help", "unknown-command", "no-permission", "error", "saved",
+            "unknown-command-without-help",
             "give.player-required", "give.invalid-amount", "give.missing-item", "give.unregistered-item",
             "give.success", "give.none", "give.inventory-full", "player-only", "invalid-target", "chunk-unavailable",
             "unknown-type", "place.success", "place.denied", "remove.success", "remove.denied", "dismantle.success", "dismantle.denied",
@@ -36,7 +37,7 @@ class PaperMessagesTest {
         assertEquals("/citadel place <тип>", messages.plainText("commands.usage.place"))
         assertEquals("/citadel give <one|two> [игрок] [1–64]",
             messages.plainText("commands.usage.give", "types" to "one|two"))
-        assertEquals("/citadel place <тип>, /citadel remove, /citadel save", messages.plainText("commands.help.admin"))
+        assertTrue(messages.plainText("commands.help").lines().size > 1)
     }
 
     @Test

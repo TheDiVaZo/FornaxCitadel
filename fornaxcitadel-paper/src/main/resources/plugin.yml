@@ -16,6 +16,9 @@ commands:
     aliases: [fcitadel]
 
 permissions:
+  fornaxcitadel.help:
+    description: Просмотр справки по командам плагина
+    default: true
   fornaxcitadel.acid:
     description: Активация собственного или бесхозного кислотного блока
     default: true

@@ -17,6 +17,14 @@ import kotlin.test.assertSame
 
 class CitadelCommandRegistrationTest {
     @Test
+    fun `the help permission is granted by default`() {
+        val metadata = YamlConfiguration()
+        metadata.options().pathSeparator('/')
+        requireNotNull(javaClass.getResourceAsStream("/plugin.yml")).bufferedReader().use { metadata.load(it) }
+        assertEquals(true, metadata.get("permissions/fornaxcitadel.help/default"))
+    }
+
+    @Test
     fun `construction localizes the command and the lifecycle controls both bindings`() {
         PaperTestFixture().use { fixture ->
             val command = pluginCommand()

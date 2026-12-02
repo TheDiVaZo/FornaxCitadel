@@ -170,15 +170,9 @@ class CitadelCommandTest {
     @Test
     fun `custom help and usage remain in chat for ordinary players and administrators`() {
         PaperTestFixture().use { fixture ->
+            val help = "Inspect with /citadel info\nAdmin commands\n/citadel save"
             val messages = PaperMessages.read(YamlConfiguration().apply {
-                set("commands.help.start", "Use {item} in your main hand")
-                set("commands.help.info", "Inspect help")
-                set("commands.help.acid", "Acid help")
-                set("commands.help.acid-activate", "Activate acid")
-                set("commands.help.dismantle", "Dismantle help")
-                set("commands.help.give", "Give help")
-                set("commands.help.admin", "Admin help")
-                set("commands.help.types", "Available: {types}")
+                set("commands.help", help)
                 for (operation in listOf("info", "place", "remove", "dismantle", "save")) {
                     set("commands.usage.$operation", "Usage $operation")
                 }
@@ -187,8 +181,7 @@ class CitadelCommandTest {
             val commands = fixture.command(messages = messages)
 
             commands.onCommand(fixture.installer.player, TestCommand, "citadel", arrayOf("help"))
-            val starter = "Use minecraft:iron_ingot in your main hand"
-            assertEquals(listOf(starter, "Activate acid", "Dismantle help"), fixture.installer.chatMessages.plainText())
+            assertEquals(listOf(help), fixture.installer.chatMessages.plainText())
 
             fixture.installer.permissions.addAll(listOf("fornaxcitadel.admin", "fornaxcitadel.info"))
             commands.onCommand(fixture.installer.player, TestCommand, "citadel", emptyArray())
@@ -198,8 +191,7 @@ class CitadelCommandTest {
             commands.onCommand(fixture.installer.player, TestCommand, "citadel", arrayOf("give"))
 
             assertEquals(listOf(
-                starter, "Activate acid", "Dismantle help", starter, "Inspect help", "Acid help", "Dismantle help", "Give help", "Admin help",
-                "Available: reinforced, maturing, invulnerable",
+                help, help,
                 "Usage info", "Usage place", "Usage remove", "Usage dismantle", "Usage save",
                 "Usage give reinforced|maturing|invulnerable"
             ), fixture.installer.chatMessages.plainText())
@@ -208,44 +200,70 @@ class CitadelCommandTest {
     }
 
     @Test
-    fun `help and completion respect separate activation and inspection permissions`() {
+    fun `removing inspection permission changes completion and keeps the full help text`() {
         PaperTestFixture().use { f ->
             val command = f.command()
             val sender = f.installer.player
             f.installer.permissions.clear()
-            f.installer.permissions.add("fornaxcitadel.info")
+            f.installer.permissions.addAll(listOf("fornaxcitadel.help", "fornaxcitadel.info"))
             command.onCommand(sender, TestCommand, "citadel", emptyArray())
-            val messages = PaperMessages.defaults()
-            assertEquals(listOf(messages.plainText("commands.help.info"), messages.plainText("commands.help.acid-info")),
-                f.installer.chatMessages.plainText())
+            val help = PaperMessages.defaults().plainText("commands.help")
+            assertEquals(listOf(help), f.installer.chatMessages.plainText())
             assertEquals(listOf("info", "acid", "help"), command.onTabComplete(sender, TestCommand, "citadel", arrayOf("")))
             assertEquals(listOf("info"), command.onTabComplete(sender, TestCommand, "citadel", arrayOf("acid", "")))
 
-            f.installer.permissions.clear()
+            f.installer.permissions.remove("fornaxcitadel.info")
             assertEquals(listOf("help"), command.onTabComplete(sender, TestCommand, "citadel", arrayOf("")))
             command.onCommand(sender, TestCommand, "citadel", arrayOf("help"))
-            assertEquals(messages.plainText("commands.no-permission"), f.installer.chatMessages.plainText().last())
+            assertEquals(listOf(help, help), f.installer.chatMessages.plainText())
         }
     }
 
     @Test
-    fun `starter example follows available item providers and skips restricted types`() {
+    fun `revoking help blocks both labels and removes hints without blocking info`() {
         PaperTestFixture().use { f ->
-            val custom = Key("server", "ward")
-            f.citadelTypes.register(CitadelDefinition(Key("server", "basic"), emptyList(), itemKey = custom))
-            val provider = TestMaterialAdapter(custom)
-            val restricted = TestMaterialAdapter(Key("minecraft", "nether_star"))
-            f.installer.permissions.clear()
-            f.installer.permissions.add("fornaxcitadel.place")
-            val messages = PaperMessages.read(YamlConfiguration().apply { set("commands.help.start", "Start with {item}") })
-            val command = f.command(materials = TestMaterialRegistry(restricted, provider), messages = messages)
-            command.onCommand(f.installer.player, TestCommand, "citadel", arrayOf("help"))
-            assertEquals(listOf("Start with server:ward"), f.installer.chatMessages.plainText())
+            val player = f.installer
+            player.permissions.remove("fornaxcitadel.help")
+            player.permissions.add("fornaxcitadel.info")
+            player.target = f.block()
+            val messages = PaperMessages.read(YamlConfiguration().apply {
+                set("commands.unknown-command-without-help", "Unknown operation")
+            })
+            val command = f.command(messages = messages)
+            for (label in listOf("citadel", "fcitadel")) {
+                assertTrue(command.onTabComplete(player.player, TestCommand, label, arrayOf("he")).isEmpty())
+                command.onCommand(player.player, TestCommand, label, emptyArray())
+                command.onCommand(player.player, TestCommand, label, arrayOf("help"))
+                command.onCommand(player.player, TestCommand, label, arrayOf("unknown"))
+                command.onCommand(player.player, TestCommand, label, arrayOf("info"))
+                assertEquals(listOf(
+                    messages.plainText("commands.no-permission"), messages.plainText("commands.no-permission"),
+                    "Unknown operation", messages.plainText("commands.info.not-reinforced")
+                ), player.chatMessages.plainText())
+                player.chatMessages.clear()
+            }
+        }
+    }
 
-            f.installer.chatMessages.clear()
-            f.command(materials = TestMaterialRegistry(restricted), messages = messages)
-                .onCommand(f.installer.player, TestCommand, "citadel", arrayOf("help"))
-            assertEquals(listOf(messages.plainText("commands.no-permission")), f.installer.chatMessages.plainText())
+    @Test
+    fun `operators and administrators can open help without the help node`() {
+        PaperTestFixture().use { f ->
+            val operator = f.installer
+            operator.permissions.clear()
+            operator.isOp = true
+            val admin = f.stranger
+            admin.permissions.clear()
+            admin.permissions.add("fornaxcitadel.admin")
+            val command = f.command()
+            val messages = PaperMessages.defaults()
+
+            for (player in listOf(operator, admin)) {
+                assertEquals(listOf("help"), command.onTabComplete(player.player, TestCommand, "citadel", arrayOf("he")))
+                command.onCommand(player.player, TestCommand, "citadel", arrayOf("help"))
+                assertEquals(listOf(messages.plainText("commands.help")), player.chatMessages.plainText())
+                command.onCommand(player.player, TestCommand, "citadel", arrayOf("unknown"))
+                assertEquals(messages.plainText("commands.unknown-command"), player.chatMessages.plainText().last())
+            }
         }
     }
 

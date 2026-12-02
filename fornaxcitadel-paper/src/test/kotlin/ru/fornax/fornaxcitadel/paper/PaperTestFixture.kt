@@ -559,6 +559,7 @@ internal interface TestInventoryBlockState : BlockState, org.bukkit.inventory.Bl
 
 internal class TestPlayer(val id: UUID, val name: String, private val world: World) {
     var online = true
+    var isOp = false
     var location = Location(world, 0.0, 64.0, 0.0)
     var gameMode = GameMode.SURVIVAL
     var sneaking = false
@@ -572,7 +573,7 @@ internal class TestPlayer(val id: UUID, val name: String, private val world: Wor
     var held: ItemStack = TestItemStack(Material.AIR, 0)
     var target: Block? = null
     var targetLookups = 0
-    val permissions = mutableSetOf("fornaxcitadel.place", "fornaxcitadel.damage", "fornaxcitadel.dismantle", "fornaxcitadel.repair", "fornaxcitadel.acid")
+    val permissions = mutableSetOf("fornaxcitadel.help", "fornaxcitadel.place", "fornaxcitadel.damage", "fornaxcitadel.dismantle", "fornaxcitadel.repair", "fornaxcitadel.acid")
     var breakBlockHandler: (Block) -> Boolean = { error("No player break handler installed") }
     val messages = mutableListOf<Any?>()
     val chatMessages = mutableListOf<Any?>()
@@ -608,6 +609,7 @@ internal class TestPlayer(val id: UUID, val name: String, private val world: Wor
             "isChunkSent" -> (args.single() as Long) in sentChunks
             "isDead" -> false
             "hasPermission" -> args[0] in permissions
+            "isOp" -> isOp
             "breakBlock" -> breakBlockHandler(args[0] as Block)
             "sendMessage" -> {
                 chatMessages.add(args.lastOrNull())
