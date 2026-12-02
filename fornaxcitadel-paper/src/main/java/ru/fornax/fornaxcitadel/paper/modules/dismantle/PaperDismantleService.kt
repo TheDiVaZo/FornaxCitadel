@@ -26,6 +26,11 @@ class PaperDismantleService @JvmOverloads constructor(
 ) : LifecycleService {
     private val refunds = ReinforcementRefunds(materials, settings, random)
     private var enabled = false
+
+    internal fun updateSettings(settings: DismantleSettings) {
+        refunds.settings = settings
+    }
+
     override fun enable() {
         enabled = true
     }

@@ -1,7 +1,9 @@
 package ru.fornax.fornaxcitadel.paper
 
+import org.bukkit.configuration.InvalidConfigurationException
 import org.bukkit.entity.Player
 import org.bukkit.event.Listener
+import org.junit.jupiter.api.io.TempDir
 import ru.fornax.fornaxcitadel.addon.CoreGameplay
 import ru.fornax.fornaxcitadel.core.facade.ActionFacade
 import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler.Result
@@ -13,13 +15,18 @@ import ru.fornax.fornaxcitadel.modules.place.PlaceAction
 import ru.fornax.fornaxcitadel.paper.config.PaperMessages
 import ru.fornax.fornaxcitadel.paper.config.PaperSettings
 import ru.fornax.fornaxcitadel.paper.modules.breaking.PaperBreakingListener
+import ru.fornax.fornaxcitadel.paper.modules.dismantle.DismantleSettings
 import ru.fornax.fornaxcitadel.paper.modules.environment.PaperEnvironmentListener
 import ru.fornax.fornaxcitadel.paper.modules.explosion.PaperExplosionListener
+import ru.fornax.fornaxcitadel.paper.modules.explosion.ExplosionPowerSettings
+import ru.fornax.fornaxcitadel.paper.modules.placement.BlockListType
 import ru.fornax.fornaxcitadel.paper.modules.placement.CitadelTypeSettings
 import ru.fornax.fornaxcitadel.paper.modules.placement.CitadelTypesSettings
 import ru.fornax.fornaxcitadel.modules.health.HealthDefinition
 import ru.fornax.fornaxcitadel.paper.modules.placement.PaperPlacementListener
+import ru.fornax.fornaxcitadel.paper.modules.placement.PlacementSettings
 import ru.fornax.fornaxcitadel.paper.modules.placement.register
+import java.io.File
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -30,9 +37,45 @@ import kotlin.test.assertTrue
 
 class PaperGameplayTest {
     @Test
+    fun `reload validates both files before publishing and reads only live sections`(@TempDir dataFolder: File) {
+        platform().use { paper ->
+            val language = PaperMessages.defaults()
+            val gameplay = Runtime(paper).construct(language)
+            val config = dataFolder.resolve("config.yml")
+            val lang = dataFolder.resolve("lang.yml")
+            val originalDescription = language.plainText("commands.description")
+            config.writeText("""
+                placement:
+                  block-list:
+                    type: BLACKLIST
+                storage:
+                  max-chunks-per-tick: invalid
+            """.trimIndent())
+            lang.writeText("format: invalid")
+
+            assertFailsWith<IllegalArgumentException> { reloadPaperConfiguration(dataFolder, gameplay, language) }
+            assertEquals(BlockListType.WHITELIST, gameplay.placement.blockList.listType)
+            assertEquals(originalDescription, language.plainText("commands.description"))
+
+            lang.writeText("commands:\n  description: Updated")
+            reloadPaperConfiguration(dataFolder, gameplay, language)
+            assertEquals(BlockListType.BLACKLIST, gameplay.placement.blockList.listType)
+            assertEquals("Updated", language.plainText("commands.description"))
+
+            lang.writeText("commands:\n  description: Another update")
+            config.writeText("explosions: invalid")
+            assertFailsWith<IllegalArgumentException> { reloadPaperConfiguration(dataFolder, gameplay, language) }
+            config.writeText("dismantle: [")
+            assertFailsWith<InvalidConfigurationException> { reloadPaperConfiguration(dataFolder, gameplay, language) }
+            assertEquals(BlockListType.BLACKLIST, gameplay.placement.blockList.listType)
+            assertEquals("Updated", language.plainText("commands.description"))
+        }
+    }
+
+    @Test
     fun `named placements require an explicit grant on their source route`() = platform().use { paper ->
         val runtime = Runtime(paper)
-        runtime.construct()
+        val gameplay = runtime.construct()
         paper.loadChunk(0, 0)
 
         val source = NamedSource(Key("addon", "builder"))
@@ -42,6 +85,9 @@ class PaperGameplayTest {
         runtime.actions.registerHandler(NamedSource::class.java, Key("addon", "build"), PlaceAction::class.java) { _, _ ->
             Result.GRANT
         }
+        gameplay.updateSettings(PlacementSettings(BlockListType.WHITELIST, emptySet()), DismantleSettings(), ExplosionPowerSettings())
+        assertEquals(DispatchResult.Failed.DENY, runtime.actions.execute(NamedSource::class.java, source, place))
+        gameplay.updateSettings(PlacementSettings(BlockListType.BLACKLIST, emptySet()), DismantleSettings(), ExplosionPowerSettings())
         assertEquals(DispatchResult.Ok, runtime.actions.execute(NamedSource::class.java, source, place))
     }
 
@@ -148,8 +194,8 @@ class PaperGameplayTest {
             settings.citadelTypes.register(core)
         }
 
-        fun construct() =
-            PaperGameplay(paper.plugin, settings, PaperMessages.defaults(), actions, paper.citadels,
+        fun construct(messages: PaperMessages = PaperMessages.defaults()) =
+            PaperGameplay(paper.plugin, settings, messages, actions, paper.citadels,
                 core, paper.materials, paper.materialPlacement, paper.blockFinder,
                 ObservationService<Player>(paper.manager, ManualScheduler()))
     }

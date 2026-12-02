@@ -19,8 +19,12 @@ import ru.fornax.fornaxcitadel.core.storage.CitadelStorage
 import ru.fornax.fornaxcitadel.core.systems.observation.ObservationService
 import ru.fornax.fornaxcitadel.paper.command.CitadelCommand
 import ru.fornax.fornaxcitadel.paper.command.CitadelCommandRegistration
+import ru.fornax.fornaxcitadel.paper.config.DismantleSettingsReader
+import ru.fornax.fornaxcitadel.paper.config.ExplosionPowerSettingsReader
 import ru.fornax.fornaxcitadel.paper.config.PaperMessages
 import ru.fornax.fornaxcitadel.paper.config.PaperSettingsReader
+import ru.fornax.fornaxcitadel.paper.config.PlacementSettingsReader
+import ru.fornax.fornaxcitadel.paper.config.loadYamlFile
 import ru.fornax.fornaxcitadel.paper.event.CitadelActionEventPublisher
 import ru.fornax.fornaxcitadel.paper.material.CombineMaterialRegistry
 import ru.fornax.fornaxcitadel.paper.material.MaterialFacade
@@ -33,6 +37,7 @@ import ru.fornax.fornaxcitadel.paper.modules.resolver.MaterialPlacementService
 import ru.fornax.fornaxcitadel.paper.modules.placement.isReinforceable
 import ru.fornax.fornaxcitadel.paper.scheduler.PaperScheduler
 import ru.fornax.fornaxcitadel.paper.storage.PersistContainerChunkStorage
+import java.io.File
 import java.util.concurrent.CompletionException
 import java.util.concurrent.Executor
 import java.util.logging.Level
@@ -100,7 +105,12 @@ class FornaxCitadel : JavaPlugin() {
             val observers = PaperObservationService(this, observation, observationSource).also { observationService = it }
             val command = CitadelCommand(
                 this, actions, citadels, coreGameplay.healthFacade, materials, coreGameplay.definitions,
-                messages, paperGameplay.acid, chunks::saveAll
+                messages, paperGameplay.acid,
+                reload = {
+                    reloadPaperConfiguration(dataFolder, paperGameplay, messages)
+                    commandRegistration?.updateMessages(messages)
+                },
+                save = chunks::saveAll
             )
             val commands = CitadelCommandRegistration(::getCommand, command, messages)
                 .also { commandRegistration = it }
@@ -183,6 +193,17 @@ class FornaxCitadel : JavaPlugin() {
         citadelStorage = null
         chunkBackend = null
     }
+}
+
+internal fun reloadPaperConfiguration(dataFolder: File, gameplay: PaperGameplay, messages: PaperMessages) {
+    val config = loadYamlFile(dataFolder.resolve("config.yml"))
+    val placement = PlacementSettingsReader.read(config)
+    val dismantle = DismantleSettingsReader.read(config)
+    val explosionPowers = ExplosionPowerSettingsReader.read(config)
+    val nextMessages = PaperMessages.read(loadYamlFile(dataFolder.resolve("lang.yml")))
+
+    gameplay.updateSettings(placement, dismantle, explosionPowers)
+    messages.replaceWith(nextMessages)
 }
 
 internal fun PaperChunkService.enableWithAddons(plugins: Array<out Plugin>, citadels: CitadelFacade, core: CoreGameplay) {

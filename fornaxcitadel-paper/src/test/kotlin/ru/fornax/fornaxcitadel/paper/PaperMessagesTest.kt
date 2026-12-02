@@ -33,13 +33,46 @@ class PaperMessagesTest {
             "info-not-reinforced", "info-unknown-type", "info-unknown-health", "info-invulnerable"
         ).map { "commands.$it" }
         for (key in gameplay + commands) assertTrue(messages.plainText(key).isNotBlank(), key)
-        assertSame(messages, PaperMessages.defaults())
+        assertSame(messages.render("commands.help"), PaperMessages.defaults().render("commands.help"))
         assertEquals("/citadel place <тип>", messages.plainText("commands.usage.place"))
         assertEquals("/citadel give <one|two> [игрок] [1–64]",
             messages.plainText("commands.usage.give", "types" to "one|two"))
         for (key in listOf("commands.help", "commands.info", "commands.acid.info")) {
             assertTrue(messages.plainText(key).lines().size > 1, key)
         }
+    }
+
+    @Test
+    fun `reloading updates existing references and keeps independent bundled defaults`() {
+        val language = PaperMessages.defaults()
+        val existing = language
+        val other = PaperMessages.defaults()
+        val original = other.render("placement.success")
+        val next = PaperMessages.read(YamlConfiguration().apply {
+            set("placement.success.text", "Reloaded")
+            set("placement.success.channel", "CHAT")
+            set("commands.saved", "Saved")
+        })
+
+        language.replaceWith(next)
+        val calls = mutableListOf<String>()
+        val player = recipient(calls)
+        existing.sendActionFeedback(player, "placement.success")
+        assertEquals(listOf("sendMessage"), calls)
+        assertEquals("Reloaded", existing.plainText("placement.success"))
+        assertEquals("Saved", existing.plainText("commands.saved"))
+        assertSame(original, other.render("placement.success"))
+        assertSame(original, PaperMessages.defaults().render("placement.success"))
+
+        assertFailsWith<IllegalArgumentException> {
+            language.replaceWith(PaperMessages.read(YamlConfiguration().apply {
+                set("placement.success.text", "Invalid update")
+                set("upgrade.success.channel", "invalid")
+            }))
+        }
+        assertEquals("Reloaded", existing.plainText("placement.success"))
+        language.replaceWith(PaperMessages.read(YamlConfiguration()))
+        assertSame(original, existing.render("placement.success"))
     }
 
     @Test

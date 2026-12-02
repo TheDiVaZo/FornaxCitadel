@@ -8,7 +8,7 @@ import ru.fornax.fornaxcitadel.paper.material.hasMaterial
 /** Shared refund rules; callers decide whether their operation guarantees a refund. */
 internal class ReinforcementRefunds(
     private val materials: MaterialRegistry,
-    private val settings: DismantleSettings,
+    var settings: DismantleSettings,
     private val random: () -> Double
 ) {
     fun chance(guaranteed: Boolean): Double = if (guaranteed) 1.0 else settings.refundChance

@@ -135,8 +135,9 @@ class PaperDismantleServiceTest {
             Triple(0.5, 0.499, true), Triple(0.5, 0.5, false)
         )) {
             var rolls = 0
-            PaperTestFixture(dismantleSettings = DismantleSettings(chance), dismantleRandom = { rolls++; sample }).use { fixture ->
+            PaperTestFixture(dismantleSettings = DismantleSettings(0.0), dismantleRandom = { rolls++; sample }).use { fixture ->
                 fixture.place()
+                fixture.dismantleService.updateSettings(DismantleSettings(chance))
                 assertTrue(assertNotNull(fixture.citadels.findProtecting(fixture.position))
                     .editComponent(Health::class.java) { it.health = 99.0 })
                 assertTrue(fixture.actions.runAction(fixture.installer.player, fixture.action()).isSuccess)

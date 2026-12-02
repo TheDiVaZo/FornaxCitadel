@@ -15,11 +15,18 @@ import ru.fornax.fornaxcitadel.paper.modules.BlockFinderService
 class PlacementBlockListValidator @JvmOverloads constructor(
     private val blockFinder: BlockFinderService,
     private val materials: MaterialRegistry,
-    val listType: BlockListType,
+    listType: BlockListType,
     blocks: Set<Key>,
     private val citadels: ReadableCitadelFacade? = null
 ) : ActionHandler<Any, CitadelAction> {
-    private val blocks = blocks.toSet()
+    var listType = listType
+        private set
+    private var blocks = blocks.toSet()
+
+    internal fun updateSettings(settings: PlacementSettings) {
+        blocks = settings.blocks.toSet()
+        listType = settings.listType
+    }
 
     override fun handle(source: Any, action: CitadelAction): Result {
         if (action !is PlaceAction && action !is UpgradeAction) return Result.ABSTAIN

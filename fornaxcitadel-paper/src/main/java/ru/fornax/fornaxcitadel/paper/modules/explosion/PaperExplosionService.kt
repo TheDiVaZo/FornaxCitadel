@@ -28,10 +28,14 @@ class PaperExplosionService @JvmOverloads constructor(
     private val citadels: CitadelFacade,
     powers: ExplosionPowerSettings = ExplosionPowerSettings()
 ) : LifecycleService {
-    private val powers = powers.copy(blockPowers = powers.blockPowers.toMap())
+    private var powers = powers.copy(blockPowers = powers.blockPowers.toMap())
     private val entityPowers = mutableMapOf<UUID, PrimedPower>()
     private val listener = PaperExplosionListener(this)
     private var enabled = false
+
+    internal fun updateSettings(settings: ExplosionPowerSettings) {
+        powers = settings.copy(blockPowers = settings.blockPowers.toMap())
+    }
 
     override fun enable() {
         if (enabled) return

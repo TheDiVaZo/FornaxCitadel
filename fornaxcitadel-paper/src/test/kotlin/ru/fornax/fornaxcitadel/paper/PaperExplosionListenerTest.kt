@@ -185,10 +185,11 @@ class PaperExplosionListenerTest {
 
     @Test
     fun `prime radius overrides fallback and is forgotten after normal cancelled or cancelled prime events`() {
-        val fixture = PaperTestFixture(explosionPowers = ExplosionPowerSettings(defaultEntityPower = 3.0f))
+        val fixture = PaperTestFixture()
         fixture.place()
         val entity = explodingEntity()
         dispatch(fixture.explosionListener, ExplosionPrimeEvent(entity, 2.0f, false), fixture.plugin)
+        fixture.explosionService.updateSettings(ExplosionPowerSettings(defaultEntityPower = 3.0f))
         assertEquals(2.0f, fixture.explosionService.getEntityExplosionPower(entity.uniqueId))
 
         dispatch(fixture.explosionListener, fixture.entityExplosion(fixture.block(), sourceEntity = entity), fixture.plugin)

@@ -367,8 +367,9 @@ class PaperUpgradeServiceTest {
             RefundCase(10.0, 0.5, 0.499, true), RefundCase(10.0, 0.5, 0.5, false)
         )) {
             var rolls = 0
-            fixture(DismantleSettings(chance)) { rolls++; sample }.use { f ->
+            fixture(DismantleSettings(0.0)) { rolls++; sample }.use { f ->
                 f.place()
+                f.upgradeService.updateSettings(DismantleSettings(chance))
                 f.citadel().editComponent(Health::class.java) { it.health = health }
                 f.installer.held = f.reinforcementStack(HEAVY)
                 assertTrue(f.actions.runAction(f.installer.player, f.action()).isSuccess)

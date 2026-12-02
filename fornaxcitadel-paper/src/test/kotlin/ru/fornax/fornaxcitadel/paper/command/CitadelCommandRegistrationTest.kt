@@ -41,6 +41,12 @@ class CitadelCommandRegistrationTest {
             assertNull(command.tabCompleter)
 
             repeat(2) { registration.enable() }
+            registration.updateMessages(PaperMessages.read(YamlConfiguration().apply {
+                set("commands.description", "Reloaded description")
+                set("commands.usage.help", "/citadel other")
+            }))
+            assertEquals("Reloaded description", command.description)
+            assertEquals("/citadel other", command.usage)
             assertSame(handler, command.executor)
             assertSame(handler, command.tabCompleter)
 

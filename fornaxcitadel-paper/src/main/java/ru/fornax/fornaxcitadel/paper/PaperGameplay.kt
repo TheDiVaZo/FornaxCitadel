@@ -15,11 +15,14 @@ import ru.fornax.fornaxcitadel.paper.modules.acid.AcidService
 import ru.fornax.fornaxcitadel.paper.modules.breaking.PaperBreakingService
 import ru.fornax.fornaxcitadel.paper.modules.breaking.damage.PlayerDamageModifierService
 import ru.fornax.fornaxcitadel.paper.modules.breaking.damage.modifiers.NerfingNewcomersModifier
+import ru.fornax.fornaxcitadel.paper.modules.dismantle.DismantleSettings
 import ru.fornax.fornaxcitadel.paper.modules.dismantle.PaperDismantleService
 import ru.fornax.fornaxcitadel.paper.modules.environment.PaperEnvironmentService
+import ru.fornax.fornaxcitadel.paper.modules.explosion.ExplosionPowerSettings
 import ru.fornax.fornaxcitadel.paper.modules.explosion.PaperExplosionService
 import ru.fornax.fornaxcitadel.paper.modules.hpdisplay.CrackHealthObservationSystem
 import ru.fornax.fornaxcitadel.paper.modules.placement.PaperPlacementService
+import ru.fornax.fornaxcitadel.paper.modules.placement.PlacementSettings
 import ru.fornax.fornaxcitadel.paper.modules.repair.PaperRepairService
 import ru.fornax.fornaxcitadel.paper.modules.resolver.MaterialPlacementService
 import ru.fornax.fornaxcitadel.paper.modules.upgrade.PaperUpgradeService
@@ -75,6 +78,15 @@ class PaperGameplay(
 
     private enum class State { STOPPED, STARTING, RUNNING, STOPPING }
     private var state = State.STOPPED
+
+    internal fun updateSettings(
+        placement: PlacementSettings, dismantle: DismantleSettings, explosionPowers: ExplosionPowerSettings
+    ) {
+        explosion.updateSettings(explosionPowers)
+        this.placement.blockList.updateSettings(placement)
+        this.dismantle.updateSettings(dismantle)
+        upgrade.updateSettings(dismantle)
+    }
 
     fun onEnable() {
         if (state == State.RUNNING) return

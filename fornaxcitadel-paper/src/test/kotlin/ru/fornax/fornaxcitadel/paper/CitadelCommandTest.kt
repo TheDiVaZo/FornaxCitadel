@@ -319,6 +319,33 @@ class CitadelCommandTest {
     }
 
     @Test
+    fun `reload validates permission and arguments before reading files and explains a failure`() {
+        PaperTestFixture().use { fixture ->
+            val messages = PaperMessages.read(YamlConfiguration().apply {
+                set("commands.no-permission", "Denied")
+                set("commands.usage.reload", "Usage: reload")
+                set("commands.reload-failed", "Rejected: {reason}")
+            })
+            var attempts = 0
+            val commands = fixture.command(messages = messages, reload = {
+                attempts++
+                error("invalid refund chance")
+            })
+            val sender = fixture.installer.player
+            assertTrue(commands.onTabComplete(sender, TestCommand, "citadel", arrayOf("rel")).isEmpty())
+            commands.onCommand(sender, TestCommand, "citadel", arrayOf("reload"))
+            fixture.installer.permissions.add("fornaxcitadel.admin")
+            assertEquals(listOf("reload"), commands.onTabComplete(sender, TestCommand, "citadel", arrayOf("rel")))
+            commands.onCommand(sender, TestCommand, "citadel", arrayOf("reload", "extra"))
+            assertEquals(0, attempts)
+            commands.onCommand(sender, TestCommand, "citadel", arrayOf("reload"))
+            assertEquals(1, attempts)
+            assertEquals(listOf("Denied", "Usage: reload", "Rejected: invalid refund chance"),
+                fixture.installer.chatMessages.plainText())
+        }
+    }
+
+    @Test
     fun `console receives configured command messages through chat`() {
         PaperTestFixture().use { fixture ->
             val received = mutableListOf<Any?>()
@@ -331,17 +358,22 @@ class CitadelCommandTest {
             }
             val messages = PaperMessages.read(YamlConfiguration().apply {
                 set("commands.saved", "Saved from console")
+                set("commands.reloaded", "Reloaded from console")
                 set("commands.player-only", "Player required")
             })
             var saves = 0
-            val commands = fixture.command(messages = messages) { saves++ }
+            var reloads = 0
+            val commands = fixture.command(messages = messages, reload = { reloads++ }) { saves++ }
 
             commands.onCommand(console, TestCommand, "citadel", arrayOf("save"))
+            commands.onCommand(console, TestCommand, "citadel", arrayOf("reload"))
             commands.onCommand(console, TestCommand, "citadel", arrayOf("info"))
             commands.onCommand(console, TestCommand, "citadel", arrayOf("dismantle"))
 
             assertEquals(1, saves)
-            assertEquals(listOf("Saved from console", "Player required", "Player required"), received.plainText())
+            assertEquals(1, reloads)
+            assertEquals(listOf("Saved from console", "Reloaded from console", "Player required", "Player required"),
+                received.plainText())
         }
     }
 

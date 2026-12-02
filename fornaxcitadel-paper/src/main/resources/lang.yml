@@ -6,7 +6,7 @@ format: MINIMESSAGE
 # Each gameplay message independently uses ACTION_BAR, CHAT or NONE.
 # NONE sends nothing to either channel and does not change the action itself.
 # Commands use chat for input errors and help. Actions use the same feedback for every player entry point.
-# Restart the plugin/server after editing.
+# Run /citadel reload after editing.
 placement:
   invalid-block:
     text: '<red>В этой точке нельзя установить укрепление.</red>'
@@ -68,6 +68,7 @@ commands:
     acid: '<red>/citadel acid [info]</red>'
     help: '/citadel help'
     save: '<red>/citadel save</red>'
+    reload: '<red>/citadel reload</red>'
     place: '<red>/citadel place \<тип></red>'
     remove: '<red>/citadel remove</red>'
     dismantle: '<red>/citadel dismantle</red>'
@@ -85,6 +86,7 @@ commands:
     <green>/citadel place \<тип> — укрепить блок под прицелом</green>
     <green>/citadel remove — снять укрепление под прицелом</green>
     <green>/citadel save — сохранить данные укреплений</green>
+    <green>/citadel reload — перечитать настройки взрывов, установки и демонтажа, а также файл lang.yml</green>
   unknown-command: '<red>Неизвестная команда. /citadel help</red>'
   unknown-command-without-help: '<red>Неизвестная команда.</red>'
   acid:
@@ -118,6 +120,8 @@ commands:
   no-executor: '<red>Для этого действия нет исполнителя. Обратитесь к администратору.</red>'
   error: '<red>Не удалось выполнить команду. Подробности в журнале сервера.</red>'
   saved: '<green>Данные укреплений записаны в загруженные чанки.</green>'
+  reloaded: '<green>Настройки взрывов, установки и демонтажа обновлены. Сообщения из lang.yml загружены.</green>'
+  reload-failed: '<red>Не удалось применить настройки. Причина — {reason}</red>'
   give:
     player-required: '<red>Укажи имя игрока, находящегося на сервере.</red>'
     invalid-amount: '<red>Количество должно быть от 1 до 64.</red>'

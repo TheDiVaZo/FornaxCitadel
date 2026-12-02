@@ -1,7 +1,20 @@
 package ru.fornax.fornaxcitadel.paper.config
 
 import org.bukkit.configuration.ConfigurationSection
+import org.bukkit.configuration.InvalidConfigurationException
+import org.bukkit.configuration.file.YamlConfiguration
+import java.io.File
 import java.math.BigDecimal
+
+internal fun loadYamlFile(file: File): YamlConfiguration {
+    val config = YamlConfiguration()
+    try {
+        file.bufferedReader(Charsets.UTF_8).use(config::load)
+    } catch (failure: InvalidConfigurationException) {
+        throw InvalidConfigurationException("${file.name}: ${failure.message}", failure)
+    }
+    return config
+}
 
 /** Reads only explicitly configured entries, even when Bukkit exposes copied defaults. */
 internal fun readLocalMapping(value: Any?, path: String): Map<String, Any?> {

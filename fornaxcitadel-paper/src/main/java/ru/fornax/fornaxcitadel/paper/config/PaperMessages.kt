@@ -17,12 +17,18 @@ import java.util.logging.Level
 import java.util.logging.Logger
 import java.util.regex.Pattern
 
-/** Immutable language templates, with independently configurable delivery for gameplay feedback. */
-class PaperMessages private constructor(
-    private val templates: Map<String, Component>,
-    private val channels: Map<String, Channel>
-) {
-    fun render(key: String, vararg parameters: Pair<String, String>): Component {
+/** Shares the current language and delivery settings with commands and gameplay listeners. */
+class PaperMessages private constructor(@Volatile private var catalog: Catalog) {
+    private class Catalog(val templates: Map<String, Component>, val channels: Map<String, Channel>)
+
+    internal fun replaceWith(next: PaperMessages) {
+        catalog = next.catalog
+    }
+
+    fun render(key: String, vararg parameters: Pair<String, String>): Component =
+        catalog.render(key, parameters)
+
+    private fun Catalog.render(key: String, parameters: Array<out Pair<String, String>>): Component {
         val template = requireNotNull(templates[key]) { "Unknown language message: $key" }
         if (parameters.isEmpty()) return template
         val values = parameters.toMap()
@@ -36,9 +42,10 @@ class PaperMessages private constructor(
         PlainTextComponentSerializer.plainText().serialize(render(key, *parameters))
 
     fun sendGameplay(player: Player, key: String, vararg parameters: Pair<String, String>) {
-        when (requireNotNull(channels[key]) { "Not a gameplay message: $key" }) {
-            Channel.ACTION_BAR -> player.sendActionBar(render(key, *parameters))
-            Channel.CHAT -> player.sendMessage(render(key, *parameters))
+        val language = catalog
+        when (requireNotNull(language.channels[key]) { "Not a gameplay message: $key" }) {
+            Channel.ACTION_BAR -> player.sendActionBar(language.render(key, parameters))
+            Channel.CHAT -> player.sendMessage(language.render(key, parameters))
             Channel.NONE -> Unit
         }
     }
@@ -50,7 +57,7 @@ class PaperMessages private constructor(
     /** A delivery failure must not invalidate a committed action or prevent its event. */
     internal fun sendActionFeedback(player: Player, key: String) {
         try {
-            if (key in channels) sendGameplay(player, key) else sendCommand(player, key)
+            if (key in bundled.channels) sendGameplay(player, key) else sendCommand(player, key)
         } catch (failure: Exception) {
             Logger.getLogger("FornaxCitadel").log(Level.WARNING, "Could not deliver action message $key", failure)
         }
@@ -69,7 +76,7 @@ class PaperMessages private constructor(
 
     companion object {
         private val PLACEHOLDER = Pattern.compile("\\{([a-zA-Z0-9_-]+)\\}")
-        private val bundled: PaperMessages by lazy {
+        private val bundled: Catalog by lazy {
             val configuration = YamlConfiguration()
             requireNotNull(PaperMessages::class.java.getResourceAsStream("/lang.yml")) {
                 "The bundled lang.yml is missing"
@@ -98,16 +105,16 @@ class PaperMessages private constructor(
             commandTemplates(requireNotNull(configuration.getConfigurationSection("commands")) {
                 "commands must be a mapping"
             }, "commands")
-            PaperMessages(templates, channels)
+            Catalog(templates, channels)
         }
 
         @JvmStatic
-        fun defaults(): PaperMessages = bundled
+        fun defaults(): PaperMessages = PaperMessages(bundled)
 
         /** Missing entries retain already parsed bundled text, even when the custom format differs. */
         @JvmStatic
         fun read(config: ConfigurationSection): PaperMessages {
-            val defaults = defaults()
+            val defaults = bundled
             val format = format(value(config, "format") ?: Format.MINIMESSAGE.name)
             val templates = defaults.templates.mapValues { (key, fallback) ->
                 val path = if (key in defaults.channels) "$key.text" else key
@@ -117,16 +124,14 @@ class PaperMessages private constructor(
                 val path = "$key.channel"
                 value(config, path)?.let { channel(it, path) } ?: fallback
             }
-            return PaperMessages(templates, channels)
+            return PaperMessages(Catalog(templates, channels))
         }
 
         @JvmStatic
         fun load(plugin: Plugin): PaperMessages {
             val file = File(plugin.dataFolder, "lang.yml")
             if (!file.exists()) plugin.saveResource("lang.yml", false)
-            val configuration = YamlConfiguration()
-            file.bufferedReader(Charsets.UTF_8).use(configuration::load)
-            return read(configuration)
+            return read(loadYamlFile(file))
         }
 
         private fun parse(text: String, format: Format): Component = when (format) {

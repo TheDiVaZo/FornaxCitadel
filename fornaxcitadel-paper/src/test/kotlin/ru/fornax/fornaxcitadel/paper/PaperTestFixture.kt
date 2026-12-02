@@ -362,9 +362,10 @@ internal class PaperTestFixture(
         materials: MaterialRegistry = this.materials,
         messages: PaperMessages = PaperMessages.defaults(),
         acid: AcidService? = null,
+        reload: () -> Unit = {},
         save: () -> Unit = {}
     ) = CitadelCommand(plugin, actions, citadels, coreGameplay.healthFacade,
-        materials, citadelTypes, messages, acid, save)
+        materials, citadelTypes, messages, acid, reload = reload, save = save)
 
     fun player(id: UUID, name: String): TestPlayer = TestPlayer(id, name, world).also { player ->
         player.breakBlockHandler = { block -> breakBlock(player.player, block) }

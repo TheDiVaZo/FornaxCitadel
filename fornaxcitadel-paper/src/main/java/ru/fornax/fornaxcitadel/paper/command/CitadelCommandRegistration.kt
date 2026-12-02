@@ -13,6 +13,10 @@ internal class CitadelCommandRegistration(
     private var enabled = false
 
     init {
+        updateMessages(messages)
+    }
+
+    fun updateMessages(messages: PaperMessages) {
         command.description = messages.plainText("commands.description")
         command.usage = messages.plainText("commands.usage.help")
     }

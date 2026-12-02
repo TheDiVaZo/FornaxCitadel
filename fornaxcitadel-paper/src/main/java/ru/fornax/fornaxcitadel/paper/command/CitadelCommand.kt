@@ -37,19 +37,10 @@ class CitadelCommand(
     private val materials: MaterialRegistry,
     private val definitions: CitadelDefinitionRegistry,
     private val messages: PaperMessages,
-    private val acid: AcidService? = null,
+    private val acid: AcidService?,
+    private val reload: () -> Unit,
     private val save: () -> Unit
 ) : CommandExecutor, TabCompleter {
-    constructor(
-        plugin: Plugin,
-        actions: ActionFacade,
-        citadels: CitadelFacade,
-        health: HealthFacade,
-        materials: MaterialRegistry,
-        definitions: CitadelDefinitionRegistry,
-        save: () -> Unit
-    ) : this(plugin, actions, citadels, health, materials, definitions, PaperMessages.defaults(), save = save)
-
     override fun onCommand(sender: CommandSender, command: Command, label: String, args: Array<out String>): Boolean {
         try {
             val operation = args.firstOrNull()?.lowercase(Locale.ROOT)
@@ -78,6 +69,17 @@ class CitadelCommand(
                     if (args.size != 1) return usage(sender, "save")
                     save()
                     sender.message("commands.saved")
+                }
+                "reload" -> {
+                    if (args.size != 1) return usage(sender, "reload")
+                    try {
+                        reload()
+                    } catch (failure: Exception) {
+                        plugin.logger.log(Level.WARNING, "Could not reload FornaxCitadel settings", failure)
+                        sender.message("commands.reload-failed", "reason" to (failure.message ?: failure.javaClass.simpleName))
+                        return true
+                    }
+                    sender.message("commands.reloaded")
                 }
                 "place", "remove", "dismantle", "info" -> target(sender, operation, args)
             }
@@ -280,6 +282,6 @@ class CitadelCommand(
         const val INFO = "fornaxcitadel.info"
         const val DISMANTLE = "fornaxcitadel.dismantle"
         const val ACID = "fornaxcitadel.acid"
-        val OPERATIONS = listOf("give", "place", "remove", "dismantle", "acid", "info", "save", "help")
+        val OPERATIONS = listOf("give", "place", "remove", "dismantle", "acid", "info", "save", "reload", "help")
     }
 }

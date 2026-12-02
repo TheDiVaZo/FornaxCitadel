@@ -7,6 +7,10 @@ import java.util.Locale
 
 object ExplosionPowerSettingsReader {
     fun read(config: ConfigurationSection): ExplosionPowerSettings {
+        val section = config.get("explosions", null)
+        require(section == null || section is ConfigurationSection || section is Map<*, *>) {
+            "explosions must be a mapping"
+        }
         val blockPath = "explosions.block-powers"
         val configured = when (val value = config.get(blockPath)) {
             null -> emptyMap<String, Any>()
