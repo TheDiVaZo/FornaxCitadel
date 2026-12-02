@@ -2,6 +2,7 @@ package ru.fornax.fornaxcitadel.paper
 
 import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
+import org.bukkit.GameMode
 import org.bukkit.Material
 import org.bukkit.command.Command
 import org.bukkit.command.CommandSender
@@ -55,6 +56,33 @@ class CitadelCommandTest {
         commands.onCommand(fixture.installer.player, TestCommand, "citadel", arrayOf("remove"))
         assertNull(fixture.manager.findCitadel(fixture.worldId, 1, 64, 2))
         assertEquals(0, fixture.vanillaBlockChanges)
+        val language = PaperMessages.defaults()
+        assertEquals(listOf(language.plainText("placement.success"), language.plainText("breaking.removed")),
+            fixture.installer.actionBarMessages.plainText())
+        assertTrue(fixture.installer.chatMessages.isEmpty())
+    }
+
+    @Test
+    fun `rejected target commands use the configured action feedback`() {
+        val messages = PaperMessages.read(YamlConfiguration().apply {
+            set("placement.denied.text", "Placement denied")
+            set("breaking.denied.text", "Removal denied")
+            set("breaking.denied.channel", "CHAT")
+            set("dismantle.denied.text", "Dismantling denied")
+        })
+        PaperTestFixture(messages = messages).use { fixture ->
+            val player = fixture.installer
+            player.permissions.add("fornaxcitadel.admin")
+            player.gameMode = GameMode.SPECTATOR
+            player.target = fixture.block()
+            val commands = fixture.command(messages = messages)
+            commands.onCommand(player.player, TestCommand, "citadel", arrayOf("place", "invulnerable"))
+            commands.onCommand(player.player, TestCommand, "citadel", arrayOf("remove"))
+            commands.onCommand(player.player, TestCommand, "citadel", arrayOf("dismantle"))
+
+            assertEquals(listOf("Placement denied", "Dismantling denied"), player.actionBarMessages.plainText())
+            assertEquals(listOf("Removal denied"), player.chatMessages.plainText())
+        }
     }
 
     @Test
@@ -85,7 +113,8 @@ class CitadelCommandTest {
     @Test
     fun `an ordinary owner can dismantle through the command and receives configured chat feedback`() {
         val messages = PaperMessages.read(YamlConfiguration().apply {
-            set("commands.dismantle.success", "Dismantled")
+            set("dismantle.success.text", "Dismantled")
+            set("dismantle.success.channel", "CHAT")
         })
         PaperTestFixture(dismantleSettings = DismantleSettings(0.0), messages = messages).use { fixture ->
             fixture.place()
@@ -109,7 +138,7 @@ class CitadelCommandTest {
     @Test
     fun `administrator can dismantle another player's block without the operation node`() {
         val messages = PaperMessages.read(YamlConfiguration().apply {
-            set("commands.dismantle.success", "Dismantled")
+            set("dismantle.success.text", "Dismantled")
             set("commands.no-permission", "No permission")
         })
         PaperTestFixture(messages = messages).use { fixture ->
@@ -129,7 +158,8 @@ class CitadelCommandTest {
 
             assertNull(fixture.citadels.findProtecting(fixture.position))
             assertEquals(Material.STONE, fixture.block().type)
-            assertEquals(listOf("No permission", "Dismantled"), fixture.stranger.chatMessages.plainText())
+            assertEquals(listOf("No permission"), fixture.stranger.chatMessages.plainText())
+            assertEquals(listOf("Dismantled"), fixture.stranger.actionBarMessages.plainText())
         }
     }
 

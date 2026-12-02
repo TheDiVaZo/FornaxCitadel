@@ -60,6 +60,14 @@ breaking:
     text: '<red>Не удалось выполнить действие. Сообщите администратору.</red>'
     channel: ACTION_BAR
 
+dismantle:
+  success:
+    text: '<green>Укрепление снято с блока.</green>'
+    channel: ACTION_BAR
+  denied:
+    text: '<red>Не удалось демонтировать укрепление.</red>'
+    channel: ACTION_BAR
+
 # {name} placeholders work in both formats and are inserted as plain text.
 # Each template below shows its available placeholders. MiniMessage uses \< for a literal '<'.
 commands:
@@ -134,15 +142,6 @@ commands:
   invalid-target: '<red>Посмотри на поддерживаемый блок в пределах 6 блоков.</red>'
   chunk-unavailable: '<red>Данные этого чанка недоступны.</red>'
   unknown-type: '<red>Неизвестный тип: {type}</red>'
-  place:
-    success: '<green>Укрепление создано.</green>'
-    denied: '<red>Установка отклонена.</red>'
-  remove:
-    success: '<green>Укрепление снято. Блок сохранён.</green>'
-    denied: '<red>Удаление отклонено.</red>'
-  dismantle:
-    success: '<green>Укрепление снято с блока.</green>'
-    denied: '<red>Не удалось демонтировать укрепление.</red>'
   info: |-
     <green>Тип: {type}</green>
     <green>Здоровье: {health}</green>

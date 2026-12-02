@@ -11,7 +11,7 @@ internal class DismantleExecutor(
 ) : Executor<Player, DismantleAction> {
     override fun execute(source: Player, action: DismantleAction): Boolean {
         val removed = service.dismantle(action)
-        messages.sendActionFeedback(source, if (removed) "commands.dismantle.success" else "commands.dismantle.denied")
+        messages.sendActionFeedback(source, if (removed) "dismantle.success" else "dismantle.denied")
         return removed
     }
 }

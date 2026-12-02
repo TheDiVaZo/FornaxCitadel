@@ -21,6 +21,7 @@ class PaperMessagesTest {
         val gameplay = listOf(
             "placement.invalid-block", "placement.denied", "placement.success", "placement.error",
             "breaking.chunk-unavailable", "breaking.denied", "breaking.removed", "breaking.damaged", "breaking.error",
+            "dismantle.success", "dismantle.denied",
             "repair.success", "repair.denied", "repair.error"
         )
         val commands = listOf(
@@ -29,7 +30,7 @@ class PaperMessagesTest {
             "unknown-command-without-help",
             "give.player-required", "give.invalid-amount", "give.missing-item", "give.unregistered-item",
             "give.success", "give.none", "give.inventory-full", "player-only", "invalid-target", "chunk-unavailable",
-            "unknown-type", "place.success", "place.denied", "remove.success", "remove.denied", "dismantle.success", "dismantle.denied",
+            "unknown-type",
             "info-not-reinforced", "info-unknown-type", "info-unknown-health", "info-invulnerable"
         ).map { "commands.$it" }
         for (key in gameplay + commands) assertTrue(messages.plainText(key).isNotBlank(), key)
@@ -193,9 +194,17 @@ class PaperMessagesTest {
         try {
             assertEquals("Укрепление установлено.", PaperMessages.load(plugin).plainText("placement.success"))
             assertEquals(1, saves)
-            val customized = "format: LEGACY\ncommands:\n  saved: '&aСохранено вручную.'\n"
+            val customized = """
+                format: LEGACY
+                commands:
+                  saved: '&aСохранено вручную.'
+                  dismantle:
+                    success: '&aСтарое сообщение.'
+            """.trimIndent()
             file.writeText(customized, Charsets.UTF_8)
-            assertEquals("Сохранено вручную.", PaperMessages.load(plugin).plainText("commands.saved"))
+            val language = PaperMessages.load(plugin)
+            assertEquals("Сохранено вручную.", language.plainText("commands.saved"))
+            assertEquals(PaperMessages.defaults().render("dismantle.success"), language.render("dismantle.success"))
             assertEquals(customized, file.readText(Charsets.UTF_8))
             assertEquals(1, saves)
             file.writeText("commands: [", Charsets.UTF_8)

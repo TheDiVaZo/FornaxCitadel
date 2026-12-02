@@ -85,7 +85,7 @@ private fun <S : Any, A : Action> ActionFacade.registerRule(
 private fun PaperMessages.reportSuccess(player: Player, action: Action) {
     val key = when (action) {
         is PlaceAction -> "placement.success"
-        is RemoveAction -> "commands.remove.success"
+        is RemoveAction -> "breaking.removed"
         is DamageAction -> "breaking.damaged"
         else -> return
     }

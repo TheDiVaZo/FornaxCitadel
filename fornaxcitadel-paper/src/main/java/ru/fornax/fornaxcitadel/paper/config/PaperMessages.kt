@@ -73,11 +73,10 @@ class PaperMessages private constructor(@Volatile private var catalog: Catalog) 
     internal fun reportActionDenial(player: Player, action: Action) {
         val key = when (action) {
             is PlaceAction -> "placement.denied"
-            is DamageAction -> "breaking.denied"
+            is DamageAction, is RemoveAction -> "breaking.denied"
             is RepairAction -> "repair.denied"
             is UpgradeAction -> "upgrade.denied"
-            is DismantleAction -> "commands.dismantle.denied"
-            is RemoveAction -> "commands.remove.denied"
+            is DismantleAction -> "dismantle.denied"
             else -> return
         }
         sendActionFeedback(player, key)
@@ -104,7 +103,7 @@ class PaperMessages private constructor(@Volatile private var catalog: Catalog) 
             val format = format(value(configuration, "format"))
             val templates = linkedMapOf<String, Component>()
             val channels = linkedMapOf<String, Channel>()
-            for (group in listOf("placement", "breaking", "repair", "upgrade")) {
+            for (group in listOf("placement", "breaking", "dismantle", "repair", "upgrade")) {
                 val section = requireNotNull(configuration.getConfigurationSection(group)) {
                     "$group must be a mapping"
                 }
