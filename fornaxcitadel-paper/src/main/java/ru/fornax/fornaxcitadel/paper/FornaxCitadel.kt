@@ -26,6 +26,7 @@ import ru.fornax.fornaxcitadel.paper.config.PaperSettingsReader
 import ru.fornax.fornaxcitadel.paper.config.PlacementSettingsReader
 import ru.fornax.fornaxcitadel.paper.config.loadYamlFile
 import ru.fornax.fornaxcitadel.paper.event.CitadelActionEventPublisher
+import ru.fornax.fornaxcitadel.paper.integration.placeholderapi.PlaceholderApiIntegration
 import ru.fornax.fornaxcitadel.paper.integration.worldguard.WorldGuardIntegration
 import ru.fornax.fornaxcitadel.paper.material.CombineMaterialRegistry
 import ru.fornax.fornaxcitadel.paper.material.MaterialFacade
@@ -55,6 +56,7 @@ class FornaxCitadel : JavaPlugin() {
     private var autosaveService: CitadelAutosaveService? = null
     private var observationService: PaperObservationService? = null
     private var commandRegistration: CitadelCommandRegistration? = null
+    private var placeholderIntegration: AutoCloseable? = null
 
     override fun onLoad() {
         if (server.pluginManager.getPlugin("WorldGuard") != null) {
@@ -145,6 +147,9 @@ class FornaxCitadel : JavaPlugin() {
             commands.enable()
             api = pluginApi
             server.servicesManager.register(FornaxCitadelAPI::class.java, api, this, ServicePriority.Normal)
+            if (server.pluginManager.isPluginEnabled("PlaceholderAPI")) {
+                placeholderIntegration = PlaceholderApiIntegration.register(this, api)
+            }
         } catch (failure: Throwable) {
             logger.log(Level.SEVERE, "Could not enable FornaxCitadel", failure)
             onDisable()
@@ -154,6 +159,8 @@ class FornaxCitadel : JavaPlugin() {
     }
 
     override fun onDisable() {
+        stop("the PlaceholderAPI integration") { placeholderIntegration?.close() }
+        placeholderIntegration = null
         stop("the Bukkit API service") {
             if (::api.isInitialized) server.servicesManager.unregister(FornaxCitadelAPI::class.java, api)
         }

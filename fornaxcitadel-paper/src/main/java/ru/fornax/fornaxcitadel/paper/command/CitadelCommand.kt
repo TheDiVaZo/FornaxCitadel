@@ -1,6 +1,5 @@
 package ru.fornax.fornaxcitadel.paper.command
 
-import org.bukkit.FluidCollisionMode
 import org.bukkit.command.Command
 import org.bukkit.command.CommandExecutor
 import org.bukkit.command.CommandSender
@@ -10,7 +9,6 @@ import org.bukkit.plugin.Plugin
 import ru.fornax.fornaxcitadel.core.citadel.CitadelDefinition
 import ru.fornax.fornaxcitadel.core.citadel.CitadelDefinitionRegistry
 import ru.fornax.fornaxcitadel.core.citadel.CitadelKind
-import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.facade.ActionFacade
 import ru.fornax.fornaxcitadel.core.facade.CitadelFacade
 import ru.fornax.fornaxcitadel.core.facade.HealthFacade
@@ -26,7 +24,7 @@ import ru.fornax.fornaxcitadel.paper.modules.acid.AcidResult
 import ru.fornax.fornaxcitadel.paper.modules.acid.AcidService
 import ru.fornax.fornaxcitadel.paper.modules.breaking.citadelPosition
 import ru.fornax.fornaxcitadel.paper.modules.placeholder.PlaceholderContext
-import ru.fornax.fornaxcitadel.paper.modules.supportsCitadelData
+import ru.fornax.fornaxcitadel.paper.modules.targetCitadelPosition
 import java.util.Locale
 import java.util.logging.Level
 
@@ -187,12 +185,11 @@ class CitadelCommand(
             usage(sender, operation)
             return
         }
-        val block = player.getTargetBlockExact(6, FluidCollisionMode.NEVER)
-        if (block == null || !block.supportsCitadelData()) {
+        val position = player.targetCitadelPosition()
+        if (position == null) {
             sender.message("commands.invalid-target")
             return
         }
-        val position = Position(block.world.uid, block.x, block.y, block.z)
         when (operation) {
             "place" -> {
                 val type = findType(args[1])

@@ -23,6 +23,16 @@
 
 Обычная добыча подчиняется защите WorldGuard от ломания. Если ломание разрешено, у укрепления расходуется прочность по правилам Citadel.
 
+**PlaceholderAPI.** При запуске с PlaceholderAPI плагин регистрирует префикс `fornaxcitadel`. Например, `/papi parse me %fornaxcitadel_type_maturation_health%` покажет прочность укрепления под прицелом с учётом созревания. Дальность та же, что у `/citadel info`, до 6 блоков.
+
+| Плейсхолдер | Значение |
+|---|---|
+| `%fornaxcitadel_type_name%` | Отображаемое имя укрепления под прицелом из `lang.yml`. |
+| `%fornaxcitadel_reinforced_lvl%` | Уровень типа `reinforced`. Доступен без игрока. |
+| `%fornaxcitadel_myaddon:steel_max_health%` | Максимальная прочность типа `steel` из аддона `myaddon`. |
+
+Расширение обрабатывает запросы в основном потоке сервера. При асинхронном вызове или отсутствии нужных данных PlaceholderAPI оставляет плейсхолдер в тексте. Это относится и к `old_type`, для которого нужен контекст игрового действия.
+
 **Дальность.** Для `info`, `place`, `remove` и `dismantle` нужно смотреть на блок в пределах 6 блоков. Для `acid` и `acid info` расстояние задаёт `acid.activation.max-distance`. По умолчанию это 5 блоков.
 
 **Права и консоль.** Права `fornaxcitadel.help`, `fornaxcitadel.info`, `fornaxcitadel.acid` и `fornaxcitadel.dismantle` по умолчанию есть у всех игроков. Чтобы отключить справку для игрока или группы, установите для них `fornaxcitadel.help` в `false`. Операторы сервера и обладатели `fornaxcitadel.admin` сохраняют доступ к справке даже при явном запрете.
