@@ -9,6 +9,7 @@ import ru.fornax.fornaxcitadel.core.facade.ReadableHandle
 import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.modules.health.HealthService
 import java.math.BigDecimal
+import java.math.RoundingMode
 import java.util.logging.Level
 import java.util.logging.Logger
 
@@ -75,7 +76,7 @@ class CitadelPlaceholderService @JvmOverloads constructor(
         )
         private val CONTEXT_FIELDS: Map<String, (PlaceholderContext) -> String?> = buildMap {
             put("type_health") { it.type?.health?.let(::number) }
-            put("type_maturation_health") { it.type?.maturationHealth?.let(::number) }
+            put("type_maturation_health") { context -> context.type?.maturationHealth?.let { number(it, scale = 1) } }
             put("type_maturation") { it.type?.remainingSeconds?.toString() }
             for ((prefix, select) in mapOf("type" to PlaceholderContext::type, "old_type" to PlaceholderContext::oldType)) {
                 put(prefix) { select(it)?.key?.asString() }
@@ -117,10 +118,12 @@ class CitadelPlaceholderService @JvmOverloads constructor(
             return Key(namespace, value)
         }
 
-        private fun number(value: Double): String? = when {
-            value == Double.POSITIVE_INFINITY -> "∞"
-            value.isFinite() -> BigDecimal.valueOf(value).stripTrailingZeros().toPlainString()
-            else -> null
+        private fun number(value: Double, scale: Int? = null): String? {
+            if (value == Double.POSITIVE_INFINITY) return "∞"
+            if (!value.isFinite()) return null
+            val decimal = BigDecimal.valueOf(value)
+            val rounded = if (scale == null) decimal.stripTrailingZeros() else decimal.setScale(scale, RoundingMode.HALF_UP)
+            return rounded.toPlainString()
         }
     }
 }

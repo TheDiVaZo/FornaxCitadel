@@ -19,7 +19,7 @@ import ru.fornax.fornaxcitadel.modules.health.Health
 import ru.fornax.fornaxcitadel.modules.health.Maturing
 import ru.fornax.fornaxcitadel.modules.repair.RepairAction
 import ru.fornax.fornaxcitadel.modules.upgrade.UpgradeAction
-import ru.fornax.fornaxcitadel.paper.config.PaperMessages
+import ru.fornax.fornaxcitadel.paper.modules.placeholder.PlaceholderContext
 import ru.fornax.fornaxcitadel.paper.material.MaterialAdapter
 import ru.fornax.fornaxcitadel.paper.material.MaterialRegistry
 import ru.fornax.fornaxcitadel.paper.modules.dismantle.DismantleSettings
@@ -101,7 +101,10 @@ class OwnerlessCitadelTest {
                 if (state == "damaged" || state == "upgrade") {
                     assertEquals(Event.Result.DENY, click.useItemInHand(), state)
                     val group = if (state == "upgrade") "upgrade" else "repair"
-                    assertEquals<Any?>(PaperMessages.defaults().render("$group.denied"), f.installer.actionBarMessages.single())
+                    val oldType = f.typeSnapshot()
+                    val requested = if (state == "upgrade") f.typeSnapshot(HEAVY) else oldType
+                    val context = PlaceholderContext(type = requested, oldType = oldType)
+                    assertEquals<Any?>(f.messages.render("$group.denied", context), f.installer.actionBarMessages.single())
                 } else {
                     assertEquals(itemUse, click.useItemInHand(), state)
                     assertEquals(blockUse, click.useInteractedBlock(), state)

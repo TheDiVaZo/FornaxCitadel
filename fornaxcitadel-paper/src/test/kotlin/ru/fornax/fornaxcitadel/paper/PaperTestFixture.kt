@@ -14,6 +14,7 @@ import org.bukkit.block.Block
 import org.bukkit.block.BlockFace
 import org.bukkit.block.BlockState
 import org.bukkit.block.Container
+import org.bukkit.configuration.file.YamlConfiguration
 import org.bukkit.inventory.Inventory
 import ru.fornax.fornaxcitadel.paper.command.CitadelCommand
 import ru.fornax.fornaxcitadel.paper.config.PaperMessages
@@ -356,6 +357,10 @@ internal class PaperTestFixture(
         save: () -> Unit = {}
     ) = CitadelCommand(plugin, actions, citadels, coreGameplay.healthFacade,
         materials, citadelTypes, messages.also { it.usePlaceholders(registration.placeholders) }, acid, reload = reload, save = save)
+
+    fun commandWithInfo(template: String) = command(messages = PaperMessages.read(YamlConfiguration().apply {
+        set("commands.info", template)
+    }))
 
     fun player(id: UUID, name: String): TestPlayer = TestPlayer(id, name, world, server).also { player ->
         player.breakBlockHandler = { block -> breakBlock(player.player, block) }

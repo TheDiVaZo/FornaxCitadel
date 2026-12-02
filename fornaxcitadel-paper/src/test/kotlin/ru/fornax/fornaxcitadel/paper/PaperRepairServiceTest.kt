@@ -25,6 +25,7 @@ import ru.fornax.fornaxcitadel.paper.config.PaperMessages
 import ru.fornax.fornaxcitadel.paper.material.MaterialAdapter
 import ru.fornax.fornaxcitadel.paper.material.MaterialRegistry
 import ru.fornax.fornaxcitadel.paper.modules.placement.PaperCitadelTypes
+import ru.fornax.fornaxcitadel.paper.modules.placeholder.PlaceholderContext
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -84,7 +85,8 @@ class PaperRepairServiceTest {
                 assertEquals(remaining, fixture.installer.held.amount)
                 if (remaining == 0) assertEquals(Material.AIR, fixture.installer.held.type)
                 assertEquals(1, completed)
-                assertEquals<Any?>(PaperMessages.defaults().render("repair.success"), fixture.installer.actionBarMessages.single())
+                val context = PlaceholderContext(type = fixture.typeSnapshot())
+                assertEquals<Any?>(fixture.messages.render("repair.success", context), fixture.installer.actionBarMessages.single())
                 assertEquals(Material.STONE, fixture.block().type)
                 assertEquals(0, fixture.vanillaBlockChanges)
                 assertTrue(fixture.playerBreaks.isEmpty())

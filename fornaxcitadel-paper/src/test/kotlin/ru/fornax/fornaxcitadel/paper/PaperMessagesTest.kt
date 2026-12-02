@@ -302,7 +302,8 @@ class PaperMessagesTest {
             }
         }
         try {
-            assertEquals("Укрепление установлено.", PaperMessages.load(plugin).plainText("placement.success"))
+            assertEquals("Блок укреплён · Железное укрепление",
+                PaperMessages.load(plugin).plainText("placement.success", "type_name" to "Железное укрепление"))
             assertEquals(1, saves)
             val customized = """
                 format: LEGACY

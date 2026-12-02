@@ -16,6 +16,7 @@ import org.bukkit.entity.Player
 import ru.fornax.fornaxcitadel.paper.config.PaperMessages
 import ru.fornax.fornaxcitadel.paper.modules.dismantle.DismantleSettings
 import ru.fornax.fornaxcitadel.paper.modules.placement.PaperCitadelTypes
+import ru.fornax.fornaxcitadel.paper.modules.placeholder.PlaceholderContext
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -53,11 +54,12 @@ class CitadelCommandTest {
         assertEquals(fixture.installer.id, placed.getComponent(CitadelOwner::class.java)?.playerId)
         assertEquals(fixture.citadelTypes.itemKey(PaperCitadelTypes.INVULNERABLE),
             fixture.citadelTypes.itemKey(placed))
+        val context = PlaceholderContext(type = fixture.typeSnapshot())
         commands.onCommand(fixture.installer.player, TestCommand, "citadel", arrayOf("remove"))
         assertNull(fixture.manager.findCitadel(fixture.worldId, 1, 64, 2))
         assertEquals(0, fixture.vanillaBlockChanges)
-        val language = PaperMessages.defaults()
-        assertEquals(listOf(language.plainText("placement.success"), language.plainText("breaking.removed")),
+        val language = fixture.messages
+        assertEquals(listOf(language.plainText("placement.success", context), language.plainText("breaking.removed", context)),
             fixture.installer.actionBarMessages.plainText())
         assertTrue(fixture.installer.chatMessages.isEmpty())
     }

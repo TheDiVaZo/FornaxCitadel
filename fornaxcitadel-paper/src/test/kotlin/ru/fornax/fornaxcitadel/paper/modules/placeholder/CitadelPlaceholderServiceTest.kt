@@ -85,13 +85,13 @@ class CitadelPlaceholderServiceTest {
             val current = assertNotNull(service.snapshot(citadel))
             val after = System.currentTimeMillis()
             val context = PlaceholderContext(current, old)
-            val adjusted = assertNotNull(service.resolve("type_maturation_health", context)).toDouble()
+            val adjusted = assertNotNull(current.maturationHealth)
             val remaining = assertNotNull(service.resolve("type_maturation", context)).toLong()
             fun available(at: Long) = (40 * ((at - startedAt) / 1_200_000.0).coerceIn(0.0, 1.0) - 4).coerceAtLeast(0.0)
             fun seconds(at: Long) = (startedAt + 1_200_000 - at + 999).coerceAtLeast(0) / 1000
             assertTrue(adjusted in available(before)..available(after))
             assertTrue(remaining in seconds(after)..seconds(before))
-            citadel.editComponent(Health::class.java) { it.health = 1.0 }
+            citadel.editComponent(Health::class.java) { it.health = 1.25 }
             assertEquals("36", service.resolve("type_health", context))
             assertNull(service.resolve("damage", context))
             assertEquals("fornaxcitadel:maturing", service.resolve("type", context))
@@ -108,11 +108,12 @@ class CitadelPlaceholderServiceTest {
             citadel.editComponent(Maturing::class.java) { it.startedAtMillis = 0 }
             val mature = PlaceholderContext(service.snapshot(citadel))
             assertEquals("0", service.resolve("type_maturation", mature))
-            assertEquals("1", service.resolve("type_maturation_health", mature))
+            assertEquals("1.3", service.resolve("type_maturation_health", mature))
+            assertEquals("1.25", service.resolve("type_health", mature))
 
             f.coreGameplay.maturationFacade.registerMultiplier { Double.NaN }
             val invalidTiming = PlaceholderContext(service.snapshot(citadel))
-            assertEquals("1", service.resolve("type_health", invalidTiming))
+            assertEquals("1.25", service.resolve("type_health", invalidTiming))
             assertNull(service.resolve("type_maturation_health", invalidTiming))
             assertNull(service.resolve("type_maturation", invalidTiming))
         }

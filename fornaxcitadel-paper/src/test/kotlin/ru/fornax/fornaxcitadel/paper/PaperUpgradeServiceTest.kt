@@ -37,6 +37,7 @@ import ru.fornax.fornaxcitadel.paper.modules.dismantle.DismantleSettings
 import ru.fornax.fornaxcitadel.paper.modules.placement.BlockListType
 import ru.fornax.fornaxcitadel.paper.modules.placement.CitadelTypesSettings
 import ru.fornax.fornaxcitadel.paper.modules.placement.PaperCitadelTypes
+import ru.fornax.fornaxcitadel.paper.modules.placeholder.PlaceholderContext
 import ru.fornax.fornaxcitadel.paper.modules.placement.PlacementSettings
 import java.io.DataInput
 import java.io.DataOutput
@@ -96,6 +97,7 @@ class PaperUpgradeServiceTest {
                 }
 
                 val earliest = System.currentTimeMillis()
+                val oldType = f.typeSnapshot()
                 val event = f.click()
                 dispatch(f.placementListener, event, f.plugin)
 
@@ -108,7 +110,8 @@ class PaperUpgradeServiceTest {
                 assertEquals(1, f.droppedItems.single().second.amount)
                 assertEquals(0, f.vanillaBlockChanges)
                 assertTrue(f.playerBreaks.isEmpty())
-                assertEquals<Any?>(PaperMessages.defaults().render("upgrade.success"), f.installer.actionBarMessages.single())
+                val context = PlaceholderContext(type = f.typeSnapshot(), oldType = oldType)
+                assertEquals<Any?>(f.messages.render("upgrade.success", context), f.installer.actionBarMessages.single())
                 assertFalse(f.actions.runAction(f.installer.player, f.action()).isSuccess)
                 assertEquals(1, completed)
                 assertEquals(1, f.droppedItems.size)
@@ -641,8 +644,9 @@ class PaperUpgradeServiceTest {
             PaperTestFixture(citadelSettings = CitadelTypesSettings(types), messages = messages).use { f ->
                 f.place()
                 f.installer.held = adapter.createItemStack(2)
+                val oldType = f.typeSnapshot()
                 assertFalse(f.actions.runAction(f.installer.player, f.action()).isSuccess)
-                val denied = messages.render("upgrade.denied")
+                val denied = messages.render("upgrade.denied", PlaceholderContext(type = f.typeSnapshot(HEAVY), oldType = oldType))
                 assertEquals<Any?>(denied, f.installer.actionBarMessages.single())
                 assertTrue(f.installer.chatMessages.isEmpty())
                 f.materials.register("custom", TestMaterialRegistry(adapter))
@@ -651,7 +655,8 @@ class PaperUpgradeServiceTest {
                 assertEquals(1, f.installer.held.amount)
                 assertTrue(adapter.isConsists(f.installer.held))
                 if (channel == "CHAT") {
-                    assertEquals<Any?>(messages.render("upgrade.success"), f.installer.chatMessages.single())
+                    val context = PlaceholderContext(type = f.typeSnapshot(), oldType = oldType)
+                    assertEquals<Any?>(messages.render("upgrade.success", context), f.installer.chatMessages.single())
                 } else {
                     assertTrue(f.installer.chatMessages.isEmpty())
                 }

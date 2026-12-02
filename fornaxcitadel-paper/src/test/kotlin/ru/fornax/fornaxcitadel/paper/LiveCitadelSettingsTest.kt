@@ -302,7 +302,7 @@ class LiveCitadelSettingsTest {
     private fun info(f: PaperTestFixture, block: Block = f.block()): List<String> {
         f.installer.target = block
         f.installer.permissions.add("fornaxcitadel.info")
-        val commands = f.command()
+        val commands = f.commandWithInfo("{health}")
         commands.onCommand(f.installer.player, TestCommand, "citadel", arrayOf("info"))
         return f.installer.chatMessages.filterIsInstance<Component>().map(PlainTextComponentSerializer.plainText()::serialize)
     }

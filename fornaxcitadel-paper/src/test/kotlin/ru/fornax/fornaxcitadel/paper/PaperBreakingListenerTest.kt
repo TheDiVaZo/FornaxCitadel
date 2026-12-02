@@ -8,7 +8,7 @@ import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler.Result as V
 import ru.fornax.fornaxcitadel.modules.health.DamageAction
 import ru.fornax.fornaxcitadel.modules.health.Maturing
 import ru.fornax.fornaxcitadel.modules.remove.RemoveAction
-import ru.fornax.fornaxcitadel.paper.config.PaperMessages
+import ru.fornax.fornaxcitadel.paper.modules.placeholder.PlaceholderContext
 import ru.fornax.fornaxcitadel.paper.modules.breaking.damage.PlayerDamageModifier
 import ru.fornax.fornaxcitadel.paper.modules.placement.PaperCitadelTypes
 import kotlin.test.Test
@@ -155,6 +155,7 @@ class PaperBreakingListenerTest {
             PaperTestFixture().use { fixture ->
                 fixture.place()
                 fixture.playerDamage.register(PlayerDamageModifier { _, _, _ -> 100.0 })
+                val removed = PlaceholderContext(type = fixture.typeSnapshot().copy(health = 0.0, maturationHealth = 0.0))
                 val performBreak = fixture.stranger.breakBlockHandler
                 var attempts = 0
                 fixture.stranger.breakBlockHandler = { block ->
@@ -176,7 +177,7 @@ class PaperBreakingListenerTest {
                 assertEquals(Material.STONE, fixture.block().type, failure)
                 assertEquals(0, fixture.vanillaBlockChanges, failure)
                 assertEquals(1, attempts, failure)
-                assertEquals<Any?>(PaperMessages.defaults().render("breaking.removed"), fixture.stranger.messages.single(), failure)
+                assertEquals<Any?>(fixture.messages.render("breaking.removed", removed), fixture.stranger.messages.single(), failure)
                 fixture.beforeBreakEvent = {}
                 fixture.afterBreakEvent = {}
                 fixture.stranger.breakBlockHandler = performBreak

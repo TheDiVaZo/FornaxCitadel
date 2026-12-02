@@ -103,7 +103,7 @@ class ConfiguredCitadelTypesTest {
             assertTrue(target.editComponent(Maturing::class.java) { it.startedAtMillis = Long.MAX_VALUE })
             fixture.manager.saveAll().join()
             val saves = fixture.backend.saves
-            val commands = fixture.command()
+            val commands = fixture.commandWithInfo("{health} | {type_maturation_health}")
 
             repeat(3) { commands.onCommand(fixture.installer.player, TestCommand, "citadel", arrayOf("info")) }
             fixture.manager.saveAll().join()
@@ -113,7 +113,7 @@ class ConfiguredCitadelTypesTest {
             assertEquals(48.0, fixture.coreGameplay.health.maxHealth(target))
             val messages = fixture.installer.messages.filterIsInstance<Component>()
                 .map(PlainTextComponentSerializer.plainText()::serialize)
-            assertEquals(3, messages.count { it.contains("24.0 / 48.0") })
+            assertEquals(3, messages.count { it == "24.0 / 48.0 | 0.0" })
         }
     }
 
@@ -171,7 +171,7 @@ class ConfiguredCitadelTypesTest {
         val fixture = PaperTestFixture(citadelSettings = CUSTOM_TYPES)
         fixture.installer.permissions.addAll(listOf("fornaxcitadel.admin", "fornaxcitadel.info"))
         fixture.installer.target = fixture.block()
-        val commands = fixture.command()
+        val commands = fixture.commandWithInfo("{type} {type_maturation_health}")
         assertEquals(CUSTOM_TYPES.types.keys.toList(),
             commands.onTabComplete(fixture.installer.player, TestCommand, "citadel", arrayOf("place", "")))
         assertEquals(listOf("growing_wall"),
@@ -185,7 +185,7 @@ class ConfiguredCitadelTypesTest {
 
         val messages = fixture.installer.messages.filterIsInstance<Component>()
             .map(PlainTextComponentSerializer.plainText()::serialize)
-        assertEquals("Тип: titanium\nЗдоровье: 73.0 / 73.0", messages.last())
+        assertEquals("titanium 73.0", messages.last())
         commands.onCommand(fixture.installer.player, TestCommand, "citadel", arrayOf("remove"))
         commands.onCommand(fixture.installer.player, TestCommand, "citadel", arrayOf("place", "reinforced"))
         assertNull(fixture.manager.findCitadel(fixture.worldId, 1, 64, 2))

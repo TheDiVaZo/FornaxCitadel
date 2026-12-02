@@ -34,55 +34,55 @@ citadel-types:
 # Unresolved placeholders stay in braces. A console warning lists the message key and missing placeholders.
 placement:
   invalid-block:
-    text: '<red>В этой точке нельзя установить укрепление.</red>'
+    text: '<red>Этот блок нельзя укрепить. Выбери другой блок.</red>'
     channel: ACTION_BAR
   denied:
-    text: '<red>Не удалось установить укрепление.</red>'
+    text: '<red>Не удалось установить «{type_name}».</red>'
     channel: ACTION_BAR
   success:
-    text: '<green>Укрепление установлено.</green>'
+    text: '<green>Блок укреплён · <white>{type_name}</white></green>'
     channel: ACTION_BAR
   error:
-    text: '<red>Не удалось выполнить действие. Сообщите администратору.</red>'
+    text: '<red>Ошибка установки укрепления. Сообщи администратору.</red>'
     channel: ACTION_BAR
 
 repair:
   success:
-    text: '<green>Укрепление восстановлено.</green>'
+    text: '<green>Ремонт завершён · <white>{type_name}</white> · Прочность {type_maturation_health}/{type_max_health}</green>'
     channel: ACTION_BAR
   denied:
-    text: '<red>Не удалось починить укрепление.</red>'
+    text: '<red>Не удалось починить «{type_name}».</red>'
     channel: ACTION_BAR
   error:
-    text: '<red>Не удалось выполнить действие. Сообщите администратору.</red>'
+    text: '<red>Ошибка ремонта укрепления. Сообщи администратору.</red>'
     channel: ACTION_BAR
 
 upgrade:
   success:
-    text: '<green>Укрепление улучшено.</green>'
+    text: '<green>Улучшено · <white>{old_type_name} → {type_name}</white> · Ур. {type_lvl}</green>'
     channel: ACTION_BAR
   denied:
-    text: '<red>Не удалось улучшить укрепление.</red>'
+    text: '<red>Не удалось улучшить укрепление до «{type_name}».</red>'
     channel: ACTION_BAR
   error:
-    text: '<red>Не удалось выполнить действие. Сообщите администратору.</red>'
+    text: '<red>Ошибка улучшения укрепления. Сообщи администратору.</red>'
     channel: ACTION_BAR
 
 breaking:
   chunk-unavailable:
-    text: '<red>Данные чанка пока недоступны.</red>'
+    text: '<red>Данные блока пока недоступны. Попробуй снова чуть позже.</red>'
     channel: ACTION_BAR
   denied:
-    text: '<red>Действие запрещено.</red>'
+    text: '<red>Не удалось повредить или снять укрепление.</red>'
     channel: ACTION_BAR
   removed:
-    text: '<green>Укрепление снято.</green>'
+    text: '<green>Укрепление снято · <white>{type_name}</white></green>'
     channel: ACTION_BAR
   damaged:
-    text: '<green>Укреплению нанесён урон.</green>'
+    text: '<green>Попадание · <white>{type_name}</white> · Прочность {type_health}/{type_max_health}</green>'
     channel: ACTION_BAR
   error:
-    text: '<red>Не удалось выполнить действие. Сообщите администратору.</red>'
+    text: '<red>Не удалось обработать удар по укреплению. Сообщи администратору.</red>'
     channel: ACTION_BAR
 
 dismantle:
@@ -171,7 +171,7 @@ commands:
   unknown-type: '<red>Неизвестный тип: {type}</red>'
   info: |-
     <green>Тип: {type}</green>
-    <green>Здоровье: {health}</green>
+    <green>Здоровье: {type_maturation_health}</green>
   info-not-reinforced: '<green>Этот блок не укреплён.</green>'
   info-unknown-type: 'неизвестен'
   info-unknown-health: 'неизвестно'
