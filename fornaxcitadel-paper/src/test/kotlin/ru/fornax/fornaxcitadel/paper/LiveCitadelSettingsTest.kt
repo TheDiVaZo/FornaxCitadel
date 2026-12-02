@@ -221,7 +221,7 @@ class LiveCitadelSettingsTest {
                 f.installer.permissions.add("fornaxcitadel.admin")
                 assertTrue(placeAt(protectedTarget, protected))
                 f.installer.permissions.remove("fornaxcitadel.admin")
-                assertContains(info(f, protectedTarget), PaperMessages.defaults().plainText("commands.info.invulnerable"))
+                assertContains(info(f, protectedTarget).last(), PaperMessages.defaults().plainText("commands.info-invulnerable"))
 
                 val acid = assertNotNull(f.acidService)
                 val inspected = assertIs<AcidResult.Information>(acid.inspect(f.installer.player, f.block()))

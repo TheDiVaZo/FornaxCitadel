@@ -218,7 +218,7 @@ class ChestReinforcementTest {
                 fixture.installer.target = selected
                 fixture.installer.permissions.addAll(listOf("fornaxcitadel.admin", "fornaxcitadel.info"))
                 val messages = PaperMessages.read(YamlConfiguration().apply {
-                    set("commands.info.health", "HP={health}")
+                    set("commands.info", "HP={health}")
                 })
                 val command = fixture.command(messages = messages)
                 command.onCommand(fixture.installer.player, TestCommand, "citadel", arrayOf("place", "reinforced"))
@@ -228,7 +228,7 @@ class ChestReinforcementTest {
                 command.onCommand(fixture.installer.player, TestCommand, "citadel", arrayOf("info"))
                 val text = fixture.installer.chatMessages.filterIsInstance<Component>()
                     .map(PlainTextComponentSerializer.plainText()::serialize)
-                assertTrue("HP=100.0" in text)
+                assertTrue("HP=100.0 / 100.0" in text)
                 command.onCommand(fixture.installer.player, TestCommand, "citadel", arrayOf("remove"))
                 assertFalse(handle.isCurrent)
             }

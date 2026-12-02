@@ -25,33 +25,36 @@ class PaperMessagesTest {
         )
         val commands = listOf(
             "description", "usage.help", "usage.save", "usage.place", "usage.remove", "usage.dismantle", "usage.info", "usage.give",
-            "help", "unknown-command", "no-permission", "error", "saved",
+            "help", "info", "acid.info", "unknown-command", "no-permission", "error", "saved",
             "unknown-command-without-help",
             "give.player-required", "give.invalid-amount", "give.missing-item", "give.unregistered-item",
             "give.success", "give.none", "give.inventory-full", "player-only", "invalid-target", "chunk-unavailable",
             "unknown-type", "place.success", "place.denied", "remove.success", "remove.denied", "dismantle.success", "dismantle.denied",
-            "info.not-reinforced", "info.type", "info.unknown-type", "info.health", "info.invulnerable"
+            "info-not-reinforced", "info-unknown-type", "info-unknown-health", "info-invulnerable"
         ).map { "commands.$it" }
         for (key in gameplay + commands) assertTrue(messages.plainText(key).isNotBlank(), key)
         assertSame(messages, PaperMessages.defaults())
         assertEquals("/citadel place <тип>", messages.plainText("commands.usage.place"))
         assertEquals("/citadel give <one|two> [игрок] [1–64]",
             messages.plainText("commands.usage.give", "types" to "one|two"))
-        assertTrue(messages.plainText("commands.help").lines().size > 1)
+        for (key in listOf("commands.help", "commands.info", "commands.acid.info")) {
+            assertTrue(messages.plainText(key).lines().size > 1, key)
+        }
     }
 
     @Test
     fun `MiniMessage and ampersand legacy templates preserve their formatting`() {
         for ((format, template) in listOf(
-            "minimessage" to "<red>Тип: {type}</red>",
-            "LeGaCy" to "&cТип: {type}"
+            "minimessage" to "<red>Тип: {type}\nЗдоровье: {health}</red>",
+            "LeGaCy" to "&cТип: {type}\nЗдоровье: {health}"
         )) {
             val messages = PaperMessages.read(YamlConfiguration().apply {
                 set("format", format)
-                set("commands.info.type", template)
+                set("commands.info", template)
             })
-            assertEquals("Тип: камень", messages.plainText("commands.info.type", "type" to "камень"))
-            assertEquals(NamedTextColor.RED, messages.render("commands.info.type", "type" to "камень").color())
+            val values = arrayOf("type" to "камень", "health" to "8.0 / 10.0")
+            assertEquals("Тип: камень\nЗдоровье: 8.0 / 10.0", messages.plainText("commands.info", *values))
+            assertEquals(NamedTextColor.RED, messages.render("commands.info", *values).color())
         }
     }
 
@@ -63,12 +66,12 @@ class PaperMessagesTest {
         )) {
             val messages = PaperMessages.read(YamlConfiguration().apply {
                 set("format", format)
-                set("commands.info.type", template)
+                set("commands.info", template)
             })
             val parameters = arrayOf("type" to "<red>&c{player}", "player" to "Alex")
             assertEquals("<red>&c{player} | Alex | <red>&c{player} | {unknown}",
-                messages.plainText("commands.info.type", *parameters))
-            assertEquals(NamedTextColor.GREEN, messages.render("commands.info.type", *parameters).color())
+                messages.plainText("commands.info", *parameters))
+            assertEquals(NamedTextColor.GREEN, messages.render("commands.info", *parameters).color())
         }
     }
 
@@ -77,11 +80,11 @@ class PaperMessagesTest {
         val messages = PaperMessages.read(YamlConfiguration().apply {
             set("format", "LEGACY")
             set("placement.success.channel", "cHaT")
-            set("commands.info.type", "&bВид: {type}")
+            set("commands.info", "&bВид: {type}")
         })
         assertEquals(PaperMessages.defaults().render("placement.success"), messages.render("placement.success"))
         assertEquals(PaperMessages.defaults().render("commands.no-permission"), messages.render("commands.no-permission"))
-        assertEquals(NamedTextColor.AQUA, messages.render("commands.info.type", "type" to "stone").color())
+        assertEquals(NamedTextColor.AQUA, messages.render("commands.info", "type" to "stone").color())
         val delivery = mutableListOf<String>()
         val player = recipient(delivery)
         messages.sendGameplay(player, "placement.success")
@@ -122,8 +125,8 @@ class PaperMessagesTest {
             "breaking.denied.channel" to "TITLE",
             "commands" to "bad",
             "commands.help" to listOf("bad"),
-            "commands.info.health" to true,
-            "commands.info.type" to mapOf("text" to "bad"),
+            "commands.info" to true,
+            "commands.acid.info" to mapOf("type" to "bad"),
             "commands.usage" to 12
         )
         for ((path, value) in invalid) {

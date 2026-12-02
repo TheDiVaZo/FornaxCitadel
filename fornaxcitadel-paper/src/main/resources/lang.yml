@@ -61,8 +61,7 @@ breaking:
     channel: ACTION_BAR
 
 # {name} placeholders work in both formats and are inserted as plain text.
-# Keep placeholders relevant to each message: types, type, item, player,
-# given, amount, health, maximum. MiniMessage uses \< for a literal '<'.
+# Each template below shows its available placeholders. MiniMessage uses \< for a literal '<'.
 commands:
   description: 'Управление укреплениями блоков'
   usage:
@@ -105,15 +104,16 @@ commands:
     unknown-tier: 'неизвестен'
     mature: 'созрело'
     maturing: 'созревает'
-    info:
-      type: '<green>Кислотный тип: {type}; материал: {material}</green>'
-      owner: '<green>Владелец: {owner}</green>'
-      tier: '<green>Уровень укрепления: {tier}</green>'
-      maximum: '<green>Максимум целей: {count}</green>'
-      multiplier: '<green>Множитель созревания: x{multiplier}</green>'
-      status: '<green>Состояние: {status}</green>'
-      available: '<green>Подходящих целей рядом: {count}</green>'
-      selected: '<green>Целей при активации с учётом лимита: {count}</green>'
+    info: |-
+      <green>Кислотный тип: {type}</green>
+      <green>Материал: {material}</green>
+      <green>Владелец: {owner}</green>
+      <green>Уровень укрепления: {tier}</green>
+      <green>Максимум целей: {max_targets}</green>
+      <green>Множитель созревания: x{multiplier}</green>
+      <green>Состояние: {status}</green>
+      <green>Подходящих целей рядом: {available_targets}</green>
+      <green>Целей при активации с учётом лимита: {selected_targets}</green>
   no-permission: '<red>Недостаточно прав.</red>'
   no-executor: '<red>Для этого действия нет исполнителя. Обратитесь к администратору.</red>'
   error: '<red>Не удалось выполнить команду. Подробности в журнале сервера.</red>'
@@ -139,10 +139,10 @@ commands:
   dismantle:
     success: '<green>Укрепление снято с блока.</green>'
     denied: '<red>Не удалось демонтировать укрепление.</red>'
-  info:
-    not-reinforced: '<green>Этот блок не укреплён.</green>'
-    type: '<green>Тип: {type}</green>'
-    unknown-type: 'неизвестен'
-    health: '<green>Здоровье: {health} / {maximum}</green>'
-    health-without-maximum: '<green>Здоровье: {health}</green>'
-    invulnerable: '<green>Неуязвимое укрепление.</green>'
+  info: |-
+    <green>Тип: {type}</green>
+    <green>Здоровье: {health}</green>
+  info-not-reinforced: '<green>Этот блок не укреплён.</green>'
+  info-unknown-type: 'неизвестен'
+  info-unknown-health: 'неизвестно'
+  info-invulnerable: 'неуязвимо'

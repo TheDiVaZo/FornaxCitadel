@@ -185,8 +185,7 @@ class ConfiguredCitadelTypesTest {
 
         val messages = fixture.installer.messages.filterIsInstance<Component>()
             .map(PlainTextComponentSerializer.plainText()::serialize)
-        assertTrue("Тип: titanium" in messages)
-        assertTrue("Здоровье: 73.0 / 73.0" in messages)
+        assertEquals("Тип: titanium\nЗдоровье: 73.0 / 73.0", messages.last())
         commands.onCommand(fixture.installer.player, TestCommand, "citadel", arrayOf("remove"))
         commands.onCommand(fixture.installer.player, TestCommand, "citadel", arrayOf("place", "reinforced"))
         assertNull(fixture.manager.findCitadel(fixture.worldId, 1, 64, 2))

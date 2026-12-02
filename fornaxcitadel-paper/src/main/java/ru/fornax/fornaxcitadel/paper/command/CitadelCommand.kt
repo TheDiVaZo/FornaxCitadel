@@ -118,15 +118,18 @@ class CitadelCommand(
             is AcidResult.Information -> {
                 val owner = result.owner?.let { plugin.server.getPlayer(it)?.name ?: plugin.server.getOfflinePlayer(it).name ?: it.toString() }
                     ?: messages.plainText("commands.acid.unknown-owner")
-                sender.message("commands.acid.info.type", "type" to result.type.id, "material" to result.type.material.name)
-                sender.message("commands.acid.info.owner", "owner" to owner)
-                sender.message("commands.acid.info.tier", "tier" to (result.tier?.toString() ?: messages.plainText("commands.acid.unknown-tier")))
-                sender.message("commands.acid.info.maximum", "count" to result.type.maxTargets.toString())
-                sender.message("commands.acid.info.multiplier", "multiplier" to result.type.maturationMultiplier.toString())
-                sender.message("commands.acid.info.status", "status" to messages.plainText(
-                    if (result.mature) "commands.acid.mature" else "commands.acid.maturing"))
-                sender.message("commands.acid.info.available", "count" to result.availableTargets.toString())
-                sender.message("commands.acid.info.selected", "count" to result.selectedTargets.toString())
+                sender.message(
+                    "commands.acid.info",
+                    "type" to result.type.id,
+                    "material" to result.type.material.name,
+                    "owner" to owner,
+                    "tier" to (result.tier?.toString() ?: messages.plainText("commands.acid.unknown-tier")),
+                    "max_targets" to result.type.maxTargets.toString(),
+                    "multiplier" to result.type.maturationMultiplier.toString(),
+                    "status" to messages.plainText(if (result.mature) "commands.acid.mature" else "commands.acid.maturing"),
+                    "available_targets" to result.availableTargets.toString(),
+                    "selected_targets" to result.selectedTargets.toString()
+                )
             }
         }
     }
@@ -202,25 +205,24 @@ class CitadelCommand(
             "info" -> {
                 val citadel = citadels.findProtecting(position)
                 if (citadel == null) {
-                    sender.message("commands.info.not-reinforced")
+                    sender.message("commands.info-not-reinforced")
                     return
                 }
                 val kind = citadel.getComponent(CitadelKind::class.java)?.definitionKey
                 val type = when {
-                    kind == null -> messages.plainText("commands.info.unknown-type")
+                    kind == null -> messages.plainText("commands.info-unknown-type")
                     definitions.find(kind) == null -> kind.asString()
                     else -> typeName(kind)
                 }
-                sender.message("commands.info.type", "type" to type)
                 val currentHealth = health.currentHealth(citadel)
-                if (currentHealth != null) {
-                    val maximum = health.maxHealth(citadel)
-                    val displayedHealth = maximum?.let { currentHealth.coerceAtMost(it) } ?: currentHealth
-                    sender.message(if (maximum == null) "commands.info.health-without-maximum" else "commands.info.health",
-                        "health" to String.format(Locale.ROOT, "%.1f", displayedHealth),
-                        "maximum" to (maximum?.let { String.format(Locale.ROOT, "%.1f", it) } ?: ""))
+                val maximum = health.maxHealth(citadel)
+                val healthText = when {
+                    kind != null && health.isInvulnerable(kind) -> messages.plainText("commands.info-invulnerable")
+                    currentHealth == null -> messages.plainText("commands.info-unknown-health")
+                    maximum == null -> String.format(Locale.ROOT, "%.1f", currentHealth)
+                    else -> String.format(Locale.ROOT, "%.1f / %.1f", currentHealth.coerceAtMost(maximum), maximum)
                 }
-                if (kind != null && health.isInvulnerable(kind)) sender.message("commands.info.invulnerable")
+                sender.message("commands.info", "type" to type, "health" to healthText)
             }
         }
     }

@@ -238,7 +238,7 @@ class CitadelCommandTest {
                 command.onCommand(player.player, TestCommand, label, arrayOf("info"))
                 assertEquals(listOf(
                     messages.plainText("commands.no-permission"), messages.plainText("commands.no-permission"),
-                    "Unknown operation", messages.plainText("commands.info.not-reinforced")
+                    "Unknown operation", messages.plainText("commands.info-not-reinforced")
                 ), player.chatMessages.plainText())
                 player.chatMessages.clear()
             }
@@ -274,8 +274,7 @@ class CitadelCommandTest {
             fixture.installer.target = fixture.block()
             fixture.place()
             val messages = PaperMessages.read(YamlConfiguration().apply {
-                set("commands.info.type", "Kind={type}")
-                set("commands.info.health", "HP={health};max={maximum}")
+                set("commands.info", "HP={health}\nKind={type}")
                 set("commands.give.success", "Recipient={player};given={given};requested={amount}")
             })
             val itemKey = assertNotNull(fixture.citadelTypes.itemKey(PaperCitadelTypes.REINFORCED))
@@ -287,7 +286,7 @@ class CitadelCommandTest {
                 arrayOf("give", "reinforced", "stranger", "3"))
 
             assertEquals(listOf(
-                "Kind=reinforced", "HP=100.0;max=100.0", "Recipient=stranger;given=3;requested=3"
+                "HP=100.0 / 100.0\nKind=reinforced", "Recipient=stranger;given=3;requested=3"
             ), fixture.installer.chatMessages.plainText())
             assertEquals(3, fixture.stranger.addedItems.single().amount)
             assertTrue(fixture.installer.actionBarMessages.isEmpty())

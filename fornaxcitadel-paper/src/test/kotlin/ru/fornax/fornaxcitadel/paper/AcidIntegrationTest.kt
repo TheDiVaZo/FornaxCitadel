@@ -7,6 +7,7 @@ import org.bukkit.block.Block
 import org.bukkit.block.data.type.Chest
 import org.bukkit.command.Command
 import org.bukkit.command.CommandSender
+import org.bukkit.configuration.file.YamlConfiguration
 import org.bukkit.entity.Player
 import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.facade.ReadableCitadelFacade
@@ -482,10 +483,22 @@ class AcidIntegrationTest {
             acid(f)
             val target = f.block(2, 64, 2)
             reinforce(f, target)
+            reinforce(f, f.block(0, 64, 2))
             f.installer.target = f.block()
             f.installer.permissions.clear()
             f.installer.permissions.add("fornaxcitadel.info")
-            val command = f.command(acid = f.acidService)
+            val language = PaperMessages.read(YamlConfiguration().apply {
+                loadFromString("""
+                    commands:
+                      acid:
+                        mature: ready
+                        info: |-
+                          {type} ({material}) / {owner} / {tier}
+                          {status} x{multiplier}
+                          available={available_targets} selected={selected_targets} max={max_targets}
+                """.trimIndent())
+            })
+            val command = f.command(messages = language, acid = f.acidService)
             val completed = f.completedActions()
             var activationAttempts = 0
             var veto = true
@@ -500,11 +513,7 @@ class AcidIntegrationTest {
             assertEquals(listOf("info"), command.onTabComplete(f.installer.player, TestCommand, "citadel", arrayOf("acid", "")))
             command.onCommand(f.installer.player, TestCommand, "citadel", arrayOf("acid", "info"))
             val messages = f.installer.chatMessages.filterIsInstance<Component>().map(PlainTextComponentSerializer.plainText()::serialize)
-            assertEquals(8, messages.size)
-            assertTrue(messages.any { "GOLD_BLOCK" in it })
-            assertTrue(messages.any { "installer" in it })
-            assertContains(messages, PaperMessages.defaults().plainText("commands.acid.info.available", "count" to "1"))
-            assertContains(messages, PaperMessages.defaults().plainText("commands.acid.info.selected", "count" to "1"))
+            assertEquals("gold (GOLD_BLOCK) / installer / 2\nready x2.0\navailable=2 selected=1 max=1", messages.single())
             assertEquals(0, activationAttempts)
             assertTrue(completed.isEmpty())
             assertEquals(0, f.vanillaBlockChanges)
