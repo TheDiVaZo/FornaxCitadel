@@ -67,7 +67,7 @@ class CoreGameplayTest {
         val fixture = Fixture()
         val clock = Clock.fixed(Instant.ofEpochMilli(1_793_204_123_456L), ZoneOffset.UTC)
         fixture.register(initializers = listOf(MaturingInitializer(clock)))
-        fixture.addon.maturation.registerDefinition(DEFAULT_KIND, MaturationDefinition(Duration.ofSeconds(1), 5.0))
+        fixture.addon.maturation.registerDefinition(DEFAULT_KIND, MaturationDefinition(Duration.ofSeconds(1)))
         fixture.load()
         var observedKind: Key? = null
         var observedHealth: Double? = null
@@ -414,7 +414,7 @@ class CoreGameplayTest {
         val clock = Clock.fixed(Instant.ofEpochMilli(Long.MAX_VALUE), ZoneOffset.UTC)
         fixture.register(maxHealth = 25.0)
         fixture.register(MATURING_KIND, initializers = listOf(MaturingInitializer(clock)))
-        fixture.addon.maturation.registerDefinition(MATURING_KIND, MaturationDefinition(Duration.ofSeconds(1), 5.0))
+        fixture.addon.maturation.registerDefinition(MATURING_KIND, MaturationDefinition(Duration.ofSeconds(1)))
         fixture.load()
         assertTrue(fixture.place())
         assertTrue(fixture.place(SECOND_POSITION, MATURING_KIND))
@@ -426,15 +426,7 @@ class CoreGameplayTest {
         assertTrue(fixture.damage(STRANGER_SOURCE, 5.0))
         assertTrue(fixture.damage(STRANGER_SOURCE, 10.0, SECOND_POSITION))
         assertEquals(20.0, fixture.health().health)
-        assertEquals(50.0, fixture.health(SECOND_POSITION).health)
-
-        assertTrue(fixture.handle(SECOND_POSITION).editComponent(Maturing::class.java) { it.startedAtMillis = 0L })
-        fixture.chunk().resetDirty()
-        assertEquals(50.0, fixture.health(SECOND_POSITION).health)
-
-        assertFalse(fixture.chunk().isDirty)
-        assertTrue(fixture.damage(STRANGER_SOURCE, 10.0, SECOND_POSITION))
-        assertEquals(40.0, fixture.health(SECOND_POSITION).health)
+        assertNull(fixture.find(SECOND_POSITION))
     }
 
     @Test
@@ -491,10 +483,10 @@ class CoreGameplayTest {
     @Test
     fun `save and reload preserve type damage and maturation without another placement`() {
         val fixture = Fixture()
-        val startedAt = Long.MAX_VALUE
+        val startedAt = 1_000L
         val clock = Clock.fixed(Instant.ofEpochMilli(startedAt), ZoneOffset.UTC)
         fixture.register(initializers = listOf(MaturingInitializer(clock)))
-        fixture.addon.maturation.registerDefinition(DEFAULT_KIND, MaturationDefinition(Duration.ofSeconds(1), 5.0))
+        fixture.addon.maturation.registerDefinition(DEFAULT_KIND, MaturationDefinition(Duration.ofSeconds(1)))
         fixture.load()
         assertTrue(fixture.place())
         assertTrue(fixture.damage(STRANGER_SOURCE, 15.0))
@@ -508,21 +500,21 @@ class CoreGameplayTest {
         assertEquals(DEFAULT_KIND, restored.getComponent(CitadelKind::class.java)?.definitionKey)
         val maturing = assertNotNull(restored.getComponent(Maturing::class.java))
         assertEquals(startedAt, maturing.startedAtMillis)
-        assertEquals(25.0, fixture.health().health)
+        assertEquals(85.0, fixture.health().health)
 
         assertFalse(fixture.chunk().isDirty)
         assertTrue(fixture.damage(STRANGER_SOURCE, 1.0))
-        assertEquals(20.0, fixture.health().health)
+        assertEquals(84.0, fixture.health().health)
 
-        assertTrue(restored.editComponent(Maturing::class.java) { it.startedAtMillis = 0L })
+        assertTrue(restored.editComponent(Maturing::class.java) { it.startedAtMillis = Long.MAX_VALUE })
         fixture.manager.unloadChunk(WORLD, 0, 0).join()
         fixture.load()
 
-        assertEquals(20.0, fixture.health().health)
+        assertEquals(84.0, fixture.health().health)
 
         assertFalse(fixture.chunk().isDirty)
         assertTrue(fixture.damage(STRANGER_SOURCE, 5.0))
-        assertEquals(15.0, fixture.health().health)
+        assertNull(fixture.find())
         assertEquals(listOf(POSITION), fixture.placements)
         assertTrue(fixture.chunk().isDirty)
     }

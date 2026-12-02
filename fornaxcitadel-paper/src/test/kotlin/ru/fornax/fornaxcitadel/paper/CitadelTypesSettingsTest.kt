@@ -7,7 +7,6 @@ import ru.fornax.fornaxcitadel.paper.config.CitadelTypesSettingsReader
 import ru.fornax.fornaxcitadel.paper.modules.placement.CitadelTypeSettings
 import ru.fornax.fornaxcitadel.paper.modules.placement.CitadelTypesSettings
 import ru.fornax.fornaxcitadel.modules.health.HealthDefinition
-import ru.fornax.fornaxcitadel.paper.modules.placement.MaturingSettings
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -39,15 +38,15 @@ class CitadelTypesSettingsTest {
             ),
             "maturing_fast" to CitadelTypeSettings(
                 Key("minecraft", "amethyst_shard"), 2,
-                health = HealthDefinition(20.0), maturing = MaturingSettings(300, 2.0)
+                health = HealthDefinition(20.0), maturingSeconds = 300
             ),
             "maturing" to CitadelTypeSettings(
                 Key("minecraft", "emerald"), 4,
-                health = HealthDefinition(40.0), maturing = MaturingSettings(600, 4.0)
+                health = HealthDefinition(40.0), maturingSeconds = 600
             ),
             "maturing_strong" to CitadelTypeSettings(
                 Key("minecraft", "netherite_ingot"), 5,
-                health = HealthDefinition(80.0), maturing = MaturingSettings(1800, 4.0)
+                health = HealthDefinition(80.0), maturingSeconds = 1800
             ),
             "invulnerable" to CitadelTypeSettings(Key("minecraft", "nether_star"), 999, HealthDefinition(null, invulnerable = true))
         ), types)
@@ -60,11 +59,11 @@ class CitadelTypesSettingsTest {
 
     @Test
     fun `configured level must be a positive integer`() {
-        val bundled = yaml("citadel-types: {reinforced: {item: iron_ingot, lvl: 2, health: {max: 20}}}")
+        val bundled = yaml("citadel-types: {reinforced: {item: iron_ingot, lvl: 2, health: 20}}")
         val invalid = listOf(0, -1, 1.5, Int.MAX_VALUE.toLong() + 1, Long.MAX_VALUE,
             Double.NaN, Double.POSITIVE_INFINITY, "2", true, emptyList<Int>(), emptyMap<String, Int>())
         for (value in invalid) {
-            val config = yaml("citadel-types: {reinforced: {item: iron_ingot, health: {max: 20}}}").apply {
+            val config = yaml("citadel-types: {reinforced: {item: iron_ingot, health: 20}}").apply {
                 set("citadel-types.reinforced.lvl", value)
             }
             for (withDefaults in listOf(false, true)) {
@@ -79,7 +78,7 @@ class CitadelTypesSettingsTest {
             }
         }
         for (lvl in listOf(1, 999, Int.MAX_VALUE)) {
-            val config = yaml("citadel-types: {custom: {item: nether_star, lvl: $lvl, damage-policy: deny}}")
+            val config = yaml("citadel-types: {custom: {item: nether_star, lvl: $lvl}}")
             assertEquals(lvl, CitadelTypesSettingsReader.read(config).types.getValue("custom").lvl)
         }
         for (lvl in listOf(0, -1)) {
@@ -90,47 +89,37 @@ class CitadelTypesSettingsTest {
     }
 
     @Test
-    fun `custom catalog separates fixed health from maturation and permits protected health`() {
+    fun `custom catalog supports fixed health maturation and invulnerability`() {
         val config = yaml("""
             citadel-types:
               copper_wall:
                 item: diamond
                 lvl: 3
-                health: {max: 35.5}
+                health: 35.5
               growing-wall:
                 item: minecraft:emerald
                 lvl: 4
-                damage-policy: allow
-                health: {max: 12}
-                maturing: {duration-seconds: 90, initial-damage-multiplier: 3}
+                health: 12
+                maturing: 90
               protected_wall:
                 item: custommaterials:wand/defender
                 lvl: 1
-                damage-policy: deny
-                health: {max: 100}
-              protected_marker:
-                item: custommaterials:protected_marker
-                lvl: 1
-                damage-policy: deny
         """)
         val types = CitadelTypesSettingsReader.read(config).types
 
-        assertEquals(setOf("copper_wall", "growing-wall", "protected_wall", "protected_marker"), types.keys)
+        assertEquals(setOf("copper_wall", "growing-wall", "protected_wall"), types.keys)
         assertEquals(
             CitadelTypeSettings(Key("minecraft", "diamond"), 3, health = HealthDefinition(35.5)),
             types["copper_wall"])
         assertEquals(
-            CitadelTypeSettings(Key("minecraft", "emerald"), 4, health = HealthDefinition(12.0), maturing = MaturingSettings(90, 3.0)),
+            CitadelTypeSettings(Key("minecraft", "emerald"), 4, health = HealthDefinition(12.0), maturingSeconds = 90),
             types["growing-wall"])
         assertEquals(
             CitadelTypeSettings(
                 Key("custommaterials", "wand/defender"), 1,
-                HealthDefinition(100.0, invulnerable = true)
+                HealthDefinition(null, invulnerable = true)
             ),
             types["protected_wall"])
-        assertEquals(
-            CitadelTypeSettings(Key("custommaterials", "protected_marker"), 1, HealthDefinition(null, invulnerable = true)),
-            types["protected_marker"])
     }
 
     @Test
@@ -140,18 +129,16 @@ class CitadelTypesSettingsTest {
               reinforced:
                 item: iron_ingot
                 lvl: 2
-                health: {max: 20}
+                health: 20
               bundled_only:
                 item: nether_star
                 lvl: 999
-                damage-policy: deny
         """)
         val custom = yaml("""
             citadel-types:
               reinforced:
                 item: diamond
                 lvl: 3
-                damage-policy: deny
         """).apply {
             setDefaults(bundled)
             options().copyDefaults(true)
@@ -167,21 +154,17 @@ class CitadelTypesSettingsTest {
         assertEquals(
             CitadelTypesSettings.DEFAULT_TYPES,
             CitadelTypesSettingsReader.read(YamlConfiguration().apply { setDefaults(bundled) }).types)
-
-        custom.set("citadel-types.reinforced.damage-policy", "allow")
-        val exception = assertFailsWith<IllegalArgumentException> { CitadelTypesSettingsReader.read(custom) }
-        assertTrue(exception.message.orEmpty().contains("citadel-types.reinforced.health"))
     }
 
     @Test
-    fun `omitted items and levels stay absent independently even with bundled defaults`() {
+    fun `omitted items levels and maturation stay absent even with bundled defaults`() {
         val config = yaml("""
             citadel-types:
-              reinforced: {health: {max: 20}}
-              heavy: {lvl: 1, health: {max: 30}}
-              simple: {item: diamond, health: {max: 40}}
+              reinforced: {health: 20}
+              heavy: {lvl: 1, health: 30}
+              simple: {item: diamond, health: 40}
         """).apply {
-            setDefaults(yaml("citadel-types: {reinforced: {item: iron_ingot, lvl: 2, health: {max: 20}}}"))
+            setDefaults(yaml("citadel-types: {reinforced: {item: iron_ingot, lvl: 2, health: 20, maturing: 100}}"))
             options().copyDefaults(true)
         }
         val types = CitadelTypesSettingsReader.read(config).types
@@ -193,28 +176,13 @@ class CitadelTypesSettingsTest {
     }
 
     @Test
-    fun `health invulnerability accepts optional HP and agrees with legacy damage policy`() {
-        val types = CitadelTypesSettingsReader.read(yaml("""
-            citadel-types:
-              modern: {health: {invulnerable: true}}
-              legacy: {damage-policy: deny}
-              protected_hp: {health: {max: 8, invulnerable: true}, damage-policy: deny}
-              damageable: {health: {max: 9, invulnerable: false}}
-        """)).types
-        assertEquals(HealthDefinition(null, invulnerable = true), types.getValue("modern").health)
-        assertEquals(types.getValue("modern"), types.getValue("legacy"))
-        assertEquals(HealthDefinition(8.0, invulnerable = true), types.getValue("protected_hp").health)
-        assertEquals(HealthDefinition(9.0), types.getValue("damageable").health)
-    }
-
-    @Test
     fun `configured item must be a valid key`() {
         val bundled = yaml("""
             citadel-types:
               reinforced:
                 item: iron_ingot
                 lvl: 2
-                health: {max: 20}
+                health: 20
         """)
         val invalidItems = listOf(
             "", " ", "DIAMOND", "Minecraft:diamond", "minecraft:DIAMOND",
@@ -222,7 +190,7 @@ class CitadelTypesSettingsTest {
             true, 42, listOf("diamond"), mapOf("name" to "diamond")
         )
         for (item in invalidItems) {
-            val config = yaml("citadel-types: {reinforced: {lvl: 2, health: {max: 20}}}").apply {
+            val config = yaml("citadel-types: {reinforced: {lvl: 2, health: 20}}").apply {
                 set("citadel-types.reinforced.item", item)
             }
             for (withDefaults in listOf(false, true)) {
@@ -245,11 +213,9 @@ class CitadelTypesSettingsTest {
               first:
                 item: diamond
                 lvl: 3
-                damage-policy: deny
               second:
                 item: minecraft:diamond
                 lvl: 3
-                damage-policy: deny
         """)
         val exception = assertFailsWith<IllegalArgumentException> { CitadelTypesSettingsReader.read(config) }
         assertTrue(exception.message.orEmpty().contains("citadel-types.first.item"), exception.message)
@@ -272,21 +238,13 @@ class CitadelTypesSettingsTest {
         val invalid = listOf(
             "citadel-types: []" to "citadel-types",
             "citadel-types: {bad: 123}" to "citadel-types.bad",
-            "citadel-types: {Uppercase: {lvl: 1, item: diamond, damage-policy: deny}}" to "citadel-types",
-            "citadel-types: {'with.dot': {lvl: 1, item: diamond, damage-policy: deny}}" to "citadel-types",
-            "citadel-types: {bad: {lvl: 1, item: diamond, damage-policy: []}}" to "citadel-types.bad.damage-policy",
-            "citadel-types: {bad: {lvl: 1, item: diamond, damage-policy: unknown}}" to "citadel-types.bad.damage-policy",
-            "citadel-types: {bad: {lvl: 1, item: diamond}}" to "citadel-types.bad.health",
-            "citadel-types: {bad: {lvl: 1, item: diamond, health: []}}" to "citadel-types.bad.health",
-            "citadel-types: {bad: {health: {invulnerable: 'true'}}}" to "citadel-types.bad.health.invulnerable",
-            "citadel-types: {bad: {health: {invulnerable: false}}}" to "citadel-types.bad.health.max",
-            "citadel-types: {bad: {damage-policy: deny, health: {invulnerable: false, max: 2}}}" to "citadel-types.bad.health.invulnerable",
-            "citadel-types: {bad: {damage-policy: allow, health: {invulnerable: true}}}" to "citadel-types.bad.health.invulnerable",
-            "citadel-types: {bad: {lvl: 1, item: diamond, health: {behavior: simple, max: 10}}}" to "citadel-types.bad.health.behavior",
-            "citadel-types: {bad: {lvl: 1, item: diamond, health: {initial: 2, mature: 10}}}" to "citadel-types.bad.health.initial",
-            "citadel-types: {bad: {lvl: 1, item: diamond, health: {max: 10}, maturing: []}}" to "citadel-types.bad.maturing",
-            "citadel-types: {bad: {lvl: 1, item: diamond, health: {max: 10}, maturing: {unknown: 1}}}" to "citadel-types.bad.maturing.unknown",
-            "citadel-types: {bad: {lvl: 1, item: diamond, damage-policy: deny, maturing: {duration-seconds: 10, initial-damage-multiplier: 2}}}" to "citadel-types.bad.maturing"
+            "citadel-types: {Uppercase: {lvl: 1, item: diamond}}" to "citadel-types",
+            "citadel-types: {'with.dot': {lvl: 1, item: diamond}}" to "citadel-types",
+            "citadel-types: {bad: {lvl: 1, item: diamond, health: 10, maturing: []}}" to "citadel-types.bad.maturing",
+            "citadel-types: {bad: {health: 10, maturing: {duration-seconds: 10, initial-damage-multiplier: 2}}}" to "citadel-types.bad.maturing",
+            "citadel-types: {bad: {item: diamond, maturing: 10}}" to "citadel-types.bad.maturing",
+            "citadel-types: {bad: {damage-policy: deny}}" to "citadel-types.bad.damage-policy",
+            "citadel-types: {bad: {health: 10, damage-policy: allow}}" to "citadel-types.bad.damage-policy"
         )
         for ((source, path) in invalid) {
             val exception = assertFailsWith<IllegalArgumentException>(source) { CitadelTypesSettingsReader.read(yaml(source)) }
@@ -303,7 +261,7 @@ class CitadelTypesSettingsTest {
                     item: diamond
                     lvl: 3
                     $field: unbreakable
-                    health: {max: 100}
+                    health: 100
             """)
             val exception = assertFailsWith<IllegalArgumentException> { CitadelTypesSettingsReader.read(config) }
             assertTrue(exception.message.orEmpty().contains("citadel-types.protected_wall.$field"), exception.message)
@@ -312,43 +270,23 @@ class CitadelTypesSettingsTest {
 
     @Test
     fun `health values are positive and duration is non-negative and representable`() {
-        val cases = listOf(
-            "max: 0" to "max",
-            "max: -1" to "max",
-            "max: .nan" to "max",
-            "max: .inf" to "max",
-            "max: '20'" to "max",
-            "max: true" to "max",
-            "" to "max"
+        val invalidHealth = listOf(
+            "0", "-1", ".nan", ".inf", "'20'", "true", "[]", "{}",
+            "{max: 10}", "{invulnerable: true}", "{max: 10, invulnerable: false}"
         )
-        for ((properties, field) in cases) {
-            val config = yaml("citadel-types: {bad: {lvl: 1, item: diamond, health: {$properties}}}")
-            val exception = assertFailsWith<IllegalArgumentException> { CitadelTypesSettingsReader.read(config) }
-            assertTrue(exception.message.orEmpty().contains("citadel-types.bad.health.$field"), exception.message)
+        for (value in invalidHealth) {
+            val config = yaml("citadel-types: {bad: {health: $value}}")
+            val exception = assertFailsWith<IllegalArgumentException>("health=$value") { CitadelTypesSettingsReader.read(config) }
+            assertTrue(exception.message.orEmpty().contains("citadel-types.bad.health"), exception.message)
         }
-        val maturingCases = listOf(
-            "initial-damage-multiplier" to 0,
-            "initial-damage-multiplier" to 0.5,
-            "initial-damage-multiplier" to Double.NaN,
-            "initial-damage-multiplier" to Double.POSITIVE_INFINITY,
-            "initial-damage-multiplier" to "4",
-            "duration-seconds" to -1,
-            "duration-seconds" to 0.5,
-            "duration-seconds" to "10",
-            "duration-seconds" to Double.POSITIVE_INFINITY,
-            "duration-seconds" to Double.NaN,
-            "duration-seconds" to Double.MAX_VALUE
-        )
-        for ((field, value) in maturingCases) {
-            val config = yaml("citadel-types: {bad: {lvl: 1, item: diamond, health: {max: 4}, maturing: {duration-seconds: 10, initial-damage-multiplier: 2}}}")
-            config.set("citadel-types.bad.maturing.$field", value)
-            val exception = assertFailsWith<IllegalArgumentException>("$field=$value") { CitadelTypesSettingsReader.read(config) }
-            assertTrue(exception.message.orEmpty().contains("citadel-types.bad.maturing.$field"), exception.message)
+        for (invalid in listOf("-1", "0.5", "'10'", "true", ".nan", ".inf", "9223372036854775808")) {
+            val config = yaml("citadel-types: {bad: {health: 4, maturing: $invalid}}")
+            val exception = assertFailsWith<IllegalArgumentException>("maturing=$invalid") { CitadelTypesSettingsReader.read(config) }
+            assertTrue(exception.message.orEmpty().contains("citadel-types.bad.maturing"), exception.message)
         }
         for (duration in listOf(0L, 1L, Long.MAX_VALUE / 1000 + 1, Long.MAX_VALUE)) {
-            val config = yaml("citadel-types: {valid: {lvl: 1, item: diamond, health: {max: 4}, maturing: {duration-seconds: $duration, initial-damage-multiplier: 2}}}")
-            assertEquals(duration, CitadelTypesSettingsReader.read(config).types.getValue("valid").maturing?.durationSeconds)
-            assertEquals(duration, MaturingSettings(duration, 1.0).durationSeconds)
+            val config = yaml("citadel-types: {valid: {health: 4, maturing: $duration}}")
+            assertEquals(duration, CitadelTypesSettingsReader.read(config).types.getValue("valid").maturingSeconds)
         }
     }
 
@@ -363,11 +301,10 @@ class CitadelTypesSettingsTest {
         }
         assertFailsWith<IllegalArgumentException> { HealthDefinition(Double.NaN) }
         assertFailsWith<IllegalArgumentException> { HealthDefinition(0.0) }
-        assertFailsWith<IllegalArgumentException> { MaturingSettings(10, 0.5) }
-        assertFailsWith<IllegalArgumentException> { MaturingSettings(-1, 2.0) }
+        assertFailsWith<IllegalArgumentException> { CitadelTypeSettings(health = HealthDefinition(10.0), maturingSeconds = -1) }
         assertFailsWith<IllegalArgumentException> {
             CitadelTypeSettings(Key("minecraft", "diamond"), 3, HealthDefinition(null, invulnerable = true),
-                maturing = MaturingSettings(10, 2.0))
+                maturingSeconds = 10)
         }
         assertFailsWith<IllegalArgumentException> {
             CitadelTypesSettings(

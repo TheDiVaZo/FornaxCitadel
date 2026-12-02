@@ -25,7 +25,6 @@ import ru.fornax.fornaxcitadel.paper.config.PaperSettingsReader
 import ru.fornax.fornaxcitadel.paper.modules.placement.CitadelTypeSettings
 import ru.fornax.fornaxcitadel.paper.modules.placement.CitadelTypesSettings
 import ru.fornax.fornaxcitadel.modules.health.HealthDefinition
-import ru.fornax.fornaxcitadel.paper.modules.placement.MaturingSettings
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -101,7 +100,7 @@ class ConfiguredCitadelTypesTest {
             fixture.place(Key("fornaxcitadel", "growing_wall"))
             val target = assertNotNull(fixture.manager.findCitadel(fixture.worldId, 1, 64, 2))
             assertTrue(target.editComponent(Health::class.java) { it.health = 24.0 })
-            assertTrue(target.editComponent(Maturing::class.java) { it.startedAtMillis = 0L })
+            assertTrue(target.editComponent(Maturing::class.java) { it.startedAtMillis = Long.MAX_VALUE })
             fixture.manager.saveAll().join()
             val saves = fixture.backend.saves
             val commands = fixture.command()
@@ -142,7 +141,6 @@ class ConfiguredCitadelTypesTest {
         val key = assertNotNull(growing.getComponent(CitadelKind::class.java)).definitionKey
         val profile = assertNotNull(fixture.coreGameplay.maturation.findDefinition(key))
         assertEquals(30L, profile.duration.seconds)
-        assertEquals(8.0, profile.initialDamageMultiplier)
         assertTrue(growing.editComponent(Maturing::class.java) { it.startedAtMillis = 0L })
         assertEquals(48.0, fixture.coreGameplay.health.maxHealth(growing))
         assertEquals(48.0, growing.getComponent(Health::class.java)?.health)
@@ -195,8 +193,15 @@ class ConfiguredCitadelTypesTest {
     }
 
     @Test
-    fun `a custom unbreakable identifier requires admin installation and retains its damage policy`() {
-        val fixture = PaperTestFixture(citadelSettings = CUSTOM_TYPES)
+    fun `a configured type without health requires admin installation and resists damage`() {
+        val config = YamlConfiguration().apply {
+            loadFromString("""
+                citadel-types:
+                  sanctuary: {item: nether_star, lvl: 999}
+                  clay_guard: {item: clay_ball, health: 13}
+            """.trimIndent())
+        }
+        val fixture = PaperTestFixture(citadelSettings = PaperSettingsReader.read(config).citadelTypes)
         val sanctuary = Key("fornaxcitadel", "sanctuary")
         assertTrue(fixture.coreGameplay.health.isInvulnerable(sanctuary))
         assertFalse(fixture.coreGameplay.health.isInvulnerable(Key("fornaxcitadel", "clay_guard")))
@@ -228,8 +233,7 @@ class ConfiguredCitadelTypesTest {
                   diamond_wall:
                     item: diamond
                     lvl: 3
-                    health:
-                      max: 37.0
+                    health: 37.0
             """.trimIndent())
         }
         val fixture = PaperTestFixture(citadelSettings = PaperSettingsReader.read(config).citadelTypes)
@@ -257,8 +261,7 @@ class ConfiguredCitadelTypesTest {
                   steel_guard:
                     item: thirdparty:steel_plate
                     lvl: 1
-                    health:
-                      max: 29.0
+                    health: 29.0
             """.trimIndent())
         }
         val fixture = PaperTestFixture(citadelSettings = PaperSettingsReader.read(config).citadelTypes)
@@ -329,7 +332,7 @@ class ConfiguredCitadelTypesTest {
                   steel_guard:
                     item: thirdparty:steel_plate
                     lvl: 1
-                    health: {max: 29.0}
+                    health: 29.0
             """.trimIndent())
         }
         val fixture = PaperTestFixture(citadelSettings = PaperSettingsReader.read(config).citadelTypes)
@@ -375,7 +378,7 @@ class ConfiguredCitadelTypesTest {
                 ),
                 "growing_wall" to CitadelTypeSettings(
                     Key("minecraft", "emerald"), 4,
-                    health = HealthDefinition(48.0), maturing = MaturingSettings(30, 8.0)
+                    health = HealthDefinition(48.0), maturingSeconds = 30
                 ),
                 "sanctuary" to CitadelTypeSettings(Key("minecraft", "nether_star"), 999, HealthDefinition(null, invulnerable = true))
             )

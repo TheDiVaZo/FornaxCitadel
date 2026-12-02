@@ -60,7 +60,7 @@ class PaperExplosionListenerTest {
     }
 
     @Test
-    fun `entity and block explosion damage receive maturation exactly once in core`() {
+    fun `entity and block explosions destroy fresh reinforcements below their mature strength`() {
         for (entityExplosion in listOf(true, false)) {
             PaperTestFixture(explosionPowers = ExplosionPowerSettings(
                 defaultEntityPower = 0.5f, defaultBlockPower = 0.5f, blockPowers = emptyMap()
@@ -80,8 +80,7 @@ class PaperExplosionListenerTest {
                 }
 
                 assertEquals(listOf(5.0), sourceDamage)
-                assertEquals(20.0, fixture.health())
-                assertEquals(40.0, fixture.coreGameplay.health.maxHealth(target))
+                assertNull(fixture.citadels.findProtecting(fixture.position))
                 assertEquals(0, fixture.vanillaBlockChanges)
             }
         }

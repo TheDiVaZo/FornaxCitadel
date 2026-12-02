@@ -38,7 +38,7 @@ class HealthServiceTest {
         val fixture = HealthFixture(createInitial = false)
         fixture.actions.validateDamage(Any::class.java, fixture.citadels, mode = DamageAction.Mode.DESTROY)
         val health = Health(40.0)
-        val citadel = fixture.create(health = health, startedAtMillis = 1_000L, initialDamageMultiplier = 4.0)
+        val citadel = fixture.create(health = health, startedAtMillis = 1_000L)
         fixture.actions.validateDamage(Any::class.java, fixture.citadels, HealthFixture.TYPE) { _, _ -> false }
         fixture.service.registerModifier(DamageModifier { _, _, _ -> error("DESTROY must bypass modifiers") })
 
@@ -50,12 +50,13 @@ class HealthServiceTest {
     }
 
     @Test
-    fun `external actions and direct damage apply maturation exactly once and keep their contexts`() {
+    fun `external actions and direct damage pass the original amount and source to modifiers`() {
         val fixture = HealthFixture(createInitial = false, clock = MutableHealthClock(1_500L))
         val externalHealth = Health(40.0)
         val directHealth = Health(40.0)
-        val external = fixture.create(health = externalHealth, startedAtMillis = 1_000L, initialDamageMultiplier = 4.0)
-        val direct = fixture.create(1, directHealth, startedAtMillis = 1_000L, initialDamageMultiplier = 4.0)
+        fixture.service.registerDefinition(HealthFixture.TYPE, HealthDefinition(40.0))
+        val external = fixture.create(health = externalHealth, startedAtMillis = 1_000L)
+        val direct = fixture.create(1, directHealth, startedAtMillis = 1_000L)
         val context = NamedSource(Key("otherplugin", "damage"), UUID(10L, 20L))
         val observed = mutableListOf<Pair<Any, Double>>()
         fixture.service.registerModifier(DamageModifier { actualContext, _, amount ->
@@ -66,14 +67,14 @@ class HealthServiceTest {
 
         assertTrue(fixture.execute(DamageAction(external.position, 5.0), context))
         assertTrue(fixture.service.damage(direct, 5.0))
-        assertEquals(32.0, externalHealth.health)
-        assertEquals(32.0, directHealth.health)
+        assertEquals(35.0, externalHealth.health)
+        assertEquals(35.0, directHealth.health)
 
-        assertEquals(listOf(context to 8.0, SystemSource to 8.0), observed)
+        assertEquals(listOf(context to 5.0, SystemSource to 5.0), observed)
 
         assertTrue(fixture.service.damage(direct, 5.0, context))
-        assertEquals(24.0, directHealth.health)
-        assertEquals(context to 8.0, observed.last())
+        assertEquals(30.0, directHealth.health)
+        assertEquals(context to 5.0, observed.last())
     }
 
     @Test
@@ -226,7 +227,7 @@ class HealthServiceTest {
     fun `advancing time and reading components never changes stored health or dirties the chunk`() {
         val fixture = HealthFixture(createInitial = false)
         val health = Health(15.0)
-        val citadel = fixture.create(health = health, startedAtMillis = 1_000L, initialDamageMultiplier = 4.0)
+        val citadel = fixture.create(health = health, startedAtMillis = 1_000L)
         fixture.chunk.resetDirty()
 
         for (now in listOf(1_000L, 1_500L, 2_000L, 100_000L)) {

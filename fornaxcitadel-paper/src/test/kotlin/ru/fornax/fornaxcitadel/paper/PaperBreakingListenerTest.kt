@@ -22,13 +22,15 @@ import kotlin.test.assertTrue
 
 class PaperBreakingListenerTest {
     @Test
-    fun `player modifiers precede one maturation multiplier and reload preserves fixed health`() {
+    fun `player hits consume available health and previous damage survives a chunk reload`() {
         PaperTestFixture().use { fixture ->
             fixture.place(PaperCitadelTypes.MATURING)
             val target = assertNotNull(fixture.manager.findCitadel(fixture.worldId, 1, 64, 2))
-            assertTrue(target.editComponent(Maturing::class.java) { it.startedAtMillis = Long.MAX_VALUE })
+            // Half of the ten-minute maturation gives the block 20 of its 40 HP.
+            val startedAt = System.currentTimeMillis() - 300_000L
+            assertTrue(target.editComponent(Maturing::class.java) { it.startedAtMillis = startedAt })
             var modifierCalls = 0
-            fixture.playerDamage.register(PlayerDamageModifier { _, _, current -> modifierCalls++; current * 2.0 })
+            fixture.playerDamage.register(PlayerDamageModifier { _, _, current -> modifierCalls++; current * 8.0 })
             val sourceDamage = mutableListOf<Double>()
             fixture.actions.rule(DamageAction::class.java) { _, action ->
                 sourceDamage.add(action.damage)
@@ -39,21 +41,21 @@ class PaperBreakingListenerTest {
 
             assertEquals(32.0, fixture.health())
             assertEquals(40.0, fixture.coreGameplay.health.maxHealth(target))
-            assertEquals(listOf(2.0), sourceDamage)
+            assertEquals(listOf(8.0), sourceDamage)
             assertEquals(1, modifierCalls)
             fixture.manager.unloadChunk(fixture.worldId, 0, 0).join()
             fixture.manager.loadChunk(fixture.worldId, 0, 0).join()
             val restored = assertNotNull(fixture.manager.findCitadel(fixture.worldId, 1, 64, 2))
             val maturing = assertNotNull(restored.getComponent(Maturing::class.java))
-            assertEquals(Long.MAX_VALUE, maturing.startedAtMillis)
+            assertEquals(startedAt, maturing.startedAtMillis)
             assertEquals(32.0, fixture.health())
 
             dispatch(fixture.breakingListener, BlockBreakEvent(fixture.block(), fixture.stranger.player), fixture.plugin)
             assertEquals(24.0, fixture.health())
-            assertTrue(restored.editComponent(Maturing::class.java) { it.startedAtMillis = 0L })
             dispatch(fixture.breakingListener, BlockBreakEvent(fixture.block(), fixture.stranger.player), fixture.plugin)
-            assertEquals(22.0, fixture.health())
-            assertEquals(listOf(2.0, 2.0, 2.0), sourceDamage)
+            assertNull(fixture.citadels.findProtecting(fixture.position))
+            assertEquals(Material.AIR, fixture.block().type)
+            assertEquals(listOf(8.0, 8.0, 8.0), sourceDamage)
             assertEquals(3, modifierCalls)
         }
     }

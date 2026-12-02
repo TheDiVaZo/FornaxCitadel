@@ -78,7 +78,7 @@ class LazyHealthTest {
     @Test
     fun `stored citadel without health takes its first modified damage once and persists the result`() {
         val f = HealthFixture(createInitial = false, clock = MutableHealthClock(1_500L))
-        f.create(startedAtMillis = 1_000L, initialDamageMultiplier = 4.0)
+        f.create(startedAtMillis = 1_000L)
         val mapper = ChunkCordSnapshotMapper(f.types)
         val saved = mapper.snapshot(f.chunk).toByteArray()
         f.service.registerDefinition(HealthFixture.TYPE, HealthDefinition(100.0))
@@ -95,17 +95,17 @@ class LazyHealthTest {
         }
         var handled = 0
         f.onSuccess = {
-            assertEquals(84.0, restored.getComponent(Health::class.java)?.health)
+            assertEquals(90.0, restored.getComponent(Health::class.java)?.health)
             handled++
         }
         assertTrue(f.execute(DamageAction(restored.position, 5.0)))
-        assertEquals(listOf(8.0), amounts)
+        assertEquals(listOf(5.0), amounts)
         assertEquals(1, handled)
         assertEquals(1_000L, restored.getComponent(Maturing::class.java)?.startedAtMillis)
         val after = mapper.snapshot(f.chunk).toByteArray()
         f.storage.chunk = mapper.restore(ChunkCordSnapshot.fromByteArray(after))
-        assertEquals(84.0, f.service.currentHealth(f.citadel))
-        assertEquals(84.0, f.citadel.getComponent(Health::class.java)?.health)
+        assertEquals(90.0, f.service.currentHealth(f.citadel))
+        assertEquals(90.0, f.citadel.getComponent(Health::class.java)?.health)
         assertFalse(f.chunk.isDirty)
     }
 

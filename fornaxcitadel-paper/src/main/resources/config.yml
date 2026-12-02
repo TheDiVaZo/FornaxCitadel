@@ -89,61 +89,49 @@ explosions:
 # Upgrades require levels on both types and a strictly higher destination level.
 # item is optional and enables placement by item, repair and reinforcement refunds.
 # Types without an item can still be placed by command.
-# health.invulnerable defaults to false. A true value blocks ordinary damage from every source
-# and permits omitting health.max. The legacy damage-policy field also accepts allow or deny.
+# health sets maximum HP and must be a positive, finite number.
+# Omit health to make the type immune to ordinary damage from all sources.
+# A type with maturing requires a numeric health value.
 # Acid, authorized creative destruction and administrative removal can remove invulnerable types.
-# health.max is read from current settings; only actual HP is stored in a citadel.
+# The maximum comes from current settings. Only actual HP is stored in a citadel.
 # Reducing max keeps saved HP: saved 80 with max 50 displays 50/50; taking 1 damage saves 49.
-# Increasing max does not heal. Maturing amplifies ordinary damage from every source.
-# Only placement time is stored; current maturation settings apply to existing citadels too.
-# Missing maturing or duration-seconds: 0 means instant maturity, including acid blocks.
-# Duration is a non-negative whole number of seconds. Changes take effect after restart.
+# Increasing the maximum preserves saved HP.
+# maturing sets the time in whole seconds for an undamaged block to reach full strength.
+# On a hit, available HP = maximum HP times maturation progress minus damage already taken.
+# Omit maturing or set it to 0 for instant maturity, including acid blocks.
+# Current settings apply to existing reinforcements after restart.
 citadel-types:
   reinforced_light:
     item: minecraft:copper_ingot
     lvl: 1
-    health:
-      max: 10.0
+    health: 10.0
   reinforced:
     item: minecraft:iron_ingot
     lvl: 2
-    health:
-      max: 20.0
+    health: 20.0
   reinforced_heavy:
     item: minecraft:diamond
     lvl: 3
-    health:
-      max: 30.0
+    health: 30.0
   maturing_fast:
     item: minecraft:amethyst_shard
     lvl: 2
-    health:
-      max: 20.0
-    maturing:
-      duration-seconds: 300
-      initial-damage-multiplier: 2.0
+    health: 20.0
+    maturing: 300
   maturing:
     item: minecraft:emerald
     lvl: 4
-    health:
-      max: 40.0
-    maturing:
-      duration-seconds: 600
-      initial-damage-multiplier: 4.0
+    health: 40.0
+    maturing: 600
   maturing_strong:
     item: minecraft:netherite_ingot
     lvl: 5
-    health:
-      max: 80.0
-    maturing:
-      duration-seconds: 1800
-      initial-damage-multiplier: 4.0
+    health: 80.0
+    maturing: 1800
   invulnerable:
     item: minecraft:nether_star
     lvl: 999
-    # Invulnerable types require administrator permission to install.
-    health:
-      invulnerable: true
+    # Omitting health makes this type invulnerable. Placement requires administrator permission.
 
 placement:
   # Solid blocks only; pistons and piston parts are always rejected.

@@ -39,7 +39,7 @@ class MaturationService @JvmOverloads constructor(
         return true
     }
 
-    internal fun definition(citadel: ReadableHandle): MaturationDefinition? {
+    private fun definition(citadel: ReadableHandle): MaturationDefinition? {
         val key = citadel.getComponent(CitadelKind::class.java)?.definitionKey
         return definitions[key] ?: run {
             if (warnedKeys.add(key)) logger.warning(
@@ -50,12 +50,8 @@ class MaturationService @JvmOverloads constructor(
     }
 
     fun progress(citadel: ReadableHandle): Double {
-        if (citadel.getComponent(Maturing::class.java) == null) return 1.0
-        return progress(citadel, definition(citadel) ?: return 1.0)
-    }
-
-    internal fun progress(citadel: ReadableHandle, definition: MaturationDefinition): Double {
         val maturing = citadel.getComponent(Maturing::class.java) ?: return 1.0
+        val definition = definition(citadel) ?: return 1.0
         if (definition.duration.isZero) return 1.0
         // Converting seconds/nanos separately avoids Duration.toMillis()/toNanos() overflow.
         var duration = definition.duration.seconds.toDouble() * 1000.0 + definition.duration.nano / 1_000_000.0

@@ -20,7 +20,6 @@ import ru.fornax.fornaxcitadel.modules.health.HealthService
 import ru.fornax.fornaxcitadel.modules.health.HealthService.DamageResult
 import ru.fornax.fornaxcitadel.modules.health.MaturationService
 import ru.fornax.fornaxcitadel.modules.health.Maturing
-import ru.fornax.fornaxcitadel.modules.health.MaturingDamageModifier
 import ru.fornax.fornaxcitadel.modules.place.PlaceAction
 import ru.fornax.fornaxcitadel.modules.place.PlaceExecutor
 import ru.fornax.fornaxcitadel.modules.place.PlaceService
@@ -38,8 +37,8 @@ class CoreGameplay @JvmOverloads constructor(
 
     val place = PlaceService(definitions, citadelFacade, canReinforce)
     val remove = RemoveService(citadelFacade)
-    val health = HealthService(citadelFacade)
     val maturation = MaturationService()
+    val health = HealthService(citadelFacade, maturation)
     val healthFacade = HealthFacade(health)
     val maturationFacade = MaturationFacade(maturation)
 
@@ -48,7 +47,6 @@ class CoreGameplay @JvmOverloads constructor(
         citadelFacade.registerComponent(CitadelOwner.KEY, CitadelOwner::class.java)
         citadelFacade.registerComponent(Health.KEY, Health::class.java)
         citadelFacade.registerComponent(Maturing.KEY, Maturing::class.java)
-        health.registerFirstModifier(MaturingDamageModifier(maturation))
     }
 
     /** Installs the core executors for one source type. */

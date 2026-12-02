@@ -1,6 +1,5 @@
 package ru.fornax.fornaxcitadel.modules.health
 
-import ru.fornax.fornaxcitadel.core.systems.dispatcher.SystemSource
 import ru.fornax.fornaxcitadel.core.citadel.CitadelKind
 import ru.fornax.fornaxcitadel.core.facade.MaturationFacade
 import ru.fornax.fornaxcitadel.core.facade.ReadableHandle
@@ -23,15 +22,19 @@ class MaturationServiceTest {
         val citadel = fixture.create(health = Health(100.0))
         citadel.putComponent(Maturing::class.java, Maturing(1_000L))
         val maturation = MaturationFacade(fixture.maturation)
-        val profile = MaturationDefinition(Duration.ofSeconds(1), 4.0)
+        val profile = MaturationDefinition(Duration.ofSeconds(1))
+        fixture.service.registerDefinition(HealthFixture.TYPE, HealthDefinition(100.0))
         maturation.registerDefinition(HealthFixture.TYPE, profile)
         assertSame(profile, maturation.findDefinition(HealthFixture.TYPE))
         maturation.registerMultiplier { 2.0 }
         fixture.clock.timeMillis = 2_000L
         assertEquals(0.5, maturation.progress(citadel))
         assertFalse(maturation.isMature(citadel))
-        fixture.service.damage(citadel, 10.0)
-        assertEquals(84.0, citadel.getComponent(Health::class.java)?.health)
+        assertTrue(fixture.service.damage(citadel, 10.0))
+        assertEquals(90.0, citadel.getComponent(Health::class.java)?.health)
+        val sameAge = fixture.create(1, startedAtMillis = 1_000L)
+        assertTrue(fixture.service.damage(sameAge, 50.0))
+        assertFalse(sameAge.isCurrent)
         fixture.clock.timeMillis = 2_999L
         assertFalse(maturation.isMature(citadel))
         fixture.clock.timeMillis = 3_000L
@@ -82,65 +85,59 @@ class MaturationServiceTest {
     @Test
     fun `only the registered profile instance can be registered again`() {
         val fixture = HealthFixture(createInitial = false)
-        val citadel = fixture.create(startedAtMillis = 1_000L, initialDamageMultiplier = 4.0)
+        val citadel = fixture.create(startedAtMillis = 1_000L)
         fixture.clock.timeMillis = 1_500L
         fixture.chunk.resetDirty()
         val key = HealthFixture.TYPE
         val maturation = MaturationFacade(fixture.maturation)
-        val modifier = MaturingDamageModifier(fixture.maturation)
         val first = assertNotNull(maturation.findDefinition(key))
         maturation.registerDefinition(key, first)
 
-        for (conflict in listOf(first.copy(), MaturationDefinition(Duration.ofSeconds(5), 2.0))) {
+        for (conflict in listOf(first.copy(), MaturationDefinition(Duration.ofSeconds(5)))) {
             val error = assertFailsWith<IllegalArgumentException> { maturation.registerDefinition(key, conflict) }
             assertContains(error.message.orEmpty(), key.asString())
             assertSame(first, maturation.findDefinition(key))
             assertEquals(0.5, maturation.progress(citadel))
-            assertEquals(8.0, modifier.getDamage(SystemSource, citadel, 5.0))
         }
         assertFalse(fixture.chunk.isDirty)
     }
 
     @Test
-    fun `current kind selects the profile and profile replacement updates progress and damage`() {
+    fun `current kind selects the profile and profile replacement updates progress`() {
         val fixture = HealthFixture(createInitial = false)
-        val citadel = fixture.create(startedAtMillis = 1_000L, initialDamageMultiplier = 4.0)
+        val citadel = fixture.create(startedAtMillis = 1_000L)
         val service = fixture.maturation
-        val modifier = MaturingDamageModifier(service)
         fixture.clock.timeMillis = 2_000L
         assertTrue(service.isMature(citadel))
 
         assertTrue(service.unregisterDefinition(HealthFixture.TYPE))
-        service.registerDefinition(HealthFixture.TYPE, MaturationDefinition(Duration.ofSeconds(2), 5.0))
+        service.registerDefinition(HealthFixture.TYPE, MaturationDefinition(Duration.ofSeconds(2)))
         fixture.chunk.resetDirty()
         assertEquals(0.5, service.progress(citadel))
-        assertEquals(10.0, modifier.getDamage(SystemSource, citadel, 6.0))
         assertEquals(1_000L, citadel.getComponent(Maturing::class.java)?.startedAtMillis)
         assertFalse(fixture.chunk.isDirty)
 
         val other = Key("test", "other")
-        service.registerDefinition(other, MaturationDefinition(Duration.ofSeconds(4), 2.0))
+        service.registerDefinition(other, MaturationDefinition(Duration.ofSeconds(4)))
         citadel.editComponent(CitadelKind::class.java) { it.definitionKey = other }
         assertEquals(0.25, service.progress(citadel))
-        assertEquals(8.0, modifier.getDamage(SystemSource, citadel, 5.0))
     }
 
     @Test
     fun `restored start time and kind use the new service definitions`() {
         val fixture = HealthFixture(createInitial = false)
-        fixture.create(startedAtMillis = 1_000L, initialDamageMultiplier = 4.0)
+        fixture.create(startedAtMillis = 1_000L)
         val mapper = ChunkCordSnapshotMapper(fixture.types)
         val bytes = mapper.snapshot(fixture.chunk).toByteArray()
         fixture.storage.chunk = mapper.restore(ChunkCordSnapshot.fromByteArray(bytes))
         fixture.clock.timeMillis = 2_000L
 
         val service = MaturationService(fixture.clock)
-        service.registerDefinition(HealthFixture.TYPE, MaturationDefinition(Duration.ofSeconds(4), 5.0))
+        service.registerDefinition(HealthFixture.TYPE, MaturationDefinition(Duration.ofSeconds(4)))
         val restored = fixture.citadel
         assertEquals(HealthFixture.TYPE, restored.getComponent(CitadelKind::class.java)?.definitionKey)
         assertEquals(1_000L, restored.getComponent(Maturing::class.java)?.startedAtMillis)
         assertEquals(0.25, service.progress(restored))
-        assertEquals(10.0, MaturingDamageModifier(service).getDamage(SystemSource, restored, 4.0))
         assertFalse(fixture.chunk.isDirty)
     }
 
@@ -176,7 +173,6 @@ class MaturationServiceTest {
         }
         val service = MaturationService(fixture.clock, logger)
         repeat(3) { assertTrue(service.isMature(fixture.citadel)) }
-        assertEquals(5.0, MaturingDamageModifier(service).getDamage(SystemSource, fixture.citadel, 5.0))
         assertEquals(1, records.size)
         assertEquals(Level.WARNING, records.single().level)
         assertTrue(records.single().message.contains(HealthFixture.TYPE.toString()))

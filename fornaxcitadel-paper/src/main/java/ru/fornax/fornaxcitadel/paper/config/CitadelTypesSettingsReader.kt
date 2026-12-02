@@ -5,8 +5,6 @@ import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.modules.health.HealthDefinition
 import ru.fornax.fornaxcitadel.paper.modules.placement.CitadelTypeSettings
 import ru.fornax.fornaxcitadel.paper.modules.placement.CitadelTypesSettings
-import ru.fornax.fornaxcitadel.paper.modules.placement.MaturingSettings
-import java.util.Locale
 
 object CitadelTypesSettingsReader {
     fun read(config: ConfigurationSection): CitadelTypesSettings {
@@ -21,21 +19,15 @@ object CitadelTypesSettingsReader {
 
     private fun readType(value: Any?, path: String): CitadelTypeSettings {
         val values = readLocalMapping(value, path)
-        val unknown = values.keys.firstOrNull { it !in setOf("item", "lvl", "damage-policy", "health", "maturing") }
+        val unknown = values.keys.firstOrNull { it !in setOf("item", "lvl", "health", "maturing") }
         require(unknown == null) { "Unknown configuration field $path.$unknown" }
         val item = values["item"]?.let { readItem(it, "$path.item") }
         val lvl = values["lvl"]?.let { readLevel(it, "$path.lvl") }
-        val legacyPolicy = if ("damage-policy" in values) {
-            when ((values["damage-policy"] as? String)?.lowercase(Locale.ROOT)) {
-                "allow" -> false
-                "deny" -> true
-                else -> throw IllegalArgumentException("$path.damage-policy must be allow or deny")
-            }
-        } else null
-        val health = readHealth(values["health"], "$path.health", legacyPolicy)
-        val maturing = if (values.containsKey("maturing")) readMaturing(values["maturing"], "$path.maturing") else null
-        require(maturing == null || health.maxHealth != null) { "$path.maturing requires $path.health.max" }
-        return CitadelTypeSettings(item, lvl, health, maturing)
+        val maximum = if ("health" in values) readPositive(values["health"], "$path.health") else null
+        val health = HealthDefinition(maximum, invulnerable = maximum == null)
+        val maturingSeconds = if ("maturing" in values) readDuration(values["maturing"], "$path.maturing") else null
+        require(maturingSeconds == null || maximum != null) { "$path.maturing requires maximum HP in $path.health" }
+        return CitadelTypeSettings(item, lvl, health, maturingSeconds)
     }
 
     private fun readItem(value: Any?, path: String): Key {
@@ -64,30 +56,6 @@ object CitadelTypesSettingsReader {
         }
         require(lvl > 0) { message }
         return lvl
-    }
-
-    private fun readHealth(value: Any?, path: String, legacyPolicy: Boolean?): HealthDefinition {
-        val values = if (value == null) emptyMap() else readLocalMapping(value, path)
-        val unknown = values.keys.firstOrNull { it != "max" && it != "invulnerable" }
-        require(unknown == null) { "Unknown configuration field $path.$unknown" }
-        val invulnerable = if ("invulnerable" in values) {
-            val configured = values["invulnerable"]
-            require(configured is Boolean) { "$path.invulnerable must be a boolean" }
-            require(legacyPolicy == null || legacyPolicy == configured) { "$path.invulnerable conflicts with damage-policy" }
-            configured
-        } else legacyPolicy ?: false
-        val maximum = values["max"]?.let { readPositive(it, "$path.max") }
-        require(invulnerable || maximum != null) { "$path.max is required for a damageable citadel" }
-        return HealthDefinition(maximum, invulnerable)
-    }
-
-    private fun readMaturing(value: Any?, path: String): MaturingSettings {
-        val values = readLocalMapping(value, path)
-        val unknown = values.keys.firstOrNull { it !in setOf("duration-seconds", "initial-damage-multiplier") }
-        require(unknown == null) { "Unknown configuration field $path.$unknown" }
-        val multiplier = readPositive(values["initial-damage-multiplier"], "$path.initial-damage-multiplier")
-        require(multiplier >= 1.0) { "$path.initial-damage-multiplier must be at least 1" }
-        return MaturingSettings(readDuration(values["duration-seconds"], "$path.duration-seconds"), multiplier)
     }
 
     private fun readPositive(value: Any?, path: String): Double {

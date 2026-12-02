@@ -277,7 +277,7 @@ class LiveCitadelSettingsTest {
 
     private fun savedWithoutHealth(): ChunkCordSnapshot {
         val prior = CitadelTypesSettings(original.types + ("reinforced" to original.types.getValue("reinforced")
-            .copy(health = HealthDefinition(null, invulnerable = true), maturing = null)))
+            .copy(health = HealthDefinition(null, invulnerable = true), maturingSeconds = null)))
         return PaperTestFixture(citadelSettings = prior).use { f ->
             f.installer.permissions.add("fornaxcitadel.admin")
             f.place()

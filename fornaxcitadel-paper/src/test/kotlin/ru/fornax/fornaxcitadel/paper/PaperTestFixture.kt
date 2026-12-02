@@ -75,7 +75,6 @@ import ru.fornax.fornaxcitadel.paper.modules.explosion.ExplosionPowerSettings
 import ru.fornax.fornaxcitadel.paper.modules.placement.CitadelTypeSettings
 import ru.fornax.fornaxcitadel.paper.modules.placement.CitadelTypesSettings
 import ru.fornax.fornaxcitadel.paper.modules.placement.register
-import ru.fornax.fornaxcitadel.paper.modules.placement.MaturingSettings
 import ru.fornax.fornaxcitadel.paper.modules.resolver.MaterialPlacementService
 import ru.fornax.fornaxcitadel.paper.modules.repair.PaperRepairService
 import ru.fornax.fornaxcitadel.paper.modules.upgrade.PaperUpgradeService
@@ -115,7 +114,7 @@ internal class PaperTestFixture(
             ),
             "maturing" to CitadelTypeSettings(
                 Key("minecraft", "emerald"), 4,
-                health = HealthDefinition(40.0), maturing = MaturingSettings(600, 4.0)
+                health = HealthDefinition(40.0), maturingSeconds = 600
             ),
             "invulnerable" to CitadelTypeSettings(
                 Key("minecraft", "nether_star"), 999,

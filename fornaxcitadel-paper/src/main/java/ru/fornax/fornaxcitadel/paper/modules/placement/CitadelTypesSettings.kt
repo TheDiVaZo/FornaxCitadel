@@ -25,11 +25,11 @@ data class CitadelTypesSettings(val types: Map<String, CitadelTypeSettings> = DE
             "reinforced_heavy" to CitadelTypeSettings(Key("minecraft", "diamond"), lvl = 3,
                 health = HealthDefinition(30.0)),
             "maturing_fast" to CitadelTypeSettings(Key("minecraft", "amethyst_shard"), lvl = 2,
-                health = HealthDefinition(20.0), maturing = MaturingSettings(300, 2.0)),
+                health = HealthDefinition(20.0), maturingSeconds = 300),
             "maturing" to CitadelTypeSettings(Key("minecraft", "emerald"), lvl = 4,
-                health = HealthDefinition(40.0), maturing = MaturingSettings(600, 4.0)),
+                health = HealthDefinition(40.0), maturingSeconds = 600),
             "maturing_strong" to CitadelTypeSettings(Key("minecraft", "netherite_ingot"), lvl = 5,
-                health = HealthDefinition(80.0), maturing = MaturingSettings(1800, 4.0)),
+                health = HealthDefinition(80.0), maturingSeconds = 1800),
             "invulnerable" to CitadelTypeSettings(Key("minecraft", "nether_star"), lvl = 999,
                 health = HealthDefinition(maxHealth = null, invulnerable = true))
         )
@@ -47,22 +47,14 @@ data class CitadelTypeSettings(
     val item: Key? = null,
     val lvl: Int? = null,
     val health: HealthDefinition,
-    val maturing: MaturingSettings? = null
+    val maturingSeconds: Long? = null
 ) {
     init {
         require(lvl == null || lvl > 0) { "Citadel type lvl must be positive" }
         require(item == null || (item.namespace.isNotEmpty() && item.key.isNotEmpty())) {
             "Citadel type item must contain both namespace and value"
         }
-        require(maturing == null || health.maxHealth != null) { "Maturing settings require health.max" }
-    }
-}
-
-data class MaturingSettings(val durationSeconds: Long, val initialDamageMultiplier: Double) {
-    init {
-        require(durationSeconds >= 0) { "maturing.duration-seconds must be non-negative" }
-        require(initialDamageMultiplier.isFinite() && initialDamageMultiplier >= 1.0) {
-            "maturing.initial-damage-multiplier must be finite and at least 1"
-        }
+        require(maturingSeconds == null || maturingSeconds >= 0) { "maturing must be non-negative" }
+        require(maturingSeconds == null || health.maxHealth != null) { "Maturing settings require maximum HP" }
     }
 }

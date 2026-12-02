@@ -22,6 +22,7 @@ import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.modules.health.DamageAction
 import ru.fornax.fornaxcitadel.modules.health.DamageModifier
 import ru.fornax.fornaxcitadel.modules.health.Health
+import ru.fornax.fornaxcitadel.modules.health.HealthDefinition
 import ru.fornax.fornaxcitadel.modules.health.Maturing
 import ru.fornax.fornaxcitadel.modules.health.MaturingInitializer
 import ru.fornax.fornaxcitadel.modules.health.MaturationDefinition
@@ -34,6 +35,7 @@ import java.time.ZoneOffset
 import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -129,22 +131,28 @@ class ServiceLifecycleTest {
     }
 
     @Test
-    fun `maturation precedes external damage modifiers from addon construction`() {
+    fun `external modifiers can prevent lethal damage to a newly placed citadel`() {
         val fixture = RootFixture()
         fixture.load()
         val health = fixture.addon.health
+        health.registerDefinition(TYPE, HealthDefinition(100.0))
         val citadel = assertNotNull(fixture.citadels.createCitadel(POSITION) { draft ->
             draft.addComponent(CitadelKind::class.java, CitadelKind(TYPE))
             draft.addComponent(Health::class.java, Health(100.0))
             draft.addComponent(Maturing::class.java, Maturing(Long.MAX_VALUE))
         })
         val seen = mutableListOf<Double>()
-        health.registerModifier(DamageModifier { _, _, damage ->
+        val shield = DamageModifier { _, _, damage ->
             seen.add(damage)
-            damage
-        })
+            0.0
+        }
+        health.registerModifier(shield)
+        assertFalse(health.damage(citadel, 2.0))
+        assertTrue(citadel.isCurrent)
+        assertEquals(listOf(2.0), seen)
+        health.unregisterModifier(shield)
         assertTrue(health.damage(citadel, 2.0))
-        assertEquals(listOf(4.0), seen)
+        assertFalse(citadel.isCurrent)
     }
 
     private class RootFixture {
@@ -157,7 +165,7 @@ class ServiceLifecycleTest {
         init {
             addon.registerSystemActions(actions)
             actions.registerHandler(SystemSource::class.java, Key("test", "damage"), DamageAction::class.java) { _, _ -> Result.GRANT }
-            addon.maturation.registerDefinition(TYPE, MaturationDefinition(Duration.ofSeconds(10), 2.0))
+            addon.maturation.registerDefinition(TYPE, MaturationDefinition(Duration.ofSeconds(10)))
         }
 
         fun execute(action: Action) = actions.execute(SystemSource::class.java, SystemSource, action)

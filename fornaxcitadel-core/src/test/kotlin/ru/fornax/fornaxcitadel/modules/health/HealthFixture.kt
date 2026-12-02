@@ -36,7 +36,7 @@ internal class HealthFixture(
     val manager = CitadelManager(storage, types)
     val citadels = CitadelFacade(manager, ExactPositionResolver)
     val maturation = MaturationService(clock)
-    val service = HealthService(citadels)
+    val service = HealthService(citadels, maturation)
     val health = HealthFacade(service)
     var onSuccess: (Action) -> Unit = {}
     val actions = ActionFacade { _, action -> onSuccess(action) }
@@ -49,7 +49,6 @@ internal class HealthFixture(
         manager.registerComponent(CitadelKind.KEY, CitadelKind::class.java)
         manager.registerComponent(Health.KEY, Health::class.java)
         manager.registerComponent(Maturing.KEY, Maturing::class.java)
-        service.registerModifier(MaturingDamageModifier(maturation))
         actions.registerExecutor(Any::class.java, DamageAction::class.java, service::onDamage)
         if (createInitial) {
             create(startedAtMillis = startedAtMillis)
@@ -67,13 +66,12 @@ internal class HealthFixture(
         health: Health? = null,
         startedAtMillis: Long? = null,
         definitionKey: Key = TYPE,
-        maturationDurationMillis: Long = 1_000L,
-        initialDamageMultiplier: Double = 1.0
+        maturationDurationMillis: Long = 1_000L
     ): CitadelHandle {
         val draft = draft(x, definitionKey)
         if (health != null) draft.addComponent(Health::class.java, health)
         if (startedAtMillis != null) {
-            val profile = MaturationDefinition(Duration.ofMillis(maturationDurationMillis), initialDamageMultiplier)
+            val profile = MaturationDefinition(Duration.ofMillis(maturationDurationMillis))
             if (maturation.findDefinition(definitionKey) != profile) {
                 maturation.registerDefinition(definitionKey, profile)
             }

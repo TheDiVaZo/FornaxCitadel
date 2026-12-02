@@ -592,7 +592,7 @@ class AcidServiceTest {
             f.manager.unloadChunk(f.worldId, 0, 0).join()
             assertTrue(maturation.unregisterDefinition(PaperCitadelTypes.MATURING))
             maturation.registerDefinition(PaperCitadelTypes.MATURING,
-                MaturationDefinition(Duration.ofMinutes(20), 8.0))
+                MaturationDefinition(Duration.ofMinutes(20)))
             f.manager.loadChunk(f.worldId, 0, 0).join()
 
             val restored = assertNotNull(f.citadels.findProtecting(f.position))
@@ -600,7 +600,7 @@ class AcidServiceTest {
             assertFalse(activate(f).isSuccess)
             assertTrue(maturation.unregisterDefinition(PaperCitadelTypes.MATURING))
             maturation.registerDefinition(PaperCitadelTypes.MATURING,
-                MaturationDefinition(Duration.ofMinutes(5), 2.0))
+                MaturationDefinition(Duration.ofMinutes(5)))
             assertTrue(assertIs<AcidResult.Information>(f.acidService!!.inspect(f.installer.player, f.block())).mature)
             assertEquals(startedAt, restored.getComponent(Maturing::class.java)?.startedAtMillis)
             unchanged(f)
@@ -615,7 +615,7 @@ class AcidServiceTest {
         f.manager.unloadChunk(f.worldId, 0, 0).join()
         assertTrue(f.coreGameplay.maturation.unregisterDefinition(PaperCitadelTypes.REINFORCED))
         f.coreGameplay.maturation.registerDefinition(PaperCitadelTypes.REINFORCED,
-            MaturationDefinition(Duration.ofDays(1), 4.0))
+            MaturationDefinition(Duration.ofDays(1)))
         f.manager.loadChunk(f.worldId, 0, 0).join()
         val restored = assertNotNull(f.citadels.findProtecting(f.position))
         assertEquals(startedAt, restored.getComponent(Maturing::class.java)?.startedAtMillis)

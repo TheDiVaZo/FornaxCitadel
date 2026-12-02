@@ -118,12 +118,12 @@ class PlayerDamageModifierTest {
     }
 
     @Test
-    fun `newcomer damage is rounded before the common maturation multiplier`() {
+    fun `a surviving maturing reinforcement loses only the rounded newcomer damage`() {
         PaperTestFixture().use { fixture ->
             fixture.place(PaperCitadelTypes.MATURING)
             val target = assertNotNull(fixture.manager.findCitadel(
                 fixture.worldId, fixture.position.x, fixture.position.y, fixture.position.z))
-            assertTrue(target.editComponent(Maturing::class.java) { it.startedAtMillis = Long.MAX_VALUE })
+            assertTrue(target.editComponent(Maturing::class.java) { it.startedAtMillis = System.currentTimeMillis() - 300_000L })
             fixture.stranger.firstPlayed = CLOCK.millis()
             fixture.stranger.playTimeTicks = 333
             fixture.playerDamage.register(NerfingNewcomersModifier(Duration.ofDays(10), 1000L, CLOCK))
@@ -131,7 +131,7 @@ class PlayerDamageModifierTest {
             val damage = fixture.playerDamage.getDamage(target, fixture.stranger.player)
             assertEquals(0.33, damage)
             assertTrue(fixture.actions.runAction(SystemSource, DamageAction(target.position, damage)).isSuccess)
-            assertEquals(38.68, fixture.health(), 1e-12)
+            assertEquals(39.67, fixture.health(), 1e-12)
         }
     }
 

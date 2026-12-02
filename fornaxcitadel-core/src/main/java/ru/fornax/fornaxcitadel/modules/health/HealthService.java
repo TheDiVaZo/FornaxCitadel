@@ -25,11 +25,13 @@ public final class HealthService {
     public enum DamageResult { DAMAGED, REMOVED, FAILED }
 
     private final CitadelFacade citadels;
+    private final MaturationService maturation;
     private final Map<Key, HealthDefinition> definitions = new HashMap<>();
     private List<DamageModifier> modifiers = List.of();
 
-    public HealthService(@NotNull CitadelFacade citadels) {
+    public HealthService(@NotNull CitadelFacade citadels, @NotNull MaturationService maturation) {
         this.citadels = Objects.requireNonNull(citadels, "citadels");
+        this.maturation = Objects.requireNonNull(maturation, "maturation");
     }
 
     /** Replaces live settings without changing saved HP or marking any chunks dirty. */
@@ -78,7 +80,7 @@ public final class HealthService {
         addModifier(modifier, modifiers.size());
     }
 
-    /** Places the core maturation modifier ahead of previously registered damage rules. */
+    /** Places a modifier ahead of previously registered damage rules. */
     public void registerFirstModifier(@NotNull DamageModifier modifier) {
         addModifier(modifier, 0);
     }
@@ -152,8 +154,17 @@ public final class HealthService {
             return removeCitadel(citadel);
         }
         if (modifiedDamage == 0.0) return DamageResult.FAILED;
-        double damageableHealth = maximum == null ? initialHealth : Math.min(initialHealth, maximum);
-        double remainingHealth = Math.max(0.0, damageableHealth - modifiedDamage);
+        double storedHealth = maximum == null ? initialHealth : Math.min(initialHealth, maximum);
+        double availableHealth = storedHealth;
+        if (maximum != null) {
+            double progress = maturation.progress(citadel);
+            if (progress < 1.0) {
+                double priorDamage = maximum - storedHealth;
+                availableHealth = Math.max(0.0, maximum * progress - priorDamage);
+            }
+        }
+        // An immature target can break early. Surviving hits spend only the damage actually dealt.
+        double remainingHealth = modifiedDamage >= availableHealth ? 0.0 : storedHealth - modifiedDamage;
         if (remainingHealth == initialHealth) return DamageResult.FAILED;
         if (component == null) {
             if (remainingHealth == 0.0) return removeCitadel(citadel);
