@@ -20,6 +20,10 @@ citadel-types:
 # Commands use chat for input errors and help. Actions use the same feedback for every player entry point.
 # Run /citadel reload after editing.
 #
+# With PlaceholderAPI installed, messages also accept %expansion_parameter% from installed expansions.
+# Example with the Player expansion: '<green>%player_name% укрепил блок · {type_name}</green>'
+# Player placeholders use the recipient. Console messages use placeholders that work without a player.
+# Values are inserted as plain text in both formats.
 # Every message accepts {id_name}, {id_lvl}, {id_max_health}, {id_maturing}, {id_item} from the type registry.
 # Replace id with a short or namespaced definition key, e.g. {reinforced_lvl} or {fornaxcitadel:reinforced_max_health}.
 # Placement and repair success/denied, upgrade success/denied, and breaking removed/damaged accept {type}.

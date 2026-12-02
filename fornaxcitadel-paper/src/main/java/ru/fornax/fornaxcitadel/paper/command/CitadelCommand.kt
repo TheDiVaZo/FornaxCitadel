@@ -118,7 +118,7 @@ class CitadelCommand(
             is AcidResult.Failed -> sender.message("commands.acid.${result.reason.message}")
             is AcidResult.Information -> {
                 val owner = result.owner?.let { plugin.server.getPlayer(it)?.name ?: plugin.server.getOfflinePlayer(it).name ?: it.toString() }
-                    ?: messages.plainText("commands.acid.unknown-owner")
+                    ?: messages.plainText(sender, "commands.acid.unknown-owner")
                 val context = messages.contextFor(sender, "commands.acid.info") {
                     PlaceholderContext(type = messages.placeholders?.snapshot(result.reinforcement))
                 }
@@ -127,10 +127,10 @@ class CitadelCommand(
                     "type" to result.type.id,
                     "material" to result.type.material.name,
                     "owner" to owner,
-                    "tier" to (result.tier?.toString() ?: messages.plainText("commands.acid.unknown-tier")),
+                    "tier" to (result.tier?.toString() ?: messages.plainText(sender, "commands.acid.unknown-tier")),
                     "max_targets" to result.type.maxTargets.toString(),
                     "multiplier" to result.type.maturationMultiplier.toString(),
-                    "status" to messages.plainText(if (result.mature) "commands.acid.mature" else "commands.acid.maturing"),
+                    "status" to messages.plainText(sender, if (result.mature) "commands.acid.mature" else "commands.acid.maturing"),
                     "available_targets" to result.availableTargets.toString(),
                     "selected_targets" to result.selectedTargets.toString()
                 )
@@ -216,15 +216,15 @@ class CitadelCommand(
                 }
                 val kind = citadel.getComponent(CitadelKind::class.java)?.definitionKey
                 val type = when {
-                    kind == null -> messages.plainText("commands.info-unknown-type")
+                    kind == null -> messages.plainText(sender, "commands.info-unknown-type")
                     definitions.find(kind) == null -> kind.asString()
                     else -> typeName(kind)
                 }
                 val currentHealth = health.currentHealth(citadel)
                 val maximum = health.maxHealth(citadel)
                 val healthText = when {
-                    kind != null && health.isInvulnerable(kind) -> messages.plainText("commands.info-invulnerable")
-                    currentHealth == null -> messages.plainText("commands.info-unknown-health")
+                    kind != null && health.isInvulnerable(kind) -> messages.plainText(sender, "commands.info-invulnerable")
+                    currentHealth == null -> messages.plainText(sender, "commands.info-unknown-health")
                     maximum == null -> String.format(Locale.ROOT, "%.1f", currentHealth)
                     else -> String.format(Locale.ROOT, "%.1f / %.1f", currentHealth.coerceAtMost(maximum), maximum)
                 }

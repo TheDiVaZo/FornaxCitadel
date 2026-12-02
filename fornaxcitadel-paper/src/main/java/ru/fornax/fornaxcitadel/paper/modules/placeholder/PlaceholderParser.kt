@@ -1,15 +1,15 @@
 package ru.fornax.fornaxcitadel.paper.modules.placeholder
 
 import net.kyori.adventure.text.Component
-import net.kyori.adventure.text.TextReplacementConfig
 import java.util.logging.Logger
+import java.util.regex.Pattern
 
-/** Replaces braced names in a single pass, leaving unresolved placeholders in the text. */
+/** Replaces tokens from the original template once and inserts their values as plain text. */
 class PlaceholderParser(internal val service: CitadelPlaceholderService?) {
     @JvmOverloads
     fun parse(text: String, context: PlaceholderContext? = null): String =
-        substitute(context, emptyMap(), service?.typeNameRegistry, null) { resolve ->
-            PLACEHOLDER.replace(text) { match -> resolve(match.groupValues[1]) ?: match.value }
+        withResolver(context, emptyMap(), service?.typeNameRegistry, null) { resolve ->
+            PLACEHOLDER.replace(text) { resolve(it.groupValues[1]) ?: it.value }
         }
 
     @JvmOverloads
@@ -18,17 +18,23 @@ class PlaceholderParser(internal val service: CitadelPlaceholderService?) {
 
     internal fun parse(
         template: Component, context: PlaceholderContext?, parameters: Map<String, String>,
-        typeNameRegistry: TypeNameRegistry? = service?.typeNameRegistry, messageKey: String? = null
-    ): Component = substitute(context, parameters, typeNameRegistry, messageKey) { resolve ->
-        template.replaceText(TextReplacementConfig.builder()
-            .match(PLACEHOLDER.toPattern())
-            .replacement { match, original ->
-                resolve(match.group(1))?.let(Component::text) ?: original
+        typeNameRegistry: TypeNameRegistry? = service?.typeNameRegistry, messageKey: String? = null,
+        renderLiteral: ((String) -> String)? = null
+    ): Component = withResolver(context, parameters, typeNameRegistry, messageKey) { resolve ->
+        template.replaceText { config ->
+            if (renderLiteral == null) {
+                config.match(PLACEHOLDER.toPattern()).replacement { match, _ ->
+                    Component.text(resolve(match.group(1)) ?: match.group())
+                }
+            } else {
+                config.match(TEXT_CONTENT).replacement { match, _ ->
+                    Component.text(renderText(match.group(), renderLiteral, resolve))
+                }
             }
-            .build())
+        }
     }
 
-    private inline fun <T> substitute(
+    private inline fun <T> withResolver(
         context: PlaceholderContext?, parameters: Map<String, String>, typeNameRegistry: TypeNameRegistry?,
         messageKey: String?, render: ((String) -> String?) -> T
     ): T {
@@ -45,11 +51,25 @@ class PlaceholderParser(internal val service: CitadelPlaceholderService?) {
         return result
     }
 
+    // Only text from the template is eligible for external substitution.
+    private fun renderText(text: String, renderLiteral: (String) -> String, resolve: (String) -> String?): String {
+        val matcher = PLACEHOLDER.toPattern().matcher(text)
+        if (!matcher.find()) return renderLiteral(text)
+        return buildString(text.length) {
+            var start = 0
+            do {
+                if (start < matcher.start()) append(renderLiteral(text.substring(start, matcher.start())))
+                append(resolve(matcher.group(1)) ?: matcher.group())
+                start = matcher.end()
+            } while (matcher.find())
+            if (start < text.length) append(renderLiteral(text.substring(start)))
+        }
+    }
+
     companion object {
         private val logger = Logger.getLogger("FornaxCitadel")
-        private val PLACEHOLDER = Regex("""\{([a-zA-Z0-9_:./-]+)\}""")
-
-        internal fun names(text: String): Sequence<String> = PLACEHOLDER.findAll(text).map { it.groupValues[1] }
+        private val TEXT_CONTENT = Pattern.compile(".+", Pattern.DOTALL)
+        internal val PLACEHOLDER = Regex("""\{([a-zA-Z0-9_:./-]+)\}""")
     }
 }
 
@@ -59,8 +79,8 @@ internal class MessageTemplate(val component: Component, source: String) {
     val needsContext: Boolean
 
     init {
-        val names = PlaceholderParser.names(source).toSet()
-        hasPlaceholders = names.isNotEmpty()
-        needsContext = names.any { CitadelPlaceholderService.needsContext(it) }
+        val tokens = PlaceholderParser.PLACEHOLDER.findAll(source).iterator()
+        hasPlaceholders = tokens.hasNext()
+        needsContext = tokens.asSequence().any { CitadelPlaceholderService.needsContext(it.groupValues[1]) }
     }
 }

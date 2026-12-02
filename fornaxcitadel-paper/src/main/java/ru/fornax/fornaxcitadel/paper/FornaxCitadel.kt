@@ -121,9 +121,6 @@ class FornaxCitadel : JavaPlugin() {
                 },
                 save = chunks::saveAll
             )
-            val commands = CitadelCommandRegistration(::getCommand, command, messages)
-                .also { commandRegistration = it }
-
             val pluginApi = FornaxCitadelAPI(
                 citadel = citadels,
                 action = actions,
@@ -144,12 +141,14 @@ class FornaxCitadel : JavaPlugin() {
             autosave.enable()
             paperGameplay.onEnable()
             observers.enable()
-            commands.enable()
             api = pluginApi
             server.servicesManager.register(FornaxCitadelAPI::class.java, api, this, ServicePriority.Normal)
             if (server.pluginManager.isPluginEnabled("PlaceholderAPI")) {
-                placeholderIntegration = PlaceholderApiIntegration.register(this, api)
+                placeholderIntegration = PlaceholderApiIntegration.register(this, api, messages)
             }
+            val commands = CitadelCommandRegistration(::getCommand, command, messages)
+            commandRegistration = commands
+            commands.enable()
         } catch (failure: Throwable) {
             logger.log(Level.SEVERE, "Could not enable FornaxCitadel", failure)
             onDisable()

@@ -4,6 +4,7 @@ import net.kyori.adventure.text.Component
 import net.kyori.adventure.text.minimessage.MiniMessage
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
+import org.bukkit.OfflinePlayer
 import org.bukkit.command.CommandSender
 import org.bukkit.configuration.ConfigurationSection
 import org.bukkit.configuration.InvalidConfigurationException
@@ -42,6 +43,7 @@ class PaperMessages private constructor(@Volatile private var catalog: Catalog) 
     }
 
     private var parser = PlaceholderParser(null)
+    internal var externalPlaceholders: ((OfflinePlayer?, String) -> String)? = null
     internal val placeholders: CitadelPlaceholderService? get() = parser.service
     internal fun typeName(key: Key): String? = catalog.typeNames[key]
 
@@ -60,11 +62,13 @@ class PaperMessages private constructor(@Volatile private var catalog: Catalog) 
         catalog.render(key, context, parameters)
 
     private fun Catalog.render(
-        key: String, context: PlaceholderContext?, parameters: Array<out Pair<String, String>>
+        key: String, context: PlaceholderContext?, parameters: Array<out Pair<String, String>>, player: OfflinePlayer? = null
     ): Component {
         val template = requireNotNull(templates[key]) { "Unknown language message: $key" }
-        if (!template.hasPlaceholders) return template.component
-        return parser.parse(template.component, context, parameters.toMap(), typeNameRegistry, key)
+        val external = externalPlaceholders
+        if (!template.hasPlaceholders && external == null) return template.component
+        val renderLiteral = external?.let { apply -> { text: String -> apply(player, text) } }
+        return parser.parse(template.component, context, parameters.toMap(), typeNameRegistry, key, renderLiteral)
     }
 
     internal fun contextFor(sender: CommandSender, key: String, build: () -> PlaceholderContext?): PlaceholderContext? {
@@ -84,24 +88,26 @@ class PaperMessages private constructor(@Volatile private var catalog: Catalog) 
     fun plainText(key: String, context: PlaceholderContext?, vararg parameters: Pair<String, String>): String =
         PlainTextComponentSerializer.plainText().serialize(render(key, context, *parameters))
 
+    internal fun plainText(sender: CommandSender, key: String): String =
+        PlainTextComponentSerializer.plainText().serialize(catalog.render(key, null, emptyArray(), sender as? Player))
+
     fun sendGameplay(player: Player, key: String, vararg parameters: Pair<String, String>) =
         sendGameplay(player, key, null, *parameters)
 
     fun sendGameplay(player: Player, key: String, context: PlaceholderContext?, vararg parameters: Pair<String, String>) {
         val language = catalog
         when (requireNotNull(language.channels[key]) { "Not a gameplay message: $key" }) {
-            Channel.ACTION_BAR -> player.sendActionBar(language.render(key, context, parameters))
-            Channel.CHAT -> player.sendMessage(language.render(key, context, parameters))
+            Channel.ACTION_BAR -> player.sendActionBar(language.render(key, context, parameters, player))
+            Channel.CHAT -> player.sendMessage(language.render(key, context, parameters, player))
             Channel.NONE -> Unit
         }
     }
 
-    fun sendCommand(sender: CommandSender, key: String, vararg parameters: Pair<String, String>) {
-        sender.sendMessage(render(key, *parameters))
-    }
+    fun sendCommand(sender: CommandSender, key: String, vararg parameters: Pair<String, String>) =
+        sendCommand(sender, key, null, *parameters)
 
     fun sendCommand(sender: CommandSender, key: String, context: PlaceholderContext?, vararg parameters: Pair<String, String>) {
-        sender.sendMessage(render(key, context, *parameters))
+        sender.sendMessage(catalog.render(key, context, parameters, sender as? Player))
     }
 
     /** A delivery failure must not invalidate a committed action or prevent its event. */
