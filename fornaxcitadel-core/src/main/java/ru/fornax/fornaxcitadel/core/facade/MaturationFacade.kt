@@ -13,6 +13,9 @@ class MaturationFacade internal constructor(private val service: MaturationServi
 
     fun progress(citadel: ReadableHandle): Double = service.progress(citadel)
 
+    fun <T> withTiming(citadel: ReadableHandle, read: (progress: Double, remainingSeconds: Long) -> T): T =
+        service.withTiming(citadel, read)
+
     fun isMature(citadel: ReadableHandle): Boolean = service.isMature(citadel)
 
     fun registerMultiplier(multiplier: MaturationMultiplier) = service.registerMultiplier(multiplier)

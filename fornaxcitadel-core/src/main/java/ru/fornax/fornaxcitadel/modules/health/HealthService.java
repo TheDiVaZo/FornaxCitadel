@@ -157,11 +157,7 @@ public final class HealthService {
         double storedHealth = maximum == null ? initialHealth : Math.min(initialHealth, maximum);
         double availableHealth = storedHealth;
         if (maximum != null) {
-            double progress = maturation.progress(citadel);
-            if (progress < 1.0) {
-                double priorDamage = maximum - storedHealth;
-                availableHealth = Math.max(0.0, maximum * progress - priorDamage);
-            }
+            availableHealth = availableHealth(storedHealth, maximum, maturation.progress(citadel));
         }
         // An immature target can break early. Surviving hits spend only the damage actually dealt.
         double remainingHealth = modifiedDamage >= availableHealth ? 0.0 : storedHealth - modifiedDamage;
@@ -180,6 +176,13 @@ public final class HealthService {
             return removeCitadel(citadel);
         }
         return DamageResult.DAMAGED;
+    }
+
+    /** HP that can withstand a hit at this stage of linear maturation, after prior damage. */
+    public static double availableHealth(double storedHealth, double maximum, double progress) {
+        double current = Math.min(storedHealth, maximum);
+        if (progress >= 1.0) return current;
+        return Math.max(0.0, maximum * progress - (maximum - current));
     }
 
     /** Applies an authorized action to its current, loaded target on the owning thread. */

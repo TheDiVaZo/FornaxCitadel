@@ -5,6 +5,7 @@ import ru.fornax.fornaxcitadel.core.facade.ReadableHandle
 import ru.fornax.fornaxcitadel.core.util.Key
 import java.time.Clock
 import java.util.logging.Logger
+import kotlin.math.ceil
 
 /** Resolves current settings by CitadelKind without modifying components or scheduling work. */
 class MaturationService @JvmOverloads constructor(
@@ -49,10 +50,13 @@ class MaturationService @JvmOverloads constructor(
         }
     }
 
-    fun progress(citadel: ReadableHandle): Double {
-        val maturing = citadel.getComponent(Maturing::class.java) ?: return 1.0
-        val definition = definition(citadel) ?: return 1.0
-        if (definition.duration.isZero) return 1.0
+    fun progress(citadel: ReadableHandle): Double = withTiming(citadel) { progress, _ -> progress }
+
+    /** Samples the clock and live duration multipliers once for both values. */
+    fun <T> withTiming(citadel: ReadableHandle, read: (progress: Double, remainingSeconds: Long) -> T): T {
+        val maturing = citadel.getComponent(Maturing::class.java) ?: return read(1.0, 0)
+        val definition = definition(citadel) ?: return read(1.0, 0)
+        if (definition.duration.isZero) return read(1.0, 0)
         // Converting seconds/nanos separately avoids Duration.toMillis()/toNanos() overflow.
         var duration = definition.duration.seconds.toDouble() * 1000.0 + definition.duration.nano / 1_000_000.0
         for (rule in multipliers) {
@@ -61,12 +65,13 @@ class MaturationService @JvmOverloads constructor(
             duration *= multiplier
         }
         val now = clock.millis()
-        if (now <= maturing.startedAtMillis) return 0.0
         val difference = now - maturing.startedAtMillis
-        val elapsed = if (difference >= 0) difference.toDouble()
+        val elapsed = if ((now >= maturing.startedAtMillis) == (difference >= 0)) difference.toDouble()
             else now.toDouble() - maturing.startedAtMillis.toDouble()
         // Infinity represents a duration longer than the clock can express, never instant maturity.
-        return (elapsed / duration).coerceIn(0.0, 1.0)
+        val progress = if (elapsed <= 0.0) 0.0 else (elapsed / duration).coerceAtMost(1.0)
+        val remaining = ceil((duration - elapsed).coerceAtLeast(0.0) / 1000.0).toLong()
+        return read(progress, remaining)
     }
 
     fun isMature(citadel: ReadableHandle): Boolean = progress(citadel) >= 1.0
