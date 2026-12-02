@@ -8,6 +8,7 @@ import ru.fornax.fornaxcitadel.core.facade.HealthFacade
 import ru.fornax.fornaxcitadel.core.lifecycle.LifecycleService
 import ru.fornax.fornaxcitadel.modules.dismantle.DismantleAction
 import ru.fornax.fornaxcitadel.modules.health.Health
+import ru.fornax.fornaxcitadel.paper.PaperModuleRegistration
 import ru.fornax.fornaxcitadel.paper.material.MaterialRegistry
 import ru.fornax.fornaxcitadel.paper.modules.BlockFinderService
 import java.util.logging.Level
@@ -63,5 +64,22 @@ class PaperDismantleService @JvmOverloads constructor(
             block.world.dropItemNaturally(dropLocation, refund)
         }
         return true
+    }
+
+    companion object {
+        internal fun register(
+            registration: PaperModuleRegistration,
+            materials: MaterialRegistry = registration.materials,
+            random: () -> Double = { Random.nextDouble() }
+        ): PaperDismantleService {
+            val service = PaperDismantleService(
+                registration.plugin, registration.citadels, registration.core.healthFacade, registration.core.definitions,
+                materials, registration.blockFinder, registration.settings.dismantle, random
+            )
+            registration.actionRegistration.playerActionWithOwnerRule(
+                "dismantle_owner", DismantleAction::class.java, DismantleExecutor(service, registration.messages)
+            )
+            return registration.manage(service)
+        }
     }
 }

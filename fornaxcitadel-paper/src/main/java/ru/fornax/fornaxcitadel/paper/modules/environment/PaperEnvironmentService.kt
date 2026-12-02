@@ -7,6 +7,7 @@ import org.bukkit.event.HandlerList
 import org.bukkit.plugin.Plugin
 import ru.fornax.fornaxcitadel.core.facade.ReadableCitadelFacade
 import ru.fornax.fornaxcitadel.core.lifecycle.LifecycleService
+import ru.fornax.fornaxcitadel.paper.PaperModuleRegistration
 import ru.fornax.fornaxcitadel.paper.modules.isProtected
 import java.util.logging.Level
 
@@ -56,4 +57,9 @@ class PaperEnvironmentService(
 
     private fun movesProtectedBlock(blocks: List<Block>, direction: BlockFace): Boolean =
         blocks.any { isProtected(it) || isProtected(it.getRelative(direction)) }
+
+    companion object {
+        internal fun register(registration: PaperModuleRegistration): PaperEnvironmentService =
+            registration.manage(PaperEnvironmentService(registration.plugin, registration.citadels))
+    }
 }

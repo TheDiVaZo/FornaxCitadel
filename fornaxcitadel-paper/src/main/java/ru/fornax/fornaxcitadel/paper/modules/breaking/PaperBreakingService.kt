@@ -11,6 +11,7 @@ import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.resolver.CitadelResolutionUnavailableException
 import ru.fornax.fornaxcitadel.core.lifecycle.LifecycleService
 import ru.fornax.fornaxcitadel.modules.health.DamageAction
+import ru.fornax.fornaxcitadel.paper.PaperModuleRegistration
 import ru.fornax.fornaxcitadel.paper.config.PaperMessages
 import ru.fornax.fornaxcitadel.paper.modules.breaking.damage.PlayerDamageModifierService
 import ru.fornax.fornaxcitadel.paper.modules.supportsCitadelData
@@ -99,6 +100,14 @@ class PaperBreakingService @JvmOverloads constructor(
         messages.sendGameplay(player, "breaking.error")
     }
 
+    companion object {
+        internal fun register(
+            registration: PaperModuleRegistration, modifiers: PlayerDamageModifierService
+        ): PaperBreakingService = registration.manage(PaperBreakingService(
+            registration.plugin, registration.actions, registration.citadels, modifiers, registration.messages,
+            registration.settings.playerDamage.creativeModeEnabled
+        ))
+    }
 }
 
 internal fun Block.citadelPosition() = Position(world.uid, x, y, z)

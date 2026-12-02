@@ -2,6 +2,8 @@ package ru.fornax.fornaxcitadel.paper.modules.breaking.damage
 
 import org.bukkit.entity.Player
 import ru.fornax.fornaxcitadel.core.facade.ReadableHandle
+import ru.fornax.fornaxcitadel.paper.PaperModuleRegistration
+import ru.fornax.fornaxcitadel.paper.modules.breaking.damage.modifiers.NerfingNewcomersModifier
 
 /** Computes damage for one player and target on the owning game thread. */
 class PlayerDamageModifierService {
@@ -24,5 +26,16 @@ class PlayerDamageModifierService {
             damage = modifiedDamage
         }
         return damage
+    }
+
+    companion object {
+        internal fun register(registration: PaperModuleRegistration): PlayerDamageModifierService {
+            val settings = registration.settings.playerDamage
+            val modifiers = PlayerDamageModifierService()
+            if (settings.newcomersEnabled) {
+                modifiers.register(NerfingNewcomersModifier(settings.newcomerFirstJoin, settings.newcomerPlayTimeTicks))
+            }
+            return modifiers
+        }
     }
 }

@@ -11,11 +11,13 @@ import org.bukkit.GameMode
 import org.bukkit.Material
 import org.bukkit.block.Block
 import org.bukkit.block.BlockFace
+import org.bukkit.entity.Player
 import ru.fornax.fornaxcitadel.core.citadel.CitadelKind
 import ru.fornax.fornaxcitadel.core.citadel.CitadelOwner
 import ru.fornax.fornaxcitadel.core.facade.CitadelHandle
 import ru.fornax.fornaxcitadel.core.systems.dispatcher.Action
 import ru.fornax.fornaxcitadel.core.systems.dispatcher.Dispatcher.DispatchResult
+import ru.fornax.fornaxcitadel.core.systems.observation.ObservationService
 import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.modules.acid.AcidAction
 import ru.fornax.fornaxcitadel.modules.health.DamageAction
@@ -673,10 +675,10 @@ internal fun withAcidService(
 ) {
     check(f.acidService == null)
     val actions = ActionFacade(f.publisher)
-    val service = AcidService(f.plugin, f.citadels, f.coreGameplay.maturationFacade, f.citadelTypes,
-        materials, f.materialPlacement, f.blockFinder, AcidRegistry(settings))
-    PaperActionRegistration(f.plugin, PaperMessages.defaults(), actions, f.coreGameplay, f.citadels, f.placementService,
-        f.dismantleService, f.repairService, f.upgradeService, service, true).register()
+    val service = PaperGameplay(
+        f.plugin, f.settings.copy(acid = settings), PaperMessages.defaults(), actions, f.citadels,
+        f.coreGameplay, materials, f.materialPlacement, f.blockFinder, ObservationService<Player>(f.manager, ManualScheduler())
+    ).acid
     service.enable()
     try { body(actions, service) } finally { service.disable() }
 }

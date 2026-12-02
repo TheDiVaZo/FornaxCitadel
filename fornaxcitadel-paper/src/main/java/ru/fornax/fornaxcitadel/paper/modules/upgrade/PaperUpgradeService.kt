@@ -8,6 +8,7 @@ import ru.fornax.fornaxcitadel.core.facade.CitadelFacade
 import ru.fornax.fornaxcitadel.core.facade.HealthFacade
 import ru.fornax.fornaxcitadel.core.lifecycle.LifecycleService
 import ru.fornax.fornaxcitadel.modules.upgrade.UpgradeAction
+import ru.fornax.fornaxcitadel.paper.PaperModuleRegistration
 import ru.fornax.fornaxcitadel.paper.material.MaterialRegistry
 import ru.fornax.fornaxcitadel.paper.material.consumeOneFromMainHand
 import ru.fornax.fornaxcitadel.paper.material.hasMaterial
@@ -82,5 +83,25 @@ class PaperUpgradeService @JvmOverloads constructor(
         player.consumeOneFromMainHand(held)
         if (dropRefund) block.world.dropItemNaturally(block.location.add(0.5, 0.5, 0.5), checkNotNull(refund))
         return true
+    }
+
+    companion object {
+        internal fun register(
+            registration: PaperModuleRegistration,
+            materials: MaterialRegistry = registration.materials,
+            random: () -> Double = { Random.nextDouble() }
+        ): PaperUpgradeService {
+            val service = PaperUpgradeService(
+                registration.plugin, registration.citadels, registration.core.definitions, registration.core.healthFacade,
+                materials, registration.blockFinder, registration.settings.dismantle, random
+            )
+            val messages = registration.messages
+            registration.actionRegistration.playerActionWithOwnerRule("upgrade_owner", UpgradeAction::class.java) { source, action ->
+                val success = service.upgrade(source, action)
+                messages.sendActionFeedback(source, if (success) "upgrade.success" else "upgrade.denied")
+                success
+            }
+            return registration.manage(service)
+        }
     }
 }

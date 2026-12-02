@@ -8,6 +8,7 @@ import ru.fornax.fornaxcitadel.core.facade.HealthFacade
 import ru.fornax.fornaxcitadel.core.lifecycle.LifecycleService
 import ru.fornax.fornaxcitadel.modules.health.Health
 import ru.fornax.fornaxcitadel.modules.repair.RepairAction
+import ru.fornax.fornaxcitadel.paper.PaperModuleRegistration
 import ru.fornax.fornaxcitadel.paper.material.MaterialRegistry
 import ru.fornax.fornaxcitadel.paper.material.consumeOneFromMainHand
 import ru.fornax.fornaxcitadel.paper.material.hasMaterial
@@ -48,5 +49,24 @@ class PaperRepairService(
         if (!citadel.editComponent(Health::class.java) { it.health = maximum }) return false
         player.consumeOneFromMainHand(held)
         return true
+    }
+
+    companion object {
+        internal fun register(
+            registration: PaperModuleRegistration,
+            materials: MaterialRegistry = registration.materials
+        ): PaperRepairService {
+            val service = PaperRepairService(
+                registration.blockFinder, registration.citadels, registration.core.healthFacade,
+                registration.core.definitions, materials
+            )
+            val messages = registration.messages
+            registration.actionRegistration.playerActionWithOwnerRule("repair_owner", RepairAction::class.java) { source, action ->
+                val success = service.repair(source, action)
+                messages.sendActionFeedback(source, if (success) "repair.success" else "repair.denied")
+                success
+            }
+            return registration.manage(service)
+        }
     }
 }

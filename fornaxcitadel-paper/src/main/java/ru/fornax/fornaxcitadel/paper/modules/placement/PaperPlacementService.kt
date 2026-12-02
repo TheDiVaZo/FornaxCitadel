@@ -14,10 +14,12 @@ import ru.fornax.fornaxcitadel.core.facade.HealthFacade
 import ru.fornax.fornaxcitadel.core.facade.ReadableCitadelFacade
 import ru.fornax.fornaxcitadel.core.lifecycle.LifecycleService
 import ru.fornax.fornaxcitadel.core.resolver.CitadelResolutionUnavailableException
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.CitadelAction
 import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.modules.place.PlaceAction
 import ru.fornax.fornaxcitadel.modules.repair.RepairAction
 import ru.fornax.fornaxcitadel.modules.upgrade.UpgradeAction
+import ru.fornax.fornaxcitadel.paper.PaperModuleRegistration
 import ru.fornax.fornaxcitadel.paper.config.PaperMessages
 import ru.fornax.fornaxcitadel.paper.material.MaterialRegistry
 import ru.fornax.fornaxcitadel.paper.material.consumeOneFromMainHand
@@ -160,4 +162,14 @@ class PaperPlacementService @JvmOverloads constructor(
         return materials.getTypeOrNull(item)?.getKey()
     }
 
+    companion object {
+        internal fun register(registration: PaperModuleRegistration): PaperPlacementService {
+            val service = with(registration) {
+                PaperPlacementService(plugin, actions, citadels, core.healthFacade, core.definitions, materials,
+                    blockFinder, settings.placement, messages)
+            }
+            registration.actionRegistration.commonRule("block_list", CitadelAction::class.java, service.blockList::handle)
+            return registration.manage(service)
+        }
+    }
 }

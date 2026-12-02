@@ -17,9 +17,9 @@ import org.bukkit.block.Container
 import org.bukkit.inventory.Inventory
 import ru.fornax.fornaxcitadel.paper.command.CitadelCommand
 import ru.fornax.fornaxcitadel.paper.config.PaperMessages
+import ru.fornax.fornaxcitadel.paper.config.PaperSettings
 import ru.fornax.fornaxcitadel.paper.modules.BlockFinderService
 import ru.fornax.fornaxcitadel.paper.modules.acid.AcidSettings
-import ru.fornax.fornaxcitadel.paper.modules.acid.AcidRegistry
 import ru.fornax.fornaxcitadel.paper.modules.acid.AcidService
 import org.bukkit.block.data.BlockData
 import org.bukkit.block.data.Directional
@@ -65,6 +65,7 @@ import ru.fornax.fornaxcitadel.paper.material.MaterialRegistry
 import ru.fornax.fornaxcitadel.paper.modules.breaking.PaperBreakingListener
 import ru.fornax.fornaxcitadel.paper.modules.breaking.PaperBreakingService
 import ru.fornax.fornaxcitadel.paper.modules.breaking.damage.PlayerDamageModifierService
+import ru.fornax.fornaxcitadel.paper.modules.breaking.damage.PlayerDamageSettings
 import ru.fornax.fornaxcitadel.paper.modules.dismantle.DismantleSettings
 import ru.fornax.fornaxcitadel.paper.modules.dismantle.PaperDismantleService
 import ru.fornax.fornaxcitadel.paper.modules.environment.PaperEnvironmentListener
@@ -72,12 +73,15 @@ import ru.fornax.fornaxcitadel.paper.modules.environment.PaperEnvironmentService
 import ru.fornax.fornaxcitadel.paper.modules.explosion.PaperExplosionListener
 import ru.fornax.fornaxcitadel.paper.modules.explosion.PaperExplosionService
 import ru.fornax.fornaxcitadel.paper.modules.explosion.ExplosionPowerSettings
+import ru.fornax.fornaxcitadel.paper.modules.health.PaperDamageValidator
+import ru.fornax.fornaxcitadel.paper.modules.permission.PaperPermissionValidator
 import ru.fornax.fornaxcitadel.paper.modules.placement.CitadelTypeSettings
 import ru.fornax.fornaxcitadel.paper.modules.placement.CitadelTypesSettings
 import ru.fornax.fornaxcitadel.paper.modules.placement.register
 import ru.fornax.fornaxcitadel.paper.modules.resolver.MaterialPlacementService
 import ru.fornax.fornaxcitadel.paper.modules.repair.PaperRepairService
 import ru.fornax.fornaxcitadel.paper.modules.upgrade.PaperUpgradeService
+import ru.fornax.fornaxcitadel.paper.modules.validation.PaperActionStateValidator
 import ru.fornax.fornaxcitadel.paper.modules.placement.PaperCitadelTypes
 import ru.fornax.fornaxcitadel.paper.modules.placement.PaperPlacementListener
 import ru.fornax.fornaxcitadel.paper.modules.placement.PaperPlacementService
@@ -287,12 +291,24 @@ internal class PaperTestFixture(
     val coreGameplay = CoreGameplay(citadels, blockFinder::isReinforceable)
     val citadelTypes = coreGameplay.definitions
 
-    val placementService = PaperPlacementService(
-        plugin, actions, citadels, coreGameplay.healthFacade,
-        citadelTypes, materials, blockFinder, placementSettings, messages
+    val settings = PaperSettings(
+        playerDamage = PlayerDamageSettings(creativeModeEnabled = creativeModeEnabled),
+        placement = placementSettings, citadelTypes = citadelSettings, dismantle = dismantleSettings,
+        explosionPowers = explosionPowers, acid = acidSettings ?: AcidSettings()
     )
+    private val registration = PaperModuleRegistration(
+        plugin, settings, messages, actions, citadels, coreGameplay, materials, materialPlacement, blockFinder
+    )
+    init {
+        PaperActionStateValidator.register(registration)
+    }
+    val placementService = PaperPlacementService.register(registration)
     val materialFacade = MaterialFacade(materials, materialPlacement, placementService)
-    val playerDamage = PlayerDamageModifierService()
+    val playerDamage = PlayerDamageModifierService.register(registration)
+    init {
+        PaperDamageValidator.register(registration)
+        PaperPermissionValidator.register(registration)
+    }
     // Vanilla item creation normally needs the running server's item factory; use the test stack at that boundary.
     val dismantleMaterials = object : MaterialRegistry by materials {
         override fun getType(key: Key): MaterialAdapter? {
@@ -310,30 +326,13 @@ internal class PaperTestFixture(
             }
         }
     }
-    val dismantleService = PaperDismantleService(
-        plugin, citadels, coreGameplay.healthFacade,
-        citadelTypes, serviceMaterials(dismantleMaterials), blockFinder, dismantleSettings, dismantleRandom
-    )
-    val repairService = PaperRepairService(
-        blockFinder, citadels, coreGameplay.healthFacade, citadelTypes, serviceMaterials(materials)
-    )
-    val upgradeService = PaperUpgradeService(
-        plugin, citadels, coreGameplay.definitions, coreGameplay.healthFacade,
-        serviceMaterials(dismantleMaterials), blockFinder, dismantleSettings, dismantleRandom
-    )
-    val breakingService = PaperBreakingService(
-        plugin, actions, citadels, playerDamage, messages, creativeModeEnabled
-    )
-    val acidService = acidSettings?.let {
-        AcidService(
-            plugin, citadels, coreGameplay.maturationFacade,
-            citadelTypes, dismantleMaterials, materialPlacement, blockFinder, AcidRegistry(it)
-        )
-    }
-    val explosionService = PaperExplosionService(
-        plugin, actions, citadels, explosionPowers
-    )
-    val environmentService = PaperEnvironmentService(plugin, citadels)
+    val dismantleService = PaperDismantleService.register(registration, serviceMaterials(dismantleMaterials), dismantleRandom)
+    val repairService = PaperRepairService.register(registration, serviceMaterials(materials))
+    val upgradeService = PaperUpgradeService.register(registration, serviceMaterials(dismantleMaterials), dismantleRandom)
+    val breakingService = PaperBreakingService.register(registration, playerDamage)
+    val acidService = acidSettings?.let { AcidService.register(registration, dismantleMaterials) }
+    val explosionService = PaperExplosionService.register(registration)
+    val environmentService = PaperEnvironmentService.register(registration)
     val placementListener get() = listenerRegistrations.map { it.first }.filterIsInstance<PaperPlacementListener>().single()
     val breakingListener get() = listenerRegistrations.map { it.first }.filterIsInstance<PaperBreakingListener>().single()
     val explosionListener get() = listenerRegistrations.map { it.first }.filterIsInstance<PaperExplosionListener>().single()
@@ -343,18 +342,8 @@ internal class PaperTestFixture(
 
     init {
         if (registerTypes) citadelSettings.register(coreGameplay)
-        PaperActionRegistration(plugin, messages, actions, coreGameplay, citadels, placementService,
-            dismantleService, repairService, upgradeService, acidService, creativeModeEnabled).register()
-        if (initializeSystems) {
-            dismantleService.enable()
-            repairService.enable()
-            upgradeService.enable()
-            placementService.enable()
-            breakingService.enable()
-            acidService?.enable()
-            explosionService.enable()
-            environmentService.enable()
-        }
+        registration.actionRegistration.install()
+        if (initializeSystems) registration.services.forEach { it.enable() }
         if (load) manager.loadChunk(worldId, 0, 0).join()
     }
 
@@ -544,14 +533,7 @@ internal class PaperTestFixture(
     }
 
     override fun close() {
-        acidService?.disable()
-        environmentService.disable()
-        explosionService.disable()
-        breakingService.disable()
-        repairService.disable()
-        upgradeService.disable()
-        dismantleService.disable()
-        placementService.disable()
+        registration.services.asReversed().forEach { it.disable() }
         HandlerList.unregisterAll(plugin)
     }
 }

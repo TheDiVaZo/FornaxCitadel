@@ -11,6 +11,7 @@ import ru.fornax.fornaxcitadel.modules.place.PlaceAction
 import ru.fornax.fornaxcitadel.modules.remove.RemoveAction
 import ru.fornax.fornaxcitadel.modules.repair.RepairAction
 import ru.fornax.fornaxcitadel.modules.upgrade.UpgradeAction
+import ru.fornax.fornaxcitadel.paper.PaperModuleRegistration
 
 /** Restricts which players may act and which actions may target another world. */
 class PaperActionStateValidator : ActionHandler<Any, CitadelAction> {
@@ -30,5 +31,12 @@ class PaperActionStateValidator : ActionHandler<Any, CitadelAction> {
             return Result.DENY
         }
         return Result.ABSTAIN
+    }
+
+    companion object {
+        internal fun register(registration: PaperModuleRegistration) {
+            val validator = PaperActionStateValidator()
+            registration.actionRegistration.commonRule("state", CitadelAction::class.java, validator::handle)
+        }
     }
 }

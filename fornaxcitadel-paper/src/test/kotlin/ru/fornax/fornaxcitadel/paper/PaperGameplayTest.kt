@@ -37,6 +37,29 @@ import kotlin.test.assertTrue
 
 class PaperGameplayTest {
     @Test
+    fun `newcomer damage modifier applies only to the gameplay instance that enables it`() {
+        PaperTestFixture(initializeSystems = false).use { paper ->
+            fun gameplay(settings: PaperSettings) = PaperGameplay(
+                paper.plugin, settings, PaperMessages.defaults(), ActionFacade(paper.publisher), paper.citadels,
+                paper.coreGameplay, paper.materials, paper.materialPlacement, paper.blockFinder,
+                ObservationService<Player>(paper.manager, ManualScheduler())
+            )
+            val ordinary = gameplay(paper.settings)
+            val newcomers = gameplay(paper.settings.copy(
+                playerDamage = paper.settings.playerDamage.copy(newcomersEnabled = true, newcomerPlayTimeTicks = 100)
+            ))
+            paper.place()
+            val target = assertNotNull(paper.citadels.findProtecting(paper.position))
+            val player = paper.stranger
+            player.firstPlayed = Long.MAX_VALUE // Only play time contributes to the modifier.
+            player.playTimeTicks = 50
+
+            assertEquals(0.5, newcomers.playerDamage.getDamage(target, player.player))
+            assertEquals(1.0, ordinary.playerDamage.getDamage(target, player.player))
+        }
+    }
+
+    @Test
     fun `reload validates both files before publishing and reads only live sections`(@TempDir dataFolder: File) {
         platform().use { paper ->
             val language = PaperMessages.defaults()

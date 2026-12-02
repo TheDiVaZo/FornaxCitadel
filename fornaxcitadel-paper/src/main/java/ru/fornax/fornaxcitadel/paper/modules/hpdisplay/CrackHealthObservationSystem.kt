@@ -6,9 +6,12 @@ import org.bukkit.entity.Player
 import org.bukkit.plugin.Plugin
 import ru.fornax.fornaxcitadel.core.facade.HealthFacade
 import ru.fornax.fornaxcitadel.core.facade.ReadableHandle
+import ru.fornax.fornaxcitadel.core.lifecycle.LifecycleService
+import ru.fornax.fornaxcitadel.core.systems.observation.ObservationService
 import ru.fornax.fornaxcitadel.core.systems.observation.ObservationSystem
 import ru.fornax.fornaxcitadel.core.systems.observation.ObservationTarget
 import ru.fornax.fornaxcitadel.modules.health.Health
+import ru.fornax.fornaxcitadel.paper.PaperModuleRegistration
 import java.util.UUID
 import java.util.logging.Level
 
@@ -132,7 +135,21 @@ class CrackHealthObservationSystem(private val plugin: Plugin, private val healt
         var pending = true
     }
 
-    private companion object {
-        const val RESEND_INTERVAL_TICKS = 20
+    companion object {
+        private const val RESEND_INTERVAL_TICKS = 20
+
+        internal fun register(
+            registration: PaperModuleRegistration, observation: ObservationService<Player>
+        ): CrackHealthObservationSystem {
+            val display = CrackHealthObservationSystem(registration.plugin, registration.core.healthFacade)
+            registration.manage(object : LifecycleService {
+                override fun enable() = observation.registerSystem(display)
+
+                override fun disable() {
+                    observation.unregisterSystem(display)
+                }
+            })
+            return display
+        }
     }
 }

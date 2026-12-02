@@ -15,7 +15,9 @@ import ru.fornax.fornaxcitadel.core.facade.CitadelFacade
 import ru.fornax.fornaxcitadel.core.facade.ReadableHandle
 import ru.fornax.fornaxcitadel.core.resolver.CitadelResolutionUnavailableException
 import ru.fornax.fornaxcitadel.core.lifecycle.LifecycleService
+import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.modules.health.DamageAction
+import ru.fornax.fornaxcitadel.paper.PaperModuleRegistration
 import ru.fornax.fornaxcitadel.paper.modules.supportsCitadelData
 import java.util.UUID
 import java.util.logging.Level
@@ -180,6 +182,18 @@ class PaperExplosionService @JvmOverloads constructor(
     }
 
     companion object {
+        internal fun register(registration: PaperModuleRegistration): PaperExplosionService {
+            registration.actionRegistration.explosionActions { actions ->
+                actions.registerHandler(
+                    ExplosionSource::class.java, Key("paper", "explosion_world"), DamageAction::class.java,
+                    ExplosionSourceValidator()
+                )
+            }
+            return registration.manage(PaperExplosionService(
+                registration.plugin, registration.actions, registration.citadels, registration.settings.explosionPowers
+            ))
+        }
+
         /** Uses block coordinates without a half-block offset, matching the original damage model. */
         @JvmStatic
         fun calculateDamage(power: Float, explosion: ExplosionPosition, target: ExplosionPosition): Double {
