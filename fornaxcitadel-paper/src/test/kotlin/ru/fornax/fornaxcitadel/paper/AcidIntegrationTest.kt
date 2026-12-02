@@ -493,7 +493,7 @@ class AcidIntegrationTest {
                       acid:
                         mature: ready
                         info: |-
-                          {type} ({material}) / {owner} / {tier}
+                          {type} ({material}) / {owner} / {tier} / {type_key}
                           {status} x{multiplier}
                           available={available_targets} selected={selected_targets} max={max_targets}
                 """.trimIndent())
@@ -513,7 +513,7 @@ class AcidIntegrationTest {
             assertEquals(listOf("info"), command.onTabComplete(f.installer.player, TestCommand, "citadel", arrayOf("acid", "")))
             command.onCommand(f.installer.player, TestCommand, "citadel", arrayOf("acid", "info"))
             val messages = f.installer.chatMessages.filterIsInstance<Component>().map(PlainTextComponentSerializer.plainText()::serialize)
-            assertEquals("gold (GOLD_BLOCK) / installer / 2\nready x2.0\navailable=2 selected=1 max=1", messages.single())
+            assertEquals("gold (GOLD_BLOCK) / installer / 2 / fornaxcitadel:reinforced\nready x2.0\navailable=2 selected=1 max=1", messages.single())
             assertEquals(0, activationAttempts)
             assertTrue(completed.isEmpty())
             assertEquals(0, f.vanillaBlockChanges)

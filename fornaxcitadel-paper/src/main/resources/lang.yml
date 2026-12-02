@@ -94,7 +94,9 @@ dismantle:
     channel: ACTION_BAR
 
 # {name} placeholders work in both formats and are inserted as plain text.
-# Each template below shows its available placeholders. MiniMessage uses \< for a literal '<'.
+# Command-specific placeholders are shown below. In acid.info, {type} is the acid type and {type_key}
+# is the reinforcement definition. In unknown-type, {type} is the argument the player entered.
+# MiniMessage uses \< for a literal '<'.
 commands:
   description: 'Управление укреплениями блоков'
   usage:

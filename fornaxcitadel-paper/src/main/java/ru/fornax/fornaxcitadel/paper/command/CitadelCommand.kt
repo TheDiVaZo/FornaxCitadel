@@ -25,6 +25,7 @@ import ru.fornax.fornaxcitadel.paper.material.MaterialRegistry
 import ru.fornax.fornaxcitadel.paper.modules.acid.AcidResult
 import ru.fornax.fornaxcitadel.paper.modules.acid.AcidService
 import ru.fornax.fornaxcitadel.paper.modules.breaking.citadelPosition
+import ru.fornax.fornaxcitadel.paper.modules.placeholder.PlaceholderContext
 import ru.fornax.fornaxcitadel.paper.modules.supportsCitadelData
 import java.util.Locale
 import java.util.logging.Level
@@ -120,8 +121,11 @@ class CitadelCommand(
             is AcidResult.Information -> {
                 val owner = result.owner?.let { plugin.server.getPlayer(it)?.name ?: plugin.server.getOfflinePlayer(it).name ?: it.toString() }
                     ?: messages.plainText("commands.acid.unknown-owner")
-                sender.message(
-                    "commands.acid.info",
+                val context = messages.contextFor(sender, "commands.acid.info") {
+                    PlaceholderContext(type = messages.placeholders?.snapshot(result.reinforcement))
+                }
+                messages.sendCommand(
+                    sender, "commands.acid.info", context,
                     "type" to result.type.id,
                     "material" to result.type.material.name,
                     "owner" to owner,
@@ -154,7 +158,10 @@ class CitadelCommand(
         }
         val itemKey = type.itemKey
         if (itemKey == null) {
-            sender.message("commands.give.missing-item", "type" to typeName(type.key))
+            val context = messages.contextFor(sender, "commands.give.missing-item") {
+                PlaceholderContext(type = messages.placeholders?.snapshot(type.key))
+            }
+            messages.sendCommand(sender, "commands.give.missing-item", context, "type" to typeName(type.key))
             return
         }
         val material = materials.getType(itemKey)
@@ -224,7 +231,10 @@ class CitadelCommand(
                     maximum == null -> String.format(Locale.ROOT, "%.1f", currentHealth)
                     else -> String.format(Locale.ROOT, "%.1f / %.1f", currentHealth.coerceAtMost(maximum), maximum)
                 }
-                sender.message("commands.info", "type" to type, "health" to healthText)
+                val context = messages.contextFor(sender, "commands.info") {
+                    PlaceholderContext(type = messages.placeholders?.snapshot(citadel))
+                }
+                messages.sendCommand(sender, "commands.info", context, "type" to type, "health" to healthText)
             }
         }
     }

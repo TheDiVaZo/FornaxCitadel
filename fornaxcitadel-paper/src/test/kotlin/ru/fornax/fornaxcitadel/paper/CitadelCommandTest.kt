@@ -304,8 +304,8 @@ class CitadelCommandTest {
             fixture.installer.target = fixture.block()
             fixture.place()
             val messages = PaperMessages.read(YamlConfiguration().apply {
-                set("commands.info", "HP={health}\nKind={type}")
-                set("commands.give.success", "Recipient={player};given={given};requested={amount}")
+                set("commands.info", "HP={health}\nKind={type} ({type_key}, level {type_lvl})")
+                set("commands.give.success", "Recipient={player};given={given};requested={amount};item={reinforced_item}")
             })
             val itemKey = assertNotNull(fixture.citadelTypes.itemKey(PaperCitadelTypes.REINFORCED))
             val materials = TestMaterialRegistry(TestMaterialAdapter(itemKey))
@@ -316,7 +316,8 @@ class CitadelCommandTest {
                 arrayOf("give", "reinforced", "stranger", "3"))
 
             assertEquals(listOf(
-                "HP=100.0 / 100.0\nKind=reinforced", "Recipient=stranger;given=3;requested=3"
+                "HP=100.0 / 100.0\nKind=reinforced (fornaxcitadel:reinforced, level 2)",
+                "Recipient=stranger;given=3;requested=3;item=${itemKey.asString()}"
             ), fixture.installer.chatMessages.plainText())
             assertEquals(3, fixture.stranger.addedItems.single().amount)
             assertTrue(fixture.installer.actionBarMessages.isEmpty())
