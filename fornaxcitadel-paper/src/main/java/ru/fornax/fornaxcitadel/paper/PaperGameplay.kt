@@ -22,6 +22,7 @@ import ru.fornax.fornaxcitadel.paper.modules.explosion.PaperExplosionService
 import ru.fornax.fornaxcitadel.paper.modules.health.PaperDamageValidator
 import ru.fornax.fornaxcitadel.paper.modules.hpdisplay.CrackHealthObservationSystem
 import ru.fornax.fornaxcitadel.paper.modules.permission.PaperPermissionValidator
+import ru.fornax.fornaxcitadel.paper.modules.placeholder.CitadelPlaceholderService
 import ru.fornax.fornaxcitadel.paper.modules.placement.PaperPlacementService
 import ru.fornax.fornaxcitadel.paper.modules.placement.PlacementSettings
 import ru.fornax.fornaxcitadel.paper.modules.repair.PaperRepairService
@@ -42,6 +43,7 @@ class PaperGameplay(
     blockFinder: BlockFinderService,
     observation: ObservationService<Player>
 ) {
+    internal val placeholders: CitadelPlaceholderService
     val placement: PaperPlacementService
     val dismantle: PaperDismantleService
     val repair: PaperRepairService
@@ -56,6 +58,7 @@ class PaperGameplay(
         val registration = PaperModuleRegistration(
             plugin, settings, messages, actions, citadels, core, materials, materialPlacement, blockFinder
         )
+        placeholders = registration.placeholders
         PaperActionStateValidator.register(registration)
         placement = PaperPlacementService.register(registration)
         PaperDamageValidator.register(registration)

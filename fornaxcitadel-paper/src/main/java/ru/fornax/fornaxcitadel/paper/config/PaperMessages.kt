@@ -1,58 +1,97 @@
 package ru.fornax.fornaxcitadel.paper.config
 
 import net.kyori.adventure.text.Component
-import net.kyori.adventure.text.TextReplacementConfig
 import net.kyori.adventure.text.minimessage.MiniMessage
 import net.kyori.adventure.text.serializer.legacy.LegacyComponentSerializer
 import net.kyori.adventure.text.serializer.plain.PlainTextComponentSerializer
 import org.bukkit.command.CommandSender
 import org.bukkit.configuration.ConfigurationSection
+import org.bukkit.configuration.InvalidConfigurationException
 import org.bukkit.configuration.file.YamlConfiguration
 import org.bukkit.entity.Player
 import org.bukkit.plugin.Plugin
 import ru.fornax.fornaxcitadel.core.systems.dispatcher.Action
 import ru.fornax.fornaxcitadel.core.systems.dispatcher.Dispatcher.DispatchResult
+import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.modules.dismantle.DismantleAction
 import ru.fornax.fornaxcitadel.modules.health.DamageAction
 import ru.fornax.fornaxcitadel.modules.place.PlaceAction
 import ru.fornax.fornaxcitadel.modules.remove.RemoveAction
 import ru.fornax.fornaxcitadel.modules.repair.RepairAction
 import ru.fornax.fornaxcitadel.modules.upgrade.UpgradeAction
+import ru.fornax.fornaxcitadel.paper.modules.placeholder.CitadelPlaceholderService
+import ru.fornax.fornaxcitadel.paper.modules.placeholder.MessageTemplate
+import ru.fornax.fornaxcitadel.paper.modules.placeholder.PlaceholderContext
+import ru.fornax.fornaxcitadel.paper.modules.placeholder.PlaceholderParser
+import ru.fornax.fornaxcitadel.paper.modules.placeholder.TypeNameRegistry
 import java.io.File
+import java.io.Reader
 import java.util.Locale
 import java.util.logging.Level
 import java.util.logging.Logger
-import java.util.regex.Pattern
 
 /** Shares the current language and delivery settings with commands and gameplay listeners. */
 class PaperMessages private constructor(@Volatile private var catalog: Catalog) {
-    private class Catalog(val templates: Map<String, Component>, val channels: Map<String, Channel>)
+    private class Catalog(
+        val templates: Map<String, MessageTemplate>,
+        val channels: Map<String, Channel>,
+        val typeNames: Map<Key, String>
+    ) {
+        // A message uses the names from the same language version as its template.
+        val typeNameRegistry = TypeNameRegistry(PaperMessages(this))
+    }
+
+    private var parser = PlaceholderParser(null)
+    internal val placeholders: CitadelPlaceholderService? get() = parser.service
+    internal fun typeName(key: Key): String? = catalog.typeNames[key]
+
+    internal fun usePlaceholders(service: CitadelPlaceholderService) {
+        parser = PlaceholderParser(service)
+    }
 
     internal fun replaceWith(next: PaperMessages) {
         catalog = next.catalog
     }
 
     fun render(key: String, vararg parameters: Pair<String, String>): Component =
-        catalog.render(key, parameters)
+        catalog.render(key, null, parameters)
 
-    private fun Catalog.render(key: String, parameters: Array<out Pair<String, String>>): Component {
+    fun render(key: String, context: PlaceholderContext?, vararg parameters: Pair<String, String>): Component =
+        catalog.render(key, context, parameters)
+
+    private fun Catalog.render(
+        key: String, context: PlaceholderContext?, parameters: Array<out Pair<String, String>>
+    ): Component {
         val template = requireNotNull(templates[key]) { "Unknown language message: $key" }
-        if (parameters.isEmpty()) return template
-        val values = parameters.toMap()
-        return template.replaceText(TextReplacementConfig.builder()
-            .match(PLACEHOLDER)
-            .replacement { match, builder -> values[match.group(1)]?.let(Component::text) ?: builder }
-            .build())
+        if (!template.hasPlaceholders) return template.component
+        return parser.parse(template.component, context, parameters.toMap(), typeNameRegistry, key)
+    }
+
+    internal fun contextFor(sender: CommandSender, key: String, build: () -> PlaceholderContext?): PlaceholderContext? {
+        val language = catalog
+        if (language.channels[key] == Channel.NONE || language.templates[key]?.needsContext != true) return null
+        return try {
+            if (sender.server.isPrimaryThread) build() else null
+        } catch (failure: Exception) {
+            logger.log(Level.WARNING, "Could not read placeholder context for $key", failure)
+            null
+        }
     }
 
     fun plainText(key: String, vararg parameters: Pair<String, String>): String =
         PlainTextComponentSerializer.plainText().serialize(render(key, *parameters))
 
-    fun sendGameplay(player: Player, key: String, vararg parameters: Pair<String, String>) {
+    fun plainText(key: String, context: PlaceholderContext?, vararg parameters: Pair<String, String>): String =
+        PlainTextComponentSerializer.plainText().serialize(render(key, context, *parameters))
+
+    fun sendGameplay(player: Player, key: String, vararg parameters: Pair<String, String>) =
+        sendGameplay(player, key, null, *parameters)
+
+    fun sendGameplay(player: Player, key: String, context: PlaceholderContext?, vararg parameters: Pair<String, String>) {
         val language = catalog
         when (requireNotNull(language.channels[key]) { "Not a gameplay message: $key" }) {
-            Channel.ACTION_BAR -> player.sendActionBar(language.render(key, parameters))
-            Channel.CHAT -> player.sendMessage(language.render(key, parameters))
+            Channel.ACTION_BAR -> player.sendActionBar(language.render(key, context, parameters))
+            Channel.CHAT -> player.sendMessage(language.render(key, context, parameters))
             Channel.NONE -> Unit
         }
     }
@@ -61,16 +100,23 @@ class PaperMessages private constructor(@Volatile private var catalog: Catalog) 
         sender.sendMessage(render(key, *parameters))
     }
 
+    fun sendCommand(sender: CommandSender, key: String, context: PlaceholderContext?, vararg parameters: Pair<String, String>) {
+        sender.sendMessage(render(key, context, *parameters))
+    }
+
     /** A delivery failure must not invalidate a committed action or prevent its event. */
-    internal fun sendActionFeedback(player: Player, key: String) {
+    internal fun sendActionFeedback(player: Player, key: String, context: PlaceholderContext? = null) {
         try {
-            if (key in bundled.channels) sendGameplay(player, key) else sendCommand(player, key)
+            if (key in bundled.channels) sendGameplay(player, key, context) else sendCommand(player, key, context)
         } catch (failure: Exception) {
-            Logger.getLogger("FornaxCitadel").log(Level.WARNING, "Could not deliver action message $key", failure)
+            logger.log(Level.WARNING, "Could not deliver action message $key", failure)
         }
     }
 
-    internal fun reportActionDenial(player: Player, action: Action) {
+    internal fun sendActionFeedback(player: Player, key: String, build: () -> PlaceholderContext?) =
+        sendActionFeedback(player, key, contextFor(player, key, build))
+
+    internal fun reportActionDenial(player: Player, action: Action, context: () -> PlaceholderContext? = { null }) {
         val key = when (action) {
             is PlaceAction -> "placement.denied"
             is DamageAction, is RemoveAction -> "breaking.denied"
@@ -79,7 +125,7 @@ class PaperMessages private constructor(@Volatile private var catalog: Catalog) 
             is DismantleAction -> "dismantle.denied"
             else -> return
         }
-        sendActionFeedback(player, key)
+        sendActionFeedback(player, key, context)
     }
 
     internal fun reportUnhandled(player: Player, result: DispatchResult) {
@@ -94,14 +140,13 @@ class PaperMessages private constructor(@Volatile private var catalog: Catalog) 
     private enum class Format { MINIMESSAGE, LEGACY }
 
     companion object {
-        private val PLACEHOLDER = Pattern.compile("\\{([a-zA-Z0-9_-]+)\\}")
+        private val logger = Logger.getLogger("FornaxCitadel")
         private val bundled: Catalog by lazy {
-            val configuration = YamlConfiguration()
-            requireNotNull(PaperMessages::class.java.getResourceAsStream("/lang.yml")) {
+            val configuration = requireNotNull(PaperMessages::class.java.getResourceAsStream("/lang.yml")) {
                 "The bundled lang.yml is missing"
-            }.bufferedReader(Charsets.UTF_8).use(configuration::load)
+            }.bufferedReader(Charsets.UTF_8).use { loadLanguage(it, "lang.yml") }
             val format = format(value(configuration, "format"))
-            val templates = linkedMapOf<String, Component>()
+            val templates = linkedMapOf<String, MessageTemplate>()
             val channels = linkedMapOf<String, Channel>()
             for (group in listOf("placement", "breaking", "dismantle", "repair", "upgrade")) {
                 val section = requireNotNull(configuration.getConfigurationSection(group)) {
@@ -124,7 +169,7 @@ class PaperMessages private constructor(@Volatile private var catalog: Catalog) 
             commandTemplates(requireNotNull(configuration.getConfigurationSection("commands")) {
                 "commands must be a mapping"
             }, "commands")
-            Catalog(templates, channels)
+            Catalog(templates, channels, typeNames(configuration))
         }
 
         @JvmStatic
@@ -135,27 +180,63 @@ class PaperMessages private constructor(@Volatile private var catalog: Catalog) 
         fun read(config: ConfigurationSection): PaperMessages {
             val defaults = bundled
             val format = format(value(config, "format") ?: Format.MINIMESSAGE.name)
-            val templates = defaults.templates.mapValues { (key, fallback) ->
+            val templates = defaults.templates.mapValues { (key, bundledTemplate) ->
                 val path = if (key in defaults.channels) "$key.text" else key
-                value(config, path)?.let { parse(string(it, path), format) } ?: fallback
+                value(config, path)?.let { parse(string(it, path), format) } ?: bundledTemplate
             }
-            val channels = defaults.channels.mapValues { (key, fallback) ->
+            val channels = defaults.channels.mapValues { (key, defaultChannel) ->
                 val path = "$key.channel"
-                value(config, path)?.let { channel(it, path) } ?: fallback
+                value(config, path)?.let { channel(it, path) } ?: defaultChannel
             }
-            return PaperMessages(Catalog(templates, channels))
+            return PaperMessages(Catalog(templates, channels, defaults.typeNames + typeNames(config)))
         }
 
         @JvmStatic
         fun load(plugin: Plugin): PaperMessages {
             val file = File(plugin.dataFolder, "lang.yml")
             if (!file.exists()) plugin.saveResource("lang.yml", false)
-            return read(loadYamlFile(file))
+            return read(file)
         }
 
-        private fun parse(text: String, format: Format): Component = when (format) {
-            Format.MINIMESSAGE -> MiniMessage.miniMessage().deserialize(text)
-            Format.LEGACY -> LegacyComponentSerializer.legacyAmpersand().deserialize(text)
+        internal fun read(file: File): PaperMessages =
+            file.bufferedReader(Charsets.UTF_8).use { read(loadLanguage(it, file.name)) }
+
+        /** Keep type IDs literal while preserving Bukkit path syntax in message sections. */
+        private fun loadLanguage(reader: Reader, filename: String): YamlConfiguration {
+            val contents = reader.readText()
+            val config = YamlConfiguration()
+            try {
+                config.loadFromString(contents)
+                if (config.isConfigurationSection("citadel-types")) {
+                    val literal = YamlConfiguration()
+                    literal.options().pathSeparator('\u0000')
+                    literal.loadFromString(contents)
+                    literal.getConfigurationSection("citadel-types")?.let { config.set("citadel-types", it.getValues(false)) }
+                }
+            } catch (failure: InvalidConfigurationException) {
+                throw InvalidConfigurationException("$filename: ${failure.message}", failure)
+            }
+            return config
+        }
+
+        private fun typeNames(config: ConfigurationSection): Map<Key, String> {
+            val entries = value(config, "citadel-types") ?: return emptyMap()
+            val names = mutableMapOf<Key, String>()
+            for ((id, entry) in readLocalMapping(entries, "citadel-types")) {
+                val key = requireNotNull(CitadelPlaceholderService.definitionKey(id)) { "Invalid citadel-types ID: $id" }
+                require(names.put(key, string(entry, "citadel-types.$id")) == null) {
+                    "Duplicate citadel-types ID: $key"
+                }
+            }
+            return names
+        }
+
+        private fun parse(text: String, format: Format): MessageTemplate {
+            val component = when (format) {
+                Format.MINIMESSAGE -> MiniMessage.miniMessage().deserialize(text)
+                Format.LEGACY -> LegacyComponentSerializer.legacyAmpersand().deserialize(text)
+            }
+            return MessageTemplate(component, text)
         }
 
         private fun format(value: Any?): Format {

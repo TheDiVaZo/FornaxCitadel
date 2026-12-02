@@ -3,6 +3,18 @@
 # Missing messages/fields use bundled defaults, with their original formatting.
 format: MINIMESSAGE
 
+# Display names are plain text. Short IDs use the fornaxcitadel namespace.
+# Addon example: 'myaddon:obsidian': 'Обсидиановое укрепление'
+# Types without a translation use their full definition key.
+citadel-types:
+  reinforced_light: 'Медное укрепление'
+  reinforced: 'Железное укрепление'
+  reinforced_heavy: 'Алмазное укрепление'
+  maturing_fast: 'Быстросозревающее укрепление'
+  maturing: 'Созревающее укрепление'
+  maturing_strong: 'Прочное созревающее укрепление'
+  invulnerable: 'Неуязвимое укрепление'
+
 # Each gameplay message independently uses ACTION_BAR, CHAT or NONE.
 # NONE sends nothing to either channel and does not change the action itself.
 # Commands use chat for input errors and help. Actions use the same feedback for every player entry point.

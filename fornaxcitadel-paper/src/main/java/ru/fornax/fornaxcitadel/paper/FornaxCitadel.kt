@@ -131,7 +131,8 @@ class FornaxCitadel : JavaPlugin() {
                 playerDamage = paperGameplay.playerDamage,
                 definitions = coreGameplay.definitions,
                 health = coreGameplay.healthFacade,
-                maturation = coreGameplay.maturationFacade
+                maturation = coreGameplay.maturationFacade,
+                placeholders = paperGameplay.placeholders
             )
             if (server.pluginManager.isPluginEnabled("WorldGuard")) {
                 WorldGuardIntegration.register(pluginApi, messages)
@@ -212,7 +213,7 @@ internal fun reloadPaperConfiguration(dataFolder: File, gameplay: PaperGameplay,
     val placement = PlacementSettingsReader.read(config)
     val dismantle = DismantleSettingsReader.read(config)
     val explosionPowers = ExplosionPowerSettingsReader.read(config)
-    val nextMessages = PaperMessages.read(loadYamlFile(dataFolder.resolve("lang.yml")))
+    val nextMessages = PaperMessages.read(dataFolder.resolve("lang.yml"))
 
     gameplay.updateSettings(placement, dismantle, explosionPowers)
     messages.replaceWith(nextMessages)

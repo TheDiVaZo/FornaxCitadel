@@ -10,6 +10,8 @@ import ru.fornax.fornaxcitadel.paper.config.PaperMessages
 import ru.fornax.fornaxcitadel.paper.config.PaperSettings
 import ru.fornax.fornaxcitadel.paper.material.MaterialRegistry
 import ru.fornax.fornaxcitadel.paper.modules.BlockFinderService
+import ru.fornax.fornaxcitadel.paper.modules.placeholder.CitadelPlaceholderService
+import ru.fornax.fornaxcitadel.paper.modules.placeholder.TypeNameRegistry
 import ru.fornax.fornaxcitadel.paper.modules.resolver.MaterialPlacementService
 
 /** Dependencies and registrations shared by the modules of one Paper gameplay instance. */
@@ -24,6 +26,7 @@ internal class PaperModuleRegistration(
     val materialPlacement: MaterialPlacementService,
     val blockFinder: BlockFinderService
 ) {
+    val placeholders = CitadelPlaceholderService(core, TypeNameRegistry(messages)).also(messages::usePlaceholders)
     val actionRegistration = PaperActionRegistration(actions, messages, core, OwnerActionValidator(plugin.server, citadels))
     private val lifecycle = mutableListOf<LifecycleService>()
     val services: List<LifecycleService> get() = lifecycle

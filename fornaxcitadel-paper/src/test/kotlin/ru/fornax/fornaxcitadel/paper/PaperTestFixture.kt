@@ -83,6 +83,7 @@ import ru.fornax.fornaxcitadel.paper.modules.repair.PaperRepairService
 import ru.fornax.fornaxcitadel.paper.modules.upgrade.PaperUpgradeService
 import ru.fornax.fornaxcitadel.paper.modules.validation.PaperActionStateValidator
 import ru.fornax.fornaxcitadel.paper.modules.placement.PaperCitadelTypes
+import ru.fornax.fornaxcitadel.paper.modules.placeholder.snapshotAt
 import ru.fornax.fornaxcitadel.paper.modules.placement.PaperPlacementListener
 import ru.fornax.fornaxcitadel.paper.modules.placement.PaperPlacementService
 import ru.fornax.fornaxcitadel.paper.modules.placement.isReinforceable
@@ -126,7 +127,7 @@ internal class PaperTestFixture(
             )
         )
     ),
-    messages: PaperMessages = PaperMessages.defaults(),
+    val messages: PaperMessages = PaperMessages.defaults(),
     creativeModeEnabled: Boolean = true,
     resolveMaterials: Boolean = true,
     dismantleSettings: DismantleSettings = DismantleSettings(),
@@ -354,7 +355,7 @@ internal class PaperTestFixture(
         reload: () -> Unit = {},
         save: () -> Unit = {}
     ) = CitadelCommand(plugin, actions, citadels, coreGameplay.healthFacade,
-        materials, citadelTypes, messages, acid, reload = reload, save = save)
+        materials, citadelTypes, messages.also { it.usePlaceholders(registration.placeholders) }, acid, reload = reload, save = save)
 
     fun player(id: UUID, name: String): TestPlayer = TestPlayer(id, name, world, server).also { player ->
         player.breakBlockHandler = { block -> breakBlock(player.player, block) }
@@ -495,6 +496,9 @@ internal class PaperTestFixture(
         loadedWorldChunks.add(x to z)
         manager.loadChunk(worldId, x, z).join()
     }
+
+    fun typeSnapshot() = assertNotNull(registration.placeholders.snapshotAt(citadels, position))
+    fun typeSnapshot(key: Key) = registration.placeholders.snapshot(key)
 
     fun place(type: Key = PaperCitadelTypes.REINFORCED) {
         assertEquals(true, coreGameplay.place.place(PlaceAction(position, type), installer.id))
