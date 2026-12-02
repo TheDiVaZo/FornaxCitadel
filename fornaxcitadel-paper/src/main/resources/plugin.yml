@@ -6,6 +6,7 @@ version: '${version}'
 main: ru.fornax.fornaxcitadel.paper.FornaxCitadel
 api-version: '26.3'
 load: POSTWORLD
+softdepend: [WorldGuard]
 
 authors: [TheDiVaZo]
 
@@ -29,7 +30,7 @@ permissions:
     description: Нанесение урона укреплению
     default: true
   fornaxcitadel.dismantle:
-    description: Снятие собственного укрепления с блока
+    description: Снятие доступного игроку укрепления с блока
     default: true
   fornaxcitadel.repair:
     description: Починка и улучшение укрепления материалом

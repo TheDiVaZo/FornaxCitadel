@@ -78,7 +78,7 @@ commands:
     <green>Чтобы укрепить блок, возьми материал укрепления в основную руку и нажми ПКМ по блоку. Для сундука, двери и других интерактивных блоков зажми Shift.</green>
     <green>/citadel help — показать справку</green>
     <green>/citadel info — посмотреть тип и прочность укрепления под прицелом</green>
-    <green>/citadel dismantle — снять своё укрепление с блока</green>
+    <green>/citadel dismantle — снять укрепление с блока</green>
     <green>/citadel acid — активировать кислоту</green>
     <green>/citadel acid info — посмотреть состояние кислоты и число целей</green>
     <green>Команды администратора</green>

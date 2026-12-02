@@ -58,7 +58,7 @@ internal class PaperActionRegistration(
     fun register() = withActionRegistrations(actions) {
         val player = Player::class.java
         registerCommonActions(player)
-        core.registerActions(actions, player, ::reportDenial, ::reportSuccess,
+        core.registerActions(actions, player, messages::reportActionDenial, ::reportSuccess,
             onDamageRemoved = { source, _ -> messages.sendActionFeedback(source, "breaking.removed") }) { it.uniqueId }
         actions.registerHandler(player, Key("paper", "player_permission"), CitadelAction::class.java) { source, action ->
             permission.handle(source, action).also {
@@ -105,21 +105,8 @@ internal class PaperActionRegistration(
         sourceType: Class<S>, key: String, type: Class<A>, evaluate: (S, A) -> Result
     ) {
         actions.registerHandler(sourceType, Key("paper", key), type) { source, action ->
-            evaluate(source, action).also { if (it == Result.DENY && source is Player) reportDenial(source, action) }
+            evaluate(source, action).also { if (it == Result.DENY && source is Player) messages.reportActionDenial(source, action) }
         }
-    }
-
-    private fun reportDenial(player: Player, action: Action) {
-        val key = when (action) {
-            is PlaceAction -> "placement.denied"
-            is DamageAction -> "breaking.denied"
-            is RepairAction -> "repair.denied"
-            is UpgradeAction -> "upgrade.denied"
-            is DismantleAction -> "commands.dismantle.denied"
-            is RemoveAction -> "commands.remove.denied"
-            else -> return
-        }
-        messages.sendActionFeedback(player, key)
     }
 
     private fun reportSuccess(player: Player, action: Action) {

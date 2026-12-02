@@ -10,7 +10,14 @@ import org.bukkit.configuration.ConfigurationSection
 import org.bukkit.configuration.file.YamlConfiguration
 import org.bukkit.entity.Player
 import org.bukkit.plugin.Plugin
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.Action
 import ru.fornax.fornaxcitadel.core.systems.dispatcher.Dispatcher.DispatchResult
+import ru.fornax.fornaxcitadel.modules.dismantle.DismantleAction
+import ru.fornax.fornaxcitadel.modules.health.DamageAction
+import ru.fornax.fornaxcitadel.modules.place.PlaceAction
+import ru.fornax.fornaxcitadel.modules.remove.RemoveAction
+import ru.fornax.fornaxcitadel.modules.repair.RepairAction
+import ru.fornax.fornaxcitadel.modules.upgrade.UpgradeAction
 import java.io.File
 import java.util.Locale
 import java.util.logging.Level
@@ -61,6 +68,19 @@ class PaperMessages private constructor(@Volatile private var catalog: Catalog) 
         } catch (failure: Exception) {
             Logger.getLogger("FornaxCitadel").log(Level.WARNING, "Could not deliver action message $key", failure)
         }
+    }
+
+    internal fun reportActionDenial(player: Player, action: Action) {
+        val key = when (action) {
+            is PlaceAction -> "placement.denied"
+            is DamageAction -> "breaking.denied"
+            is RepairAction -> "repair.denied"
+            is UpgradeAction -> "upgrade.denied"
+            is DismantleAction -> "commands.dismantle.denied"
+            is RemoveAction -> "commands.remove.denied"
+            else -> return
+        }
+        sendActionFeedback(player, key)
     }
 
     internal fun reportUnhandled(player: Player, result: DispatchResult) {

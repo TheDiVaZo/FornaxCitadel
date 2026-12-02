@@ -367,7 +367,7 @@ internal class PaperTestFixture(
     ) = CitadelCommand(plugin, actions, citadels, coreGameplay.healthFacade,
         materials, citadelTypes, messages, acid, reload = reload, save = save)
 
-    fun player(id: UUID, name: String): TestPlayer = TestPlayer(id, name, world).also { player ->
+    fun player(id: UUID, name: String): TestPlayer = TestPlayer(id, name, world, server).also { player ->
         player.breakBlockHandler = { block -> breakBlock(player.player, block) }
         players[id] = player
     }
@@ -558,7 +558,7 @@ internal class PaperTestFixture(
 
 internal interface TestInventoryBlockState : BlockState, org.bukkit.inventory.BlockInventoryHolder
 
-internal class TestPlayer(val id: UUID, val name: String, private val world: World) {
+internal class TestPlayer(val id: UUID, val name: String, private val world: World, private val server: Server) {
     var online = true
     var isOp = false
     var location = Location(world, 0.0, 64.0, 0.0)
@@ -595,6 +595,7 @@ internal class TestPlayer(val id: UUID, val name: String, private val world: Wor
         when (method.name) {
             "getUniqueId" -> id
             "getName" -> name
+            "getServer" -> server
             "getWorld" -> location.world
             "getLocation" -> location.clone()
             "getEyeLocation" -> location.clone().apply {

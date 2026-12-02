@@ -10,14 +10,19 @@ version=rootProject.version
 repositories {
     mavenCentral()
     maven("https://repo.papermc.io/repository/maven-public/")
+    maven("https://maven.enginehub.org/repo/")
 }
 
 dependencies {
     api(project(":fornaxcitadel-core"))
     compileOnly("io.papermc.paper:paper-api:26.3.build.+")
+    compileOnly("com.sk89q.worldguard:worldguard-bukkit:7.0.20")
     implementation("org.jetbrains.kotlin:kotlin-stdlib-jdk8")
     testImplementation(kotlin("test"))
     testImplementation("io.papermc.paper:paper-api:26.3.build.+")
+    testImplementation("com.sk89q.worldguard:worldguard-core:7.0.20") {
+        exclude(group = "it.unimi.dsi", module = "fastutil") // Supplied by fornaxcitadel-core.
+    }
 }
 
 kotlin {

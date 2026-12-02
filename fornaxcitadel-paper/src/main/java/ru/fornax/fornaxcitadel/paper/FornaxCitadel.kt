@@ -26,6 +26,7 @@ import ru.fornax.fornaxcitadel.paper.config.PaperSettingsReader
 import ru.fornax.fornaxcitadel.paper.config.PlacementSettingsReader
 import ru.fornax.fornaxcitadel.paper.config.loadYamlFile
 import ru.fornax.fornaxcitadel.paper.event.CitadelActionEventPublisher
+import ru.fornax.fornaxcitadel.paper.integration.worldguard.WorldGuardIntegration
 import ru.fornax.fornaxcitadel.paper.material.CombineMaterialRegistry
 import ru.fornax.fornaxcitadel.paper.material.MaterialFacade
 import ru.fornax.fornaxcitadel.paper.modules.BlockFinderService
@@ -54,6 +55,12 @@ class FornaxCitadel : JavaPlugin() {
     private var autosaveService: CitadelAutosaveService? = null
     private var observationService: PaperObservationService? = null
     private var commandRegistration: CitadelCommandRegistration? = null
+
+    override fun onLoad() {
+        if (server.pluginManager.getPlugin("WorldGuard") != null) {
+            WorldGuardIntegration.registerFlag()
+        }
+    }
 
     override fun onEnable() {
         try {
@@ -115,12 +122,7 @@ class FornaxCitadel : JavaPlugin() {
             val commands = CitadelCommandRegistration(::getCommand, command, messages)
                 .also { commandRegistration = it }
 
-            chunks.enableWithAddons(server.pluginManager.plugins, citadels, coreGameplay)
-            autosave.enable()
-            paperGameplay.onEnable()
-            observers.enable()
-            commands.enable()
-            api = FornaxCitadelAPI(
+            val pluginApi = FornaxCitadelAPI(
                 citadel = citadels,
                 action = actions,
                 resolver = materialPlacement,
@@ -131,6 +133,16 @@ class FornaxCitadel : JavaPlugin() {
                 health = coreGameplay.healthFacade,
                 maturation = coreGameplay.maturationFacade
             )
+            if (server.pluginManager.isPluginEnabled("WorldGuard")) {
+                WorldGuardIntegration.register(pluginApi, messages)
+            }
+
+            chunks.enableWithAddons(server.pluginManager.plugins, citadels, coreGameplay)
+            autosave.enable()
+            paperGameplay.onEnable()
+            observers.enable()
+            commands.enable()
+            api = pluginApi
             server.servicesManager.register(FornaxCitadelAPI::class.java, api, this, ServicePriority.Normal)
         } catch (failure: Throwable) {
             logger.log(Level.SEVERE, "Could not enable FornaxCitadel", failure)
