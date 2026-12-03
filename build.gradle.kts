@@ -25,3 +25,24 @@ tasks.register<Zip>("packageFornaxCitadel") {
     archiveFileName.set("FornaxCitadel.zip")
     destinationDirectory.set(layout.buildDirectory.dir("libs"))
 }
+
+configure(listOf(project(":fornaxcitadel-core"), project(":fornaxcitadel-paper"))) {
+    pluginManager.withPlugin("java") {
+        apply(plugin = "maven-publish")
+
+        extensions.configure<PublishingExtension> {
+            publications {
+                register<MavenPublication>("mavenJava") {
+                    from(components["java"])
+                }
+            }
+            repositories {
+                maven {
+                    name = "githubPackages"
+                    url = uri("https://maven.pkg.github.com/thedivazo/FornaxCitadel")
+                    credentials(PasswordCredentials::class)
+                }
+            }
+        }
+    }
+}
