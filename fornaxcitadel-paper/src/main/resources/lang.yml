@@ -125,7 +125,7 @@ commands:
     <green>/citadel place \<тип> — укрепить блок под прицелом</green>
     <green>/citadel remove — снять укрепление под прицелом</green>
     <green>/citadel save — сохранить данные укреплений</green>
-    <green>/citadel reload — перечитать настройки взрывов, установки и демонтажа, а также файл lang.yml</green>
+    <green>/citadel reload — обновить настройки взрывов, установки и демонтажа, затем загрузить lang.yml</green>
   unknown-command: '<red>Неизвестная команда. /citadel help</red>'
   unknown-command-without-help: '<red>Неизвестная команда.</red>'
   acid:
@@ -160,7 +160,7 @@ commands:
   error: '<red>Не удалось выполнить команду. Подробности в журнале сервера.</red>'
   saved: '<green>Данные укреплений записаны в загруженные чанки.</green>'
   reloaded: '<green>Настройки взрывов, установки и демонтажа обновлены. Сообщения из lang.yml загружены.</green>'
-  reload-failed: '<red>Не удалось применить настройки. Причина — {reason}</red>'
+  reload-failed: '<red>Перезагрузка прервана. Причина — {reason}</red>'
   give:
     player-required: '<red>Укажи имя игрока, находящегося на сервере.</red>'
     invalid-amount: '<red>Количество должно быть от 1 до 64.</red>'

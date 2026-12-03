@@ -11,14 +11,16 @@ import org.bukkit.event.block.BlockBreakEvent
 import org.bukkit.event.block.BlockDamageEvent
 import org.bukkit.event.player.PlayerInteractEvent
 import org.bukkit.inventory.EquipmentSlot
+import ru.fornax.fornaxcitadel.core.systems.dispatcher.Dispatcher.DispatchResult
 import ru.fornax.fornaxcitadel.modules.health.DamageAction
 import ru.fornax.fornaxcitadel.modules.place.PlaceAction
 import ru.fornax.fornaxcitadel.modules.remove.RemoveAction
 import ru.fornax.fornaxcitadel.modules.repair.RepairAction
 import ru.fornax.fornaxcitadel.modules.upgrade.UpgradeAction
-import ru.fornax.fornaxcitadel.paper.config.PaperMessages
+import ru.fornax.fornaxcitadel.paper.config.ConfigLang
 import ru.fornax.fornaxcitadel.paper.modules.breaking.damage.PlayerDamageModifier
 import ru.fornax.fornaxcitadel.paper.modules.placement.PaperCitadelTypes
+import ru.fornax.fornaxcitadel.paper.modules.placement.PlacementSettings
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -28,15 +30,52 @@ import kotlin.test.assertTrue
 
 class PaperGameplayMessagesTest {
     @Test
+    fun `placement and damage rules report an isolated denial once`() {
+        val language = ConfigLang.read(YamlConfiguration().apply {
+            set("placement.denied.text", "Cannot place {type_key}")
+            set("breaking.denied.text", "Cannot destroy")
+        })
+        PaperTestFixture(placementSettings = PlacementSettings(blocks = emptySet()), language = language).use { f ->
+            val player = f.installer
+            val type = PaperCitadelTypes.REINFORCED
+            val placement = PlaceAction(f.position, type)
+            assertEquals(DispatchResult.Failed.DENY, f.actions.runAction(player.player, placement))
+            assertDelivery(player, "ACTION_BAR", "Cannot place ${type.asString()}")
+
+            f.place()
+            val destroy = DamageAction(f.position, 0.0, DamageAction.Mode.DESTROY)
+            assertEquals(DispatchResult.Failed.DENY, f.actions.runAction(player.player, destroy))
+            assertDelivery(player, "ACTION_BAR", "Cannot destroy")
+        }
+    }
+
+    @Test
+    fun `overlapping placement and permission denials send one message on its configured channel`() {
+        val language = ConfigLang.read(YamlConfiguration().apply {
+            set("placement.denied.text", "Cannot place")
+            set("placement.denied.channel", "ACTION_BAR")
+            set("commands.no-permission", "Missing permission")
+        })
+        PaperTestFixture(placementSettings = PlacementSettings(blocks = emptySet()), language = language).use { f ->
+            val player = f.installer
+            player.permissions.remove("fornaxcitadel.place")
+            val action = PlaceAction(f.position, PaperCitadelTypes.REINFORCED)
+            assertEquals(DispatchResult.Failed.DENY, f.actions.runAction(player.player, action))
+            if (player.chatMessages.isEmpty()) assertDelivery(player, "ACTION_BAR", "Cannot place")
+            else assertDelivery(player, "CHAT", "Missing permission")
+        }
+    }
+
+    @Test
     fun `action feedback reflects committed health after damage and repair`() {
-        val messages = PaperMessages.read(YamlConfiguration().apply {
+        val language = ConfigLang.read(YamlConfiguration().apply {
             set("placement.success.text", "{type} {type_health}")
             set("breaking.damaged.text", "{type_key} {type_health}")
             set("breaking.removed.text", "{type_key} {type_health}")
             set("repair.success.text", "{type} {type_health}")
             set("repair.denied.text", "{type} {old_type} {type_health}")
         })
-        PaperTestFixture(messages = messages).use { f ->
+        PaperTestFixture(language = language).use { f ->
             val type = PaperCitadelTypes.REINFORCED
             val name = type.asString()
             f.installer.permissions.add("fornaxcitadel.admin")
@@ -65,11 +104,11 @@ class PaperGameplayMessagesTest {
 
     @Test
     fun `upgrade feedback uses the original and destination types through rejection and commit`() {
-        val messages = PaperMessages.read(YamlConfiguration().apply {
+        val language = ConfigLang.read(YamlConfiguration().apply {
             set("upgrade.denied.text", "{old_type_name} → {type_name}")
             set("upgrade.success.text", "{old_type} {old_type_lvl} {type} {type_lvl} {type_health}")
         })
-        PaperTestFixture(messages = messages).use { f ->
+        PaperTestFixture(language = language).use { f ->
             f.place()
             val source = PaperCitadelTypes.REINFORCED
             val destination = PaperCitadelTypes.MATURING
@@ -85,12 +124,12 @@ class PaperGameplayMessagesTest {
     @Test
     fun `placement routing preserves consumption and rejected interaction behavior`() {
         for (channel in CHANNELS) {
-            val messages = messages(
+            val language = language(
                 "placement.success" to channel,
                 "placement.denied" to channel,
                 "placement.invalid-block" to channel
             )
-            PaperTestFixture(messages = messages).use { fixture ->
+            PaperTestFixture(language = language).use { fixture ->
                 fixture.installer.held = fixture.reinforcementStack()
                 fixture.installer.failIfActionBarDisabled(channel)
                 val placed = fixture.interact()
@@ -136,8 +175,8 @@ class PaperGameplayMessagesTest {
     @Test
     fun `damage and removal routing preserve health and break the block after removal`() {
         for (channel in CHANNELS) {
-            val messages = messages("breaking.damaged" to channel, "breaking.removed" to channel)
-            PaperTestFixture(messages = messages).use { fixture ->
+            val language = language("breaking.damaged" to channel, "breaking.removed" to channel)
+            PaperTestFixture(language = language).use { fixture ->
                 fixture.place()
                 fixture.playerDamage.register(PlayerDamageModifier { _, _, _ -> 50.0 })
                 fixture.stranger.failIfActionBarDisabled(channel)
@@ -164,8 +203,8 @@ class PaperGameplayMessagesTest {
     @Test
     fun `unavailable data and permission rejection remain protected in every channel`() {
         for (channel in CHANNELS) {
-            val messages = messages("breaking.chunk-unavailable" to channel, "breaking.denied" to channel)
-            PaperTestFixture(load = false, messages = messages).use { fixture ->
+            val language = language("breaking.chunk-unavailable" to channel, "breaking.denied" to channel)
+            PaperTestFixture(load = false, language = language).use { fixture ->
                 fixture.stranger.failIfActionBarDisabled(channel)
                 val mining = BlockDamageEvent(fixture.stranger.player, fixture.block(), BlockFace.UP,
                     fixture.stranger.held, false)
@@ -184,7 +223,7 @@ class PaperGameplayMessagesTest {
                 assertTrue(fixture.breakBlock().isCancelled)
                 assertEquals(100.0, fixture.health())
                 assertEquals(0, fixture.vanillaBlockChanges)
-                val feedback = PlainTextComponentSerializer.plainText().serialize(messages.render("commands.no-permission"))
+                val feedback = PlainTextComponentSerializer.plainText().serialize(fixture.messages.render("commands.no-permission"))
                 assertDelivery(fixture.stranger, "CHAT", feedback)
             }
         }
@@ -193,8 +232,8 @@ class PaperGameplayMessagesTest {
     @Test
     fun `internal failures use their configured channel without consuming items or damaging blocks`() {
         for (channel in CHANNELS) {
-            val messages = messages("placement.error" to channel, "breaking.error" to channel)
-            PaperTestFixture(messages = messages).use { fixture ->
+            val language = language("placement.error" to channel, "breaking.error" to channel)
+            PaperTestFixture(language = language).use { fixture ->
                 fixture.place()
                 fixture.installer.held = fixture.reinforcementStack()
                 fixture.installer.failIfActionBarDisabled(channel)
@@ -221,13 +260,13 @@ class PaperGameplayMessagesTest {
 
     @Test
     fun `each outcome selects its own channel independently`() {
-        val messages = messages(
+        val language = language(
             "placement.success" to "CHAT",
             "placement.denied" to "NONE",
             "breaking.damaged" to "ACTION_BAR",
             "breaking.removed" to "CHAT"
         )
-        PaperTestFixture(messages = messages).use { fixture ->
+        PaperTestFixture(language = language).use { fixture ->
             fixture.installer.held = fixture.reinforcementStack()
             fixture.playerDamage.register(PlayerDamageModifier { _, _, _ -> 50.0 })
 
@@ -242,8 +281,8 @@ class PaperGameplayMessagesTest {
         }
     }
 
-    private fun messages(vararg channels: Pair<String, String>): PaperMessages =
-        PaperMessages.read(YamlConfiguration().apply {
+    private fun language(vararg channels: Pair<String, String>): ConfigLang =
+        ConfigLang.read(YamlConfiguration().apply {
             for ((key, channel) in channels) {
                 set("$key.text", key)
                 set("$key.channel", channel)

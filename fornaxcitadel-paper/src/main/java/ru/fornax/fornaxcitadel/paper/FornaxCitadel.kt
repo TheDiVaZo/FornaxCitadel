@@ -19,14 +19,11 @@ import ru.fornax.fornaxcitadel.core.storage.CitadelStorage
 import ru.fornax.fornaxcitadel.core.systems.observation.ObservationService
 import ru.fornax.fornaxcitadel.paper.command.CitadelCommand
 import ru.fornax.fornaxcitadel.paper.command.CitadelCommandRegistration
-import ru.fornax.fornaxcitadel.paper.config.DismantleSettingsReader
-import ru.fornax.fornaxcitadel.paper.config.ExplosionPowerSettingsReader
-import ru.fornax.fornaxcitadel.paper.config.PaperMessages
-import ru.fornax.fornaxcitadel.paper.config.PaperSettingsReader
-import ru.fornax.fornaxcitadel.paper.config.PlacementSettingsReader
-import ru.fornax.fornaxcitadel.paper.config.loadYamlFile
+import ru.fornax.fornaxcitadel.paper.config.ConfigLang
+import ru.fornax.fornaxcitadel.paper.config.ConfigPlugin
+import ru.fornax.fornaxcitadel.paper.config.MessageRender
 import ru.fornax.fornaxcitadel.paper.event.CitadelActionEventPublisher
-import ru.fornax.fornaxcitadel.paper.integration.placeholderapi.PlaceholderApiIntegration
+import ru.fornax.fornaxcitadel.paper.integration.placeholderapi.PAPIIntegration
 import ru.fornax.fornaxcitadel.paper.integration.worldguard.WorldGuardIntegration
 import ru.fornax.fornaxcitadel.paper.material.CombineMaterialRegistry
 import ru.fornax.fornaxcitadel.paper.material.MaterialFacade
@@ -34,6 +31,7 @@ import ru.fornax.fornaxcitadel.paper.modules.BlockFinderService
 import ru.fornax.fornaxcitadel.paper.modules.chunks.PaperChunkService
 import ru.fornax.fornaxcitadel.paper.modules.observation.Full3DObservation
 import ru.fornax.fornaxcitadel.paper.modules.observation.PaperObservationService
+import ru.fornax.fornaxcitadel.paper.modules.placeholder.CitadelPlaceholderService
 import ru.fornax.fornaxcitadel.paper.modules.placement.register
 import ru.fornax.fornaxcitadel.paper.modules.resolver.MaterialPlacementService
 import ru.fornax.fornaxcitadel.paper.modules.placement.isReinforceable
@@ -69,10 +67,10 @@ class FornaxCitadel : JavaPlugin() {
             check(citadelStorage == null && chunkBackend == null && schedulerAdapter == null) {
                 "Previous citadel storage shutdown has not completed"
             }
-            saveDefaultConfig()
-            val settings = PaperSettingsReader.read(config)
+            val pluginConfig = ConfigPlugin.load(this)
+            val settings = pluginConfig.settings
             settings.acidConfigurationError?.let { logger.severe("Acid is disabled because its configuration is invalid: $it") }
-            val messages = PaperMessages.load(this)
+            val language = ConfigLang.load(this)
             val scheduler = PaperScheduler(this).also { schedulerAdapter = it }
             val backend = PersistContainerChunkStorage(this, scheduler).also { chunkBackend = it }
             val types = TypeManager()
@@ -87,10 +85,12 @@ class FornaxCitadel : JavaPlugin() {
             val blockFinder = BlockFinderService(server, manager::isChunkLoaded)
             val materials = CombineMaterialRegistry()
             val materialPlacement = MaterialPlacementService(materials, blockFinder)
-            val actions = ActionFacade(CitadelActionEventPublisher(this))
+            val actions = ActionFacade(CitadelActionEventPublisher(this), logger)
             val citadels = CitadelFacade(manager, materialPlacement)
             val coreGameplay = CoreGameplay(citadels, blockFinder::isReinforceable)
             settings.citadelTypes.register(coreGameplay)
+            val placeholders = CitadelPlaceholderService(coreGameplay, language.typeNames)
+            val messages = MessageRender(language.messages, language.typeNames, placeholders)
             val chunks = PaperChunkService(this, manager, backend).also { chunkService = it }
             val autosave = CitadelAutosaveService(
                 storage::beginSavePass, scheduler, settings.saveIntervalTicks, settings.maxChunksPerTick
@@ -106,7 +106,7 @@ class FornaxCitadel : JavaPlugin() {
                 logger.log(Level.SEVERE, "Citadel observation failed", failure)
             }
             paperGameplay = PaperGameplay(
-                this, settings, messages, actions, citadels,
+                this, settings, messages, placeholders, actions, citadels,
                 coreGameplay, materials, materialPlacement, blockFinder, observation
             )
             val observationSource = Full3DObservation(this, citadels, chunks,
@@ -116,7 +116,7 @@ class FornaxCitadel : JavaPlugin() {
                 this, actions, citadels, coreGameplay.healthFacade, materials, coreGameplay.definitions,
                 messages, paperGameplay.acid,
                 reload = {
-                    reloadPaperConfiguration(dataFolder, paperGameplay, messages)
+                    reloadPaperConfiguration(dataFolder, pluginConfig, paperGameplay, language)
                     commandRegistration?.updateMessages(messages)
                 },
                 save = chunks::saveAll
@@ -131,7 +131,7 @@ class FornaxCitadel : JavaPlugin() {
                 definitions = coreGameplay.definitions,
                 health = coreGameplay.healthFacade,
                 maturation = coreGameplay.maturationFacade,
-                placeholders = paperGameplay.placeholders
+                placeholders = placeholders
             )
             if (server.pluginManager.isPluginEnabled("WorldGuard")) {
                 WorldGuardIntegration.register(pluginApi, messages)
@@ -144,7 +144,7 @@ class FornaxCitadel : JavaPlugin() {
             api = pluginApi
             server.servicesManager.register(FornaxCitadelAPI::class.java, api, this, ServicePriority.Normal)
             if (server.pluginManager.isPluginEnabled("PlaceholderAPI")) {
-                placeholderIntegration = PlaceholderApiIntegration.register(this, api, messages)
+                placeholderIntegration = PAPIIntegration.register(this, api, messages)
             }
             val commands = CitadelCommandRegistration(::getCommand, command, messages)
             commandRegistration = commands
@@ -214,15 +214,11 @@ class FornaxCitadel : JavaPlugin() {
     }
 }
 
-internal fun reloadPaperConfiguration(dataFolder: File, gameplay: PaperGameplay, messages: PaperMessages) {
-    val config = loadYamlFile(dataFolder.resolve("config.yml"))
-    val placement = PlacementSettingsReader.read(config)
-    val dismantle = DismantleSettingsReader.read(config)
-    val explosionPowers = ExplosionPowerSettingsReader.read(config)
-    val nextMessages = PaperMessages.read(dataFolder.resolve("lang.yml"))
-
-    gameplay.updateSettings(placement, dismantle, explosionPowers)
-    messages.replaceWith(nextMessages)
+internal fun reloadPaperConfiguration(dataFolder: File, config: ConfigPlugin, gameplay: PaperGameplay, language: ConfigLang) {
+    config.reload(dataFolder.resolve("config.yml"))
+    val settings = config.settings
+    gameplay.updateSettings(settings.placement, settings.dismantle, settings.explosionPowers)
+    language.reload(dataFolder.resolve("lang.yml"))
 }
 
 internal fun PaperChunkService.enableWithAddons(plugins: Array<out Plugin>, citadels: CitadelFacade, core: CoreGameplay) {

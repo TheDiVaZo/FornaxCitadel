@@ -1,8 +1,14 @@
 package ru.fornax.fornaxcitadel.paper
 
+import org.bukkit.ExplosionResult
+import org.bukkit.Material
 import org.bukkit.configuration.InvalidConfigurationException
+import org.bukkit.configuration.file.YamlConfiguration
+import org.bukkit.entity.Entity
+import org.bukkit.entity.EntityType
 import org.bukkit.entity.Player
 import org.bukkit.event.Listener
+import org.bukkit.event.entity.EntityExplodeEvent
 import org.junit.jupiter.api.io.TempDir
 import ru.fornax.fornaxcitadel.addon.CoreGameplay
 import ru.fornax.fornaxcitadel.core.facade.ActionFacade
@@ -11,19 +17,20 @@ import ru.fornax.fornaxcitadel.core.systems.dispatcher.Dispatcher.DispatchResult
 import ru.fornax.fornaxcitadel.core.systems.dispatcher.NamedSource
 import ru.fornax.fornaxcitadel.core.systems.observation.ObservationService
 import ru.fornax.fornaxcitadel.core.util.Key
+import ru.fornax.fornaxcitadel.modules.dismantle.DismantleAction
+import ru.fornax.fornaxcitadel.modules.health.DamageAction
 import ru.fornax.fornaxcitadel.modules.place.PlaceAction
-import ru.fornax.fornaxcitadel.paper.config.PaperMessages
-import ru.fornax.fornaxcitadel.paper.config.PaperSettings
+import ru.fornax.fornaxcitadel.paper.config.ConfigLang
+import ru.fornax.fornaxcitadel.paper.config.MessageRender
+import ru.fornax.fornaxcitadel.paper.config.ConfigPlugin
 import ru.fornax.fornaxcitadel.paper.modules.breaking.PaperBreakingListener
 import ru.fornax.fornaxcitadel.paper.modules.dismantle.DismantleSettings
 import ru.fornax.fornaxcitadel.paper.modules.environment.PaperEnvironmentListener
 import ru.fornax.fornaxcitadel.paper.modules.explosion.PaperExplosionListener
 import ru.fornax.fornaxcitadel.paper.modules.explosion.ExplosionPowerSettings
 import ru.fornax.fornaxcitadel.paper.modules.placement.BlockListType
-import ru.fornax.fornaxcitadel.paper.modules.placement.CitadelTypeSettings
-import ru.fornax.fornaxcitadel.paper.modules.placement.CitadelTypesSettings
-import ru.fornax.fornaxcitadel.modules.health.HealthDefinition
 import ru.fornax.fornaxcitadel.paper.modules.placement.PaperPlacementListener
+import ru.fornax.fornaxcitadel.paper.modules.placeholder.CitadelPlaceholderService
 import ru.fornax.fornaxcitadel.paper.modules.placement.PlacementSettings
 import ru.fornax.fornaxcitadel.paper.modules.placement.register
 import java.io.File
@@ -39,8 +46,8 @@ class PaperGameplayTest {
     @Test
     fun `newcomer damage modifier applies only to the gameplay instance that enables it`() {
         PaperTestFixture(initializeSystems = false).use { paper ->
-            fun gameplay(settings: PaperSettings) = PaperGameplay(
-                paper.plugin, settings, PaperMessages.defaults(), ActionFacade(paper.publisher), paper.citadels,
+            fun gameplay(settings: ConfigPlugin.Settings) = PaperGameplay(
+                paper.plugin, settings, paper.messages, paper.placeholders, ActionFacade(paper.publisher), paper.citadels,
                 paper.coreGameplay, paper.materials, paper.materialPlacement, paper.blockFinder,
                 ObservationService<Player>(paper.manager, ManualScheduler())
             )
@@ -60,38 +67,99 @@ class PaperGameplayTest {
     }
 
     @Test
-    fun `reload validates both files before publishing and reads only live sections`(@TempDir dataFolder: File) {
+    fun `reload applies valid plugin settings to gameplay before loading the language`(@TempDir dataFolder: File) {
         platform().use { paper ->
-            val language = PaperMessages.defaults()
-            val gameplay = Runtime(paper).construct(language)
+            val runtime = Runtime(paper)
+            val gameplay = runtime.construct()
             val config = dataFolder.resolve("config.yml")
             val lang = dataFolder.resolve("lang.yml")
-            val originalDescription = language.plainText("commands.description")
-            config.writeText("""
+            val original = runtime.config.settings
+            val originalDescription = runtime.messages.plainText("commands.description")
+            val placement = "placement:\n  block-list:\n    type: BLACKLIST\n"
+
+            fun assertUnchanged() {
+                assertSame(original, runtime.config.settings)
+                assertEquals(BlockListType.WHITELIST, gameplay.placement.blockList.listType)
+                assertEquals(originalDescription, runtime.messages.plainText("commands.description"))
+            }
+            fun reload() = reloadPaperConfiguration(dataFolder, runtime.config, gameplay, runtime.language)
+
+            lang.writeText("commands:\n  description: Updated")
+            for (invalid in listOf("storage:\n  max-chunks-per-tick: invalid", "acid:\n  enabled: invalid", "explosions: invalid")) {
+                config.writeText(placement + invalid)
+                assertFailsWith<IllegalArgumentException> { reload() }
+                assertUnchanged()
+            }
+            config.writeText("dismantle: [")
+            assertFailsWith<InvalidConfigurationException> { reload() }
+            assertUnchanged()
+
+            config.writeText(placement)
+            lang.writeText("format: invalid\ncommands:\n  description: Unpublished")
+            assertFailsWith<IllegalArgumentException> { reload() }
+            assertEquals(BlockListType.BLACKLIST, runtime.config.settings.placement.listType)
+            assertEquals(BlockListType.BLACKLIST, gameplay.placement.blockList.listType)
+            assertEquals(originalDescription, runtime.messages.plainText("commands.description"))
+        }
+    }
+
+    @Test
+    fun `reload publishes all settings and updates live gameplay services`(@TempDir dataFolder: File) {
+        platform().use { paper ->
+            val runtime = Runtime(paper)
+            val gameplay = runtime.construct()
+            val wall = Key("fornaxcitadel", "test_wall")
+            val place = PlaceAction(paper.position, wall)
+            paper.loadChunk(0, 0)
+            paper.material(Material.DIRT)
+            dataFolder.resolve("config.yml").writeText("""
+                storage:
+                  max-chunks-per-tick: 19
+                acid:
+                  enabled: false
+                citadel-types:
+                  test_wall:
+                    health: 120
                 placement:
                   block-list:
                     type: BLACKLIST
-                storage:
-                  max-chunks-per-tick: invalid
+                    blocks: []
+                dismantle:
+                  refund-chance: 0.0
+                explosions:
+                  default-entity-power: 2.0
             """.trimIndent())
-            lang.writeText("format: invalid")
-
-            assertFailsWith<IllegalArgumentException> { reloadPaperConfiguration(dataFolder, gameplay, language) }
-            assertEquals(BlockListType.WHITELIST, gameplay.placement.blockList.listType)
-            assertEquals(originalDescription, language.plainText("commands.description"))
-
-            lang.writeText("commands:\n  description: Updated")
-            reloadPaperConfiguration(dataFolder, gameplay, language)
-            assertEquals(BlockListType.BLACKLIST, gameplay.placement.blockList.listType)
-            assertEquals("Updated", language.plainText("commands.description"))
-
-            lang.writeText("commands:\n  description: Another update")
-            config.writeText("explosions: invalid")
-            assertFailsWith<IllegalArgumentException> { reloadPaperConfiguration(dataFolder, gameplay, language) }
-            config.writeText("dismantle: [")
-            assertFailsWith<InvalidConfigurationException> { reloadPaperConfiguration(dataFolder, gameplay, language) }
-            assertEquals(BlockListType.BLACKLIST, gameplay.placement.blockList.listType)
-            assertEquals("Updated", language.plainText("commands.description"))
+            dataFolder.resolve("lang.yml").writeText("commands:\n  description: Updated")
+            try {
+                gameplay.onEnable()
+                assertEquals(DispatchResult.Failed.DENY, runtime.actions.runAction(paper.installer.player, place))
+                reloadPaperConfiguration(dataFolder, runtime.config, gameplay, runtime.language)
+                val settings = runtime.config.settings
+                assertEquals(19, settings.maxChunksPerTick)
+                assertFalse(settings.acid.enabled)
+                assertEquals(120.0, settings.citadelTypes.types.getValue("test_wall").health.maxHealth)
+                assertEquals("Updated", runtime.messages.plainText("commands.description"))
+                assertEquals(BlockListType.BLACKLIST, gameplay.placement.blockList.listType)
+                assertTrue(gameplay.acid.registry.settings.enabled)
+                assertEquals(65.0, runtime.core.healthFacade.findDefinition(wall)?.maxHealth)
+                assertEquals(DispatchResult.Ok, runtime.actions.runAction(paper.installer.player, place))
+                val target = assertNotNull(paper.citadels.findProtecting(paper.position))
+                val creeper = paperProxy<Entity>("creeper") { method, _ ->
+                    when (method.name) {
+                        "getUniqueId" -> paper.stranger.id
+                        "getType" -> EntityType.CREEPER
+                        else -> unsupported(method)
+                    }
+                }
+                val block = paper.block()
+                val event = EntityExplodeEvent(creeper, block.location, mutableListOf(block), 1.0f, ExplosionResult.DESTROY)
+                dispatch(paper.explosionListener, event, paper.plugin)
+                assertEquals(45.0, runtime.core.healthFacade.currentHealth(target))
+                assertEquals(DispatchResult.Ok, runtime.actions.runAction(paper.installer.player, DismantleAction(paper.position)))
+                assertTrue(paper.droppedItems.isEmpty())
+            } finally {
+                gameplay.onDisable()
+            }
         }
     }
 
@@ -147,7 +215,7 @@ class PaperGameplayTest {
     }
 
     @Test
-    fun `a late executor conflict preserves existing registrations and allows a retry`() = platform().use { paper ->
+    fun `gameplay starts with an existing named placement executor and installs its other actions`() = platform().use { paper ->
         val runtime = Runtime(paper)
         val source = NamedSource(Key("addon", "builder"))
         val action = PlaceAction(paper.position, Key("fornaxcitadel", "test_wall"))
@@ -159,18 +227,23 @@ class PaperGameplayTest {
             true
         }
 
-        assertFailsWith<IllegalArgumentException> { runtime.construct() }
+        val gameplay = runtime.construct()
         assertTrue(paper.listenerRegistrations.isEmpty())
-        assertEquals(DispatchResult.Failed.NO_FOUND_EXECUTOR, runtime.actions.execute(Player::class.java, paper.installer.player, action))
-        assertEquals(DispatchResult.Ok, runtime.actions.execute(sourceType, source, action))
-        assertEquals(1, calls)
-
-        runtime.actions.unregisterExecutor(sourceType, PlaceAction::class.java)
-        runtime.construct()
         paper.loadChunk(0, 0)
-        assertEquals(DispatchResult.Ok, runtime.actions.execute(sourceType, source, action))
-        assertNotNull(paper.citadels.findProtecting(paper.position))
-        assertEquals(1, calls)
+        try {
+            gameplay.onEnable()
+            assertGameplayListeners(paper)
+            assertEquals(DispatchResult.Ok, runtime.actions.execute(sourceType, source, action))
+            assertEquals(1, calls)
+
+            assertEquals(DispatchResult.Ok, runtime.actions.execute(Player::class.java, paper.installer.player, action))
+            val target = assertNotNull(paper.citadels.findProtecting(paper.position))
+            assertEquals(DispatchResult.Ok, runtime.actions.execute(sourceType, source, DamageAction(paper.position, 5.0)))
+            assertEquals(60.0, runtime.core.healthFacade.currentHealth(target))
+        } finally {
+            gameplay.onDisable()
+        }
+        assertTrue(paper.listenerRegistrations.isEmpty())
     }
 
     @Test
@@ -209,16 +282,22 @@ class PaperGameplayTest {
     private class Runtime(private val paper: PaperTestFixture) {
         val actions = ActionFacade(paper.publisher)
         val core = CoreGameplay(paper.citadels)
-        private val settings = PaperSettings(citadelTypes = CitadelTypesSettings(mapOf(
-            "test_wall" to CitadelTypeSettings(Key("minecraft", "iron_ingot"), 1, health = HealthDefinition(65.0))
-        )))
+        val language = ConfigLang.defaults()
+        private val placeholders = CitadelPlaceholderService(core, language.typeNames)
+        val messages = MessageRender(language.messages, language.typeNames, placeholders)
+        val config = ConfigPlugin.read(YamlConfiguration().apply {
+            set("citadel-types.test_wall.item", "minecraft:iron_ingot")
+            set("citadel-types.test_wall.lvl", 1)
+            set("citadel-types.test_wall.health", 65.0)
+            set("dismantle.refund-chance", 1.0)
+        })
 
         init {
-            settings.citadelTypes.register(core)
+            config.settings.citadelTypes.register(core)
         }
 
-        fun construct(messages: PaperMessages = PaperMessages.defaults()) =
-            PaperGameplay(paper.plugin, settings, messages, actions, paper.citadels,
+        fun construct() =
+            PaperGameplay(paper.plugin, config.settings, messages, placeholders, actions, paper.citadels,
                 core, paper.materials, paper.materialPlacement, paper.blockFinder,
                 ObservationService<Player>(paper.manager, ManualScheduler()))
     }

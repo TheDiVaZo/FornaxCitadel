@@ -57,7 +57,7 @@ class CitadelPlaceholderService @JvmOverloads constructor(
 
     @JvmOverloads
     fun resolve(name: String, context: PlaceholderContext? = null): String? =
-        resolve(name, context, this, typeNameRegistry)
+        resolve(name, context, this, typeNameRegistry?.snapshot())
 
     private fun resolveDefinitionField(name: String): String? {
         val (suffix, field) = PROFILE_FIELDS.entries.firstOrNull { name.endsWith(it.key) } ?: return null
@@ -92,7 +92,7 @@ class CitadelPlaceholderService @JvmOverloads constructor(
         internal fun needsContext(name: String): Boolean = name in CONTEXT_FIELDS || name in NAME_FIELDS
 
         internal fun resolve(
-            name: String, context: PlaceholderContext?, service: CitadelPlaceholderService?, typeNameRegistry: TypeNameRegistry?
+            name: String, context: PlaceholderContext?, service: CitadelPlaceholderService?, typeNames: Map<Key, String>?
         ): String? {
             val field = CONTEXT_FIELDS[name]
             if (field != null) return context?.let(field)
@@ -102,20 +102,11 @@ class CitadelPlaceholderService @JvmOverloads constructor(
                 context?.let(select)?.key ?: return null
             } else {
                 val id = definitionKey(name.removeSuffix("_name")) ?: return null
-                if (service == null) return typeNameRegistry?.typeName(id)
+                if (service == null) return typeNames?.get(id)
                 if (service.definitions.find(id) == null) return null
                 id
             }
-            return typeNameRegistry?.typeName(key) ?: key.asString()
-        }
-
-        internal fun definitionKey(id: String): Key? {
-            val separator = id.indexOf(':')
-            val namespace = if (separator < 0) "fornaxcitadel" else id.substring(0, separator)
-            val value = id.substring(separator + 1)
-            if (namespace.isEmpty() || value.isEmpty() || !Key.parseableNamespace(namespace) || !Key.parseableValue(value))
-                return null
-            return Key(namespace, value)
+            return typeNames?.get(key) ?: key.asString()
         }
 
         private fun number(value: Double, scale: Int? = null): String? {

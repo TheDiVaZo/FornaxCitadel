@@ -29,7 +29,6 @@ import ru.fornax.fornaxcitadel.modules.health.DamageModifier
 import ru.fornax.fornaxcitadel.modules.health.Maturing
 import ru.fornax.fornaxcitadel.modules.place.PlaceAction
 import ru.fornax.fornaxcitadel.modules.repair.RepairAction
-import ru.fornax.fornaxcitadel.paper.config.PaperMessages
 import ru.fornax.fornaxcitadel.paper.modules.acid.AcidResult
 import ru.fornax.fornaxcitadel.paper.modules.acid.AcidSettings
 import ru.fornax.fornaxcitadel.paper.modules.dismantle.DismantleSettings
@@ -221,7 +220,7 @@ class LiveCitadelSettingsTest {
                 f.installer.permissions.add("fornaxcitadel.admin")
                 assertTrue(placeAt(protectedTarget, protected))
                 f.installer.permissions.remove("fornaxcitadel.admin")
-                assertContains(info(f, protectedTarget).last(), PaperMessages.defaults().plainText("commands.info-invulnerable"))
+                assertContains(info(f, protectedTarget).last(), f.messages.plainText("commands.info-invulnerable"))
 
                 val acid = assertNotNull(f.acidService)
                 val inspected = assertIs<AcidResult.Information>(acid.inspect(f.installer.player, f.block()))

@@ -11,7 +11,7 @@ import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler.Result
 import ru.fornax.fornaxcitadel.core.systems.dispatcher.CitadelAction
 import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.paper.FornaxCitadelAPI
-import ru.fornax.fornaxcitadel.paper.config.PaperMessages
+import ru.fornax.fornaxcitadel.paper.config.MessageRender
 import ru.fornax.fornaxcitadel.paper.modules.placeholder.denialContext
 
 internal object WorldGuardIntegration {
@@ -33,11 +33,11 @@ internal object WorldGuardIntegration {
         }
     }
 
-    fun register(api: FornaxCitadelAPI, messages: PaperMessages) {
+    fun register(api: FornaxCitadelAPI, messages: MessageRender) {
         register(api.action, messages, WorldGuardActionValidator(reinforceFlag, api.citadel), api.citadel)
     }
 
-    fun register(actions: ActionFacade, messages: PaperMessages, validator: ActionHandler<Player, CitadelAction>, citadels: CitadelFacade) {
+    fun register(actions: ActionFacade, messages: MessageRender, validator: ActionHandler<Player, CitadelAction>, citadels: CitadelFacade) {
         actions.registerHandler(Player::class.java, Key("paper", "worldguard"), CitadelAction::class.java) { player, action ->
             val result = validator.handle(player, action)
             if (result == Result.DENY) messages.reportActionDenial(player, action) {

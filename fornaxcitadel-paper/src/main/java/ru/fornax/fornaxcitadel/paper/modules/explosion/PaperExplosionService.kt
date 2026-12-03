@@ -183,12 +183,10 @@ class PaperExplosionService @JvmOverloads constructor(
 
     companion object {
         internal fun register(registration: PaperModuleRegistration): PaperExplosionService {
-            registration.actionRegistration.explosionActions { actions ->
-                actions.registerHandler(
-                    ExplosionSource::class.java, Key("paper", "explosion_world"), DamageAction::class.java,
-                    ExplosionSourceValidator()
-                )
-            }
+            registration.actions.registerHandler(
+                ExplosionSource::class.java, Key("paper", "explosion_world"), DamageAction::class.java,
+                ExplosionSourceValidator()
+            )
             return registration.manage(PaperExplosionService(
                 registration.plugin, registration.actions, registration.citadels, registration.settings.explosionPowers
             ))

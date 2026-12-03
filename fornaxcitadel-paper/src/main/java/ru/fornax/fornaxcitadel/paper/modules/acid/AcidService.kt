@@ -164,9 +164,9 @@ class AcidService(
             val handler = AcidActionHandler(registration.plugin.server, registration.citadels, registration.messages)
             val executor = AcidExecutor(service, registration.messages)
             val actions = registration.actions
-            registration.actionRegistration.commonActions { sourceType ->
-                actions.registerHandler(sourceType, Key("paper", "acid"), AcidAction::class.java, handler::handle)
-                actions.registerExecutor(sourceType, AcidAction::class.java, executor::execute)
+            registration.actionRegistration.forEachSource { sourceType ->
+                actions.registerHandler(sourceType, Key("paper", "acid"), AcidAction::class.java, handler)
+                actions.registerExecutor(sourceType, AcidAction::class.java, executor)
             }
             return registration.manage(service)
         }

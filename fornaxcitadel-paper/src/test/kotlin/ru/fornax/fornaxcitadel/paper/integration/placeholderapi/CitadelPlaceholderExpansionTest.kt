@@ -74,7 +74,7 @@ class CitadelPlaceholderExpansionTest {
     }
 
     private fun PaperTestFixture.expansion() =
-        CitadelPlaceholderExpansion(plugin, assertNotNull(messages.placeholders), citadels)
+        CitadelPlaceholderExpansion(plugin, placeholders, citadels)
 
     private fun requester(online: Player?): OfflinePlayer = paperProxy("offline player handle") { method, _ ->
         when (method.name) {

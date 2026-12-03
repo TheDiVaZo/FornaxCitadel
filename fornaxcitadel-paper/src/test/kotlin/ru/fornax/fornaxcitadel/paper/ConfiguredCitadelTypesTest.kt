@@ -21,7 +21,7 @@ import ru.fornax.fornaxcitadel.modules.health.Maturing
 import ru.fornax.fornaxcitadel.modules.place.PlaceAction
 import ru.fornax.fornaxcitadel.paper.material.MaterialAdapter
 import ru.fornax.fornaxcitadel.paper.material.MaterialRegistry
-import ru.fornax.fornaxcitadel.paper.config.PaperSettingsReader
+import ru.fornax.fornaxcitadel.paper.config.ConfigPlugin
 import ru.fornax.fornaxcitadel.paper.modules.placement.CitadelTypeSettings
 import ru.fornax.fornaxcitadel.paper.modules.placement.CitadelTypesSettings
 import ru.fornax.fornaxcitadel.modules.health.HealthDefinition
@@ -200,7 +200,7 @@ class ConfiguredCitadelTypesTest {
                   clay_guard: {item: clay_ball, health: 13}
             """.trimIndent())
         }
-        val fixture = PaperTestFixture(citadelSettings = PaperSettingsReader.read(config).citadelTypes)
+        val fixture = PaperTestFixture(citadelSettings = ConfigPlugin.read(config).settings.citadelTypes)
         val sanctuary = Key("fornaxcitadel", "sanctuary")
         assertTrue(fixture.coreGameplay.health.isInvulnerable(sanctuary))
         assertFalse(fixture.coreGameplay.health.isInvulnerable(Key("fornaxcitadel", "clay_guard")))
@@ -235,7 +235,7 @@ class ConfiguredCitadelTypesTest {
                     health: 37.0
             """.trimIndent())
         }
-        val fixture = PaperTestFixture(citadelSettings = PaperSettingsReader.read(config).citadelTypes)
+        val fixture = PaperTestFixture(citadelSettings = ConfigPlugin.read(config).settings.citadelTypes)
         val definition = Key("fornaxcitadel", "diamond_wall")
         assertEquals(Key("minecraft", "diamond"), fixture.citadelTypes.itemKey(definition))
         fixture.installer.held = TestItemStack(Material.AMETHYST_SHARD, 2)
@@ -263,7 +263,7 @@ class ConfiguredCitadelTypesTest {
                     health: 29.0
             """.trimIndent())
         }
-        val fixture = PaperTestFixture(citadelSettings = PaperSettingsReader.read(config).citadelTypes)
+        val fixture = PaperTestFixture(citadelSettings = ConfigPlugin.read(config).settings.citadelTypes)
         val definition = Key("fornaxcitadel", "steel_guard")
         val itemKey = Key("thirdparty", "steel_plate")
         val material = TestMaterialAdapter(itemKey)
@@ -334,7 +334,7 @@ class ConfiguredCitadelTypesTest {
                     health: 29.0
             """.trimIndent())
         }
-        val fixture = PaperTestFixture(citadelSettings = PaperSettingsReader.read(config).citadelTypes)
+        val fixture = PaperTestFixture(citadelSettings = ConfigPlugin.read(config).settings.citadelTypes)
         fixture.installer.permissions.add("fornaxcitadel.admin")
         val commands = fixture.command()
         val args = arrayOf("give", "steel_guard", "stranger", "3")

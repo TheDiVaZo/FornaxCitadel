@@ -1,7 +1,6 @@
 package ru.fornax.fornaxcitadel.paper
 
 import ru.fornax.fornaxcitadel.core.facade.ActionFacade
-import ru.fornax.fornaxcitadel.paper.config.PaperMessages
 
 import ru.fornax.fornaxcitadel.paper.event.CitadelActionExecutedEvent
 import kotlin.test.assertFalse
@@ -319,7 +318,7 @@ class AcidServiceTest {
             assertEquals(DispatchResult.Failed.ABSTAIN, activate(f))
             f.installer.permissions.add("fornaxcitadel.admin")
             assertEquals(DispatchResult.Failed.EXECUTOR_FAILED, activate(f))
-            assertEquals<Any?>(PaperMessages.defaults().render("commands.acid.not-reinforced"), f.installer.chatMessages.last())
+            assertEquals<Any?>(f.messages.render("commands.acid.not-reinforced"), f.installer.chatMessages.last())
             assertEquals(Material.GOLD_BLOCK, f.block().type)
         }
         fixture(settings = AcidSettings(types = listOf(AcidType("off", Material.GOLD_BLOCK, 1, 2.0, false)))).use { f ->
@@ -676,7 +675,7 @@ internal fun withAcidService(
     check(f.acidService == null)
     val actions = ActionFacade(f.publisher)
     val service = PaperGameplay(
-        f.plugin, f.settings.copy(acid = settings), PaperMessages.defaults(), actions, f.citadels,
+        f.plugin, f.settings.copy(acid = settings), f.messages, f.placeholders, actions, f.citadels,
         f.coreGameplay, materials, f.materialPlacement, f.blockFinder, ObservationService<Player>(f.manager, ManualScheduler())
     ).acid
     service.enable()

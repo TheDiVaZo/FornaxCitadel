@@ -18,7 +18,7 @@ import ru.fornax.fornaxcitadel.modules.acid.AcidAction
 import ru.fornax.fornaxcitadel.modules.dismantle.DismantleAction
 import ru.fornax.fornaxcitadel.modules.place.PlaceAction
 import ru.fornax.fornaxcitadel.modules.remove.RemoveAction
-import ru.fornax.fornaxcitadel.paper.config.PaperMessages
+import ru.fornax.fornaxcitadel.paper.config.MessageRender
 import ru.fornax.fornaxcitadel.paper.material.MaterialRegistry
 import ru.fornax.fornaxcitadel.paper.modules.acid.AcidResult
 import ru.fornax.fornaxcitadel.paper.modules.acid.AcidService
@@ -35,7 +35,7 @@ class CitadelCommand(
     private val health: HealthFacade,
     private val materials: MaterialRegistry,
     private val definitions: CitadelDefinitionRegistry,
-    private val messages: PaperMessages,
+    private val messages: MessageRender,
     private val acid: AcidService?,
     private val reload: () -> Unit,
     private val save: () -> Unit

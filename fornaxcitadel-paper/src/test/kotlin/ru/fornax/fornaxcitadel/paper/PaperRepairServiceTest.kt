@@ -21,7 +21,6 @@ import ru.fornax.fornaxcitadel.modules.health.Health
 import ru.fornax.fornaxcitadel.modules.health.Maturing
 import ru.fornax.fornaxcitadel.modules.place.PlaceAction
 import ru.fornax.fornaxcitadel.modules.repair.RepairAction
-import ru.fornax.fornaxcitadel.paper.config.PaperMessages
 import ru.fornax.fornaxcitadel.paper.material.MaterialAdapter
 import ru.fornax.fornaxcitadel.paper.material.MaterialRegistry
 import ru.fornax.fornaxcitadel.paper.modules.placement.PaperCitadelTypes
@@ -132,7 +131,7 @@ class PaperRepairServiceTest {
             dispatch(fixture.placementListener, fixture.interact(), fixture.plugin)
             assertEquals(10.0, fixture.health())
             assertEquals(2, fixture.installer.held.amount)
-            assertEquals<Any?>(PaperMessages.defaults().render("commands.no-permission"), fixture.installer.chatMessages.single())
+            assertEquals<Any?>(fixture.messages.render("commands.no-permission"), fixture.installer.chatMessages.single())
             fixture.installer.permissions.add("fornaxcitadel.repair")
 
             fixture.stranger.held = fixture.reinforcementStack()
@@ -341,7 +340,7 @@ class PaperRepairServiceTest {
             assertEquals(Event.Result.DENY, event.useItemInHand())
             assertEquals(10.0, fixture.health())
             assertEquals(2, fixture.installer.held.amount)
-            assertEquals<Any?>(PaperMessages.defaults().render("repair.error"), fixture.installer.actionBarMessages.single())
+            assertEquals<Any?>(fixture.messages.render("repair.error"), fixture.installer.actionBarMessages.single())
         }
     }
 

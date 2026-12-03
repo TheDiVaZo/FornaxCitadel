@@ -4,7 +4,12 @@ import ru.fornax.fornaxcitadel.core.systems.dispatcher.Action
 import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler.Result
 import ru.fornax.fornaxcitadel.core.systems.dispatcher.Dispatcher.DispatchResult
 import ru.fornax.fornaxcitadel.core.util.Key
+import java.util.logging.Handler
+import java.util.logging.Level
+import java.util.logging.LogRecord
+import java.util.logging.Logger
 import kotlin.test.Test
+import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
@@ -31,9 +36,6 @@ class ActionFacadeTest {
         assertEquals(0, calls)
 
         actions.registerExecutor(type, Probe::class.java) { _, _ -> true }
-        assertFailsWith<IllegalArgumentException> {
-            actions.registerExecutor(type, Probe::class.java) { _, _ -> false }
-        }
         assertEquals(DispatchResult.Ok, actions.execute(type, Actor, probe))
         assertEquals(DispatchResult.Failed.NO_FOUND_EXECUTOR, actions.execute(Actor::class.java, Actor, probe))
         actions.unregisterExecutor(type, Probe::class.java)
@@ -45,6 +47,40 @@ class ActionFacadeTest {
         assertEquals(2, calls)
         actions.unregisterHandler(type, grant)
         assertEquals(DispatchResult.Failed.ABSTAIN, actions.execute(type, Actor, probe))
+    }
+
+    @Test
+    fun `a duplicate executor warns once and keeps the first executor for its source`() {
+        val records = mutableListOf<LogRecord>()
+        val actions = ActionFacade({ _, _ -> }, recordingLogger(records))
+        actions.registerExecutor(type, Probe::class.java) { _, _ -> true }
+        actions.registerExecutor(type, Probe::class.java) { _, _ -> false }
+        actions.registerHandler(type, grant, Probe::class.java) { _, _ -> Result.GRANT }
+        actions.registerExecutor(Actor::class.java, Probe::class.java) { _, _ -> false }
+        actions.registerHandler(Actor::class.java, grant, Probe::class.java) { _, _ -> Result.GRANT }
+
+        assertEquals(DispatchResult.Ok, actions.execute(type, Actor, Probe()))
+        assertEquals(DispatchResult.Failed.EXECUTOR_FAILED, actions.execute(Actor::class.java, Actor, Probe()))
+        val warning = records.single()
+        assertEquals(Level.WARNING, warning.level)
+        assertContains(warning.message, type.name)
+        assertContains(warning.message, Probe::class.java.name)
+    }
+
+    @Test
+    fun `a duplicate handler key warns once even for a different action class and keeps the first handler`() {
+        val records = mutableListOf<LogRecord>()
+        val actions = ActionFacade({ _, _ -> }, recordingLogger(records))
+        actions.registerHandler(type, grant, Action::class.java) { _, _ -> Result.GRANT }
+        actions.registerHandler(type, grant, Probe::class.java) { _, _ -> Result.DENY }
+        actions.registerExecutor(type, Probe::class.java) { _, _ -> true }
+
+        assertEquals(DispatchResult.Ok, actions.execute(type, Actor, Probe()))
+        val warning = records.single()
+        assertEquals(Level.WARNING, warning.level)
+        assertContains(warning.message, type.name)
+        assertContains(warning.message, grant.toString())
+        assertContains(warning.message, Probe::class.java.name)
     }
 
     @Test
@@ -104,4 +140,14 @@ class ActionFacadeTest {
         assertFailsWith<IllegalStateException> { actions.execute(type, Actor, Probe()) }
         assertEquals(DispatchResult.Ok, actions.execute(type, Actor, Probe(1)))
     }
+
+    private fun recordingLogger(records: MutableList<LogRecord>): Logger =
+        Logger.getAnonymousLogger().apply {
+            useParentHandlers = false
+            addHandler(object : Handler() {
+                override fun publish(record: LogRecord) { records.add(record) }
+                override fun flush() {}
+                override fun close() {}
+            })
+        }
 }

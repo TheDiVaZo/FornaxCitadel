@@ -20,7 +20,7 @@ import ru.fornax.fornaxcitadel.modules.health.DamageAction
 import ru.fornax.fornaxcitadel.modules.place.PlaceAction
 import ru.fornax.fornaxcitadel.modules.repair.RepairAction
 import ru.fornax.fornaxcitadel.modules.upgrade.UpgradeAction
-import ru.fornax.fornaxcitadel.paper.config.PaperMessages
+import ru.fornax.fornaxcitadel.paper.config.ConfigLang
 import ru.fornax.fornaxcitadel.paper.integration.worldguard.WorldGuardActionValidator
 import ru.fornax.fornaxcitadel.paper.integration.worldguard.WorldGuardIntegration
 import ru.fornax.fornaxcitadel.paper.integration.worldguard.validateWorldGuardRegions
@@ -38,17 +38,17 @@ class WorldGuardGameplayTest {
     private val claim = ProtectedCuboidRegion("claim", BlockVector3.at(0, 0, 0), BlockVector3.at(15, 64, 15))
     private val membership = mutableMapOf<UUID, Association>()
     private fun fixture(
-        messages: PaperMessages = PaperMessages.defaults(),
+        language: ConfigLang = ConfigLang.defaults(),
         placement: PlacementSettings = PlacementSettings(),
         withWorldGuard: Boolean = true
-    ) = PaperTestFixture(messages = messages, placementSettings = placement).also { f ->
+    ) = PaperTestFixture(language = language, placementSettings = placement).also { f ->
         if (withWorldGuard) {
             val validator = WorldGuardActionValidator(f.citadels) { actor, pos, placing ->
                 val regions = if (claim.contains(pos.x, pos.y, pos.z)) setOf(claim) else emptySet()
                 val subject = Associables.constant(membership[actor.uniqueId] ?: Association.NON_MEMBER)
                 validateWorldGuardRegions(placing, subject, RegionResultSet(regions, null), null, reinforce)
             }
-            WorldGuardIntegration.register(f.actions, messages, validator, f.citadels)
+            WorldGuardIntegration.register(f.actions, f.messages, validator, f.citadels)
         }
     }
 
@@ -148,11 +148,11 @@ class WorldGuardGameplayTest {
 
     @Test
     fun `a placement denied by the region sends the configured message once`() {
-        val messages = PaperMessages.read(YamlConfiguration().apply {
+        val language = ConfigLang.read(YamlConfiguration().apply {
             set("placement.denied.text", "Region denied {type} ({type_lvl})")
             set("placement.denied.channel", "CHAT")
         })
-        fixture(messages).use { f ->
+        fixture(language).use { f ->
             f.material(Material.STONE)
             f.installer.held = f.reinforcementStack()
             val event = PlayerInteractEvent(f.installer.player, Action.RIGHT_CLICK_BLOCK, f.installer.held,

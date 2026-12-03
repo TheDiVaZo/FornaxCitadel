@@ -21,7 +21,7 @@ import ru.fornax.fornaxcitadel.modules.place.PlaceAction
 import ru.fornax.fornaxcitadel.modules.repair.RepairAction
 import ru.fornax.fornaxcitadel.modules.upgrade.UpgradeAction
 import ru.fornax.fornaxcitadel.paper.PaperModuleRegistration
-import ru.fornax.fornaxcitadel.paper.config.PaperMessages
+import ru.fornax.fornaxcitadel.paper.config.MessageRender
 import ru.fornax.fornaxcitadel.paper.material.MaterialRegistry
 import ru.fornax.fornaxcitadel.paper.material.consumeOneFromMainHand
 import ru.fornax.fornaxcitadel.paper.modules.BlockFinderService
@@ -30,23 +30,32 @@ import ru.fornax.fornaxcitadel.paper.modules.supportsCitadelData
 import java.util.logging.Level
 
 /** Resolves reinforcement item use into placement, repair or upgrade through core actions. */
-class PaperPlacementService @JvmOverloads constructor(
+class PaperPlacementService private constructor(
     private val plugin: Plugin,
     private val actions: ActionFacade,
     private val citadels: ReadableCitadelFacade,
     private val health: HealthFacade,
     private val definitions: CitadelDefinitionRegistry,
     private val materials: MaterialRegistry,
-    blockFinder: BlockFinderService,
-    settings: PlacementSettings = PlacementSettings(),
-    private val messages: PaperMessages = PaperMessages.defaults()
+    private val messages: MessageRender,
+    internal val blockList: PlacementBlockListValidator
 ) : LifecycleService {
+    @JvmOverloads
+    constructor(
+        plugin: Plugin,
+        actions: ActionFacade,
+        citadels: ReadableCitadelFacade,
+        health: HealthFacade,
+        definitions: CitadelDefinitionRegistry,
+        materials: MaterialRegistry,
+        blockFinder: BlockFinderService,
+        settings: PlacementSettings = PlacementSettings(),
+        messages: MessageRender = MessageRender.defaults()
+    ) : this(plugin, actions, citadels, health, definitions, materials, messages,
+        PlacementBlockListValidator(blockFinder, materials, settings.listType, settings.blocks, citadels))
+
     private val listener = PaperPlacementListener(this)
     private var enabled = false
-
-    internal val blockList = PlacementBlockListValidator(
-        blockFinder, materials, settings.listType, settings.blocks, citadels
-    )
 
     override fun enable() {
         if (enabled) return
@@ -177,10 +186,14 @@ class PaperPlacementService @JvmOverloads constructor(
     companion object {
         internal fun register(registration: PaperModuleRegistration): PaperPlacementService {
             val service = with(registration) {
+                val placement = settings.placement
+                val blockList = PlacementBlockListValidator(
+                    blockFinder, materials, placement.listType, placement.blocks, citadels, actionRegistration::deny
+                )
                 PaperPlacementService(plugin, actions, citadels, core.healthFacade, core.definitions, materials,
-                    blockFinder, settings.placement, messages)
+                    messages, blockList)
             }
-            registration.actionRegistration.commonRule("block_list", CitadelAction::class.java, service.blockList::handle)
+            registration.actionRegistration.commonRule("block_list", CitadelAction::class.java, service.blockList)
             return registration.manage(service)
         }
     }

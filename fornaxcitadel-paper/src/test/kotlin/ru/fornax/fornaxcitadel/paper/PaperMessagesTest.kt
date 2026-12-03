@@ -7,7 +7,8 @@ import org.bukkit.configuration.file.YamlConfiguration
 import org.bukkit.entity.Player
 import org.bukkit.plugin.Plugin
 import ru.fornax.fornaxcitadel.core.util.Key
-import ru.fornax.fornaxcitadel.paper.config.PaperMessages
+import ru.fornax.fornaxcitadel.paper.config.ConfigLang
+import ru.fornax.fornaxcitadel.paper.config.MessageRender
 import ru.fornax.fornaxcitadel.paper.modules.placeholder.CitadelPlaceholderService
 import ru.fornax.fornaxcitadel.paper.modules.placeholder.PlaceholderContext
 import ru.fornax.fornaxcitadel.paper.modules.placeholder.PlaceholderParser
@@ -27,13 +28,15 @@ import kotlin.test.assertTrue
 class PaperMessagesTest {
     @Test
     fun `unresolved placeholders stay visible and produce one warning identifying the message and missing names`() {
-        val messages = PaperMessages.read(YamlConfiguration().apply {
+        val config = YamlConfiguration().apply {
             set("citadel-types.reinforced", "Iron {inserted_value}")
             set("placement.success.text", "{type_name} / {type_max_health} / {unknown} / {unknown}")
             set("placement.success.fallback", "Old message")
             set("commands.info", "HP {type_health} / {type_max_health}")
-        })
-        PaperTestFixture(messages = messages).use { fixture ->
+        }
+        PaperTestFixture().use { fixture ->
+            val language = ConfigLang.read(config)
+            val messages = MessageRender(language.messages, language.typeNames, CitadelPlaceholderService(fixture.coreGameplay, language.typeNames))
             fixture.coreGameplay.health.unregisterDefinition(PaperCitadelTypes.REINFORCED)
             val noProfile = PlaceholderContext(type = fixture.typeSnapshot(PaperCitadelTypes.REINFORCED))
             fixture.place(PaperCitadelTypes.INVULNERABLE)
@@ -66,7 +69,7 @@ class PaperMessagesTest {
 
     @Test
     fun `bundled language contains every gameplay and command message`() {
-        val messages = PaperMessages.defaults()
+        val messages = MessageRender.defaults()
         val gameplay = listOf(
             "placement.invalid-block", "placement.denied", "placement.success", "placement.error",
             "breaking.chunk-unavailable", "breaking.denied", "breaking.removed", "breaking.damaged", "breaking.error",
@@ -83,7 +86,7 @@ class PaperMessagesTest {
             "info-not-reinforced", "info-unknown-type", "info-unknown-health", "info-invulnerable"
         ).map { "commands.$it" }
         for (key in gameplay + commands) assertTrue(messages.plainText(key).isNotBlank(), key)
-        assertSame(messages.render("commands.help"), PaperMessages.defaults().render("commands.help"))
+        assertSame(messages.render("commands.help"), MessageRender.defaults().render("commands.help"))
         assertEquals("/citadel place <тип>", messages.plainText("commands.usage.place"))
         assertEquals("/citadel give <one|two> [игрок] [1–64]",
             messages.plainText("commands.usage.give", "types" to "one|two"))
@@ -94,35 +97,55 @@ class PaperMessagesTest {
 
     @Test
     fun `reloading updates existing references and keeps independent bundled defaults`() {
-        val language = PaperMessages.defaults()
-        val existing = language
-        val other = PaperMessages.defaults()
+        val language = ConfigLang.defaults()
+        val store = language.messages
+        val names = language.typeNames
+        val existing = MessageRender(store, names)
+        val other = MessageRender.defaults()
         val original = other.render("placement.success")
-        val next = PaperMessages.read(YamlConfiguration().apply {
+        val originalName = names.typeName(PaperCitadelTypes.REINFORCED)
+        language.reload(YamlConfiguration().apply {
             set("placement.success.text", "Reloaded")
             set("placement.success.channel", "CHAT")
             set("commands.saved", "Saved")
+            set("citadel-types.reinforced", "Iron")
         })
 
-        language.replaceWith(next)
         val calls = mutableListOf<String>()
         val player = recipient(calls)
         existing.sendActionFeedback(player, "placement.success")
         assertEquals(listOf("sendMessage"), calls)
         assertEquals("Reloaded", existing.plainText("placement.success"))
         assertEquals("Saved", existing.plainText("commands.saved"))
+        assertSame(store, language.messages)
+        assertSame(names, language.typeNames)
+        assertEquals("Iron", names.typeName(PaperCitadelTypes.REINFORCED))
         assertEquals(original, other.render("placement.success"))
-        assertEquals(original, PaperMessages.defaults().render("placement.success"))
+        assertEquals(original, MessageRender.defaults().render("placement.success"))
 
-        assertFailsWith<IllegalArgumentException> {
-            language.replaceWith(PaperMessages.read(YamlConfiguration().apply {
-                set("placement.success.text", "Invalid update")
-                set("upgrade.success.channel", "invalid")
-            }))
+        val invalidUpdates = listOf(
+            "upgrade.success.channel" to "invalid",
+            "placement.success.text" to 12,
+            "citadel-types.addon:ore" to 42
+        )
+        for ((path, invalid) in invalidUpdates) {
+            assertFailsWith<IllegalArgumentException>(path) {
+                language.reload(YamlConfiguration().apply {
+                    set("placement.success.text", "Unpublished")
+                    set("placement.success.channel", "NONE")
+                    set("citadel-types.reinforced", "Unpublished name")
+                    set(path, invalid)
+                })
+            }
+            assertEquals("Iron", names.typeName(PaperCitadelTypes.REINFORCED))
+            assertEquals("Reloaded", existing.plainText("placement.success"))
+            calls.clear()
+            existing.sendActionFeedback(player, "placement.success")
+            assertEquals(listOf("sendMessage"), calls)
         }
-        assertEquals("Reloaded", existing.plainText("placement.success"))
-        language.replaceWith(PaperMessages.read(YamlConfiguration()))
+        language.reload(YamlConfiguration())
         assertEquals(original, existing.render("placement.success"))
+        assertEquals(originalName, names.typeName(PaperCitadelTypes.REINFORCED))
     }
 
     @Test
@@ -131,10 +154,11 @@ class PaperMessagesTest {
             "minimessage" to "<red>Тип: {type}\nЗдоровье: {health}</red>",
             "LeGaCy" to "&cТип: {type}\nЗдоровье: {health}"
         )) {
-            val messages = PaperMessages.read(YamlConfiguration().apply {
+            val config = ConfigLang.read(YamlConfiguration().apply {
                 set("format", format)
                 set("commands.info", template)
             })
+            val messages = MessageRender(config.messages, config.typeNames)
             val values = arrayOf("type" to "камень", "health" to "8.0 / 10.0")
             assertEquals("Тип: камень\nЗдоровье: 8.0 / 10.0", messages.plainText("commands.info", *values))
             assertEquals(NamedTextColor.RED, messages.render("commands.info", *values).color())
@@ -147,10 +171,11 @@ class PaperMessagesTest {
             "MINIMESSAGE" to "<green>{type} | {player} | {type} | {unknown}</green>",
             "LEGACY" to "&a{type} | {player} | {type} | {unknown}"
         )) {
-            val messages = PaperMessages.read(YamlConfiguration().apply {
+            val config = ConfigLang.read(YamlConfiguration().apply {
                 set("format", format)
                 set("commands.info", template)
             })
+            val messages = MessageRender(config.messages, config.typeNames)
             val parameters = arrayOf("type" to "<red>&c{player}", "player" to "Alex")
             assertEquals("<red>&c{player} | Alex | <red>&c{player} | {unknown}",
                 messages.plainText("commands.info", *parameters))
@@ -167,20 +192,21 @@ class PaperMessagesTest {
             assertEquals("2 2 {type_lvl} {unknown}", parser.parse(template))
             val context = PlaceholderContext(type = service.snapshot(PaperCitadelTypes.REINFORCED))
             assertEquals("2 2 2 {unknown}", parser.parse(template, context))
-            val standalone = PaperMessages.read(YamlConfiguration().apply {
+            val config = ConfigLang.read(YamlConfiguration().apply {
                 set("placement.success.text", "$template {type_name}")
                 set("citadel-types.reinforced", "Iron")
             })
+            val standalone = MessageRender(config.messages, config.typeNames)
             assertEquals("{reinforced_lvl} {fornaxcitadel:reinforced_lvl} 2 {unknown} Iron",
                 standalone.plainText("placement.success", context))
 
-            val messages = PaperMessages.defaults()
-            messages.usePlaceholders(service)
+            val language = ConfigLang.defaults()
+            val messages = MessageRender(language.messages, language.typeNames, CitadelPlaceholderService(fixture.coreGameplay, language.typeNames))
             for ((format, text) in listOf(
                 "MINIMESSAGE" to "<green>{type} {type_lvl}</green>",
                 "LEGACY" to "&a{type} {type_lvl}"
             )) {
-                messages.replaceWith(PaperMessages.read(YamlConfiguration().apply {
+                language.reload(YamlConfiguration().apply {
                     set("format", format)
                     set("citadel-types.reinforced", "<blue>&b{type_key}</blue>")
                     set("repair.success.text", "{type_name}")
@@ -188,7 +214,7 @@ class PaperMessagesTest {
                     set("placement.denied.text", "{type_lvl}")
                     set("placement.denied.channel", "NONE")
                     set("placement.error.text", "{reinforced_lvl} {player} {health} {unknown}")
-                }))
+                })
                 val argument = "<red>{type_lvl}</red>"
                 assertEquals("$argument 2", messages.plainText("placement.success", context, "type" to argument))
                 assertEquals("<blue>&b{type_key}</blue>", messages.plainText("repair.success", context))
@@ -204,13 +230,14 @@ class PaperMessagesTest {
 
     @Test
     fun `missing text keeps bundled format while independently overriding the channel`() {
-        val messages = PaperMessages.read(YamlConfiguration().apply {
+        val config = ConfigLang.read(YamlConfiguration().apply {
             set("format", "LEGACY")
             set("placement.success.channel", "cHaT")
             set("commands.info", "&bВид: {type}")
         })
-        assertEquals(PaperMessages.defaults().render("placement.success"), messages.render("placement.success"))
-        assertEquals(PaperMessages.defaults().render("commands.no-permission"), messages.render("commands.no-permission"))
+        val messages = MessageRender(config.messages, config.typeNames)
+        assertEquals(MessageRender.defaults().render("placement.success"), messages.render("placement.success"))
+        assertEquals(MessageRender.defaults().render("commands.no-permission"), messages.render("commands.no-permission"))
         assertEquals(NamedTextColor.AQUA, messages.render("commands.info", "type" to "stone").color())
         val delivery = mutableListOf<String>()
         val player = recipient(delivery)
@@ -221,12 +248,14 @@ class PaperMessagesTest {
 
     @Test
     fun `NONE skips both player delivery methods and command responses still use chat`() {
-        val messages = PaperMessages.read(YamlConfiguration().apply {
+        val config = ConfigLang.read(YamlConfiguration().apply {
             set("breaking.damaged.channel", "none")
         })
+        val messages = MessageRender(config.messages, config.typeNames)
         val delivery = mutableListOf<String>()
         val player = recipient(delivery)
         messages.sendGameplay(player, "breaking.damaged")
+        assertFailsWith<IllegalArgumentException> { messages.sendGameplay(player, "commands.no-permission") }
         assertTrue(delivery.isEmpty())
         messages.sendCommand(player, "commands.no-permission")
         assertEquals(listOf("sendMessage"), delivery)
@@ -234,9 +263,10 @@ class PaperMessagesTest {
 
     @Test
     fun `empty configured text is preserved instead of being replaced with a default`() {
-        val messages = PaperMessages.read(YamlConfiguration().apply {
+        val config = ConfigLang.read(YamlConfiguration().apply {
             set("placement.success.text", "")
         })
+        val messages = MessageRender(config.messages, config.typeNames)
         assertEquals(Component.empty(), messages.render("placement.success"))
     }
 
@@ -260,7 +290,7 @@ class PaperMessagesTest {
         )
         for ((path, value) in invalid) {
             val failure = assertFailsWith<IllegalArgumentException>(path) {
-                PaperMessages.read(YamlConfiguration().apply { set(path, value) })
+                ConfigLang.read(YamlConfiguration().apply { set(path, value) })
             }
             assertTrue(failure.message.orEmpty().contains(path), "$path: ${failure.message}")
         }
@@ -269,14 +299,14 @@ class PaperMessagesTest {
     @Test
     fun `type names require unique valid definition ids`() {
         val duplicate = assertFailsWith<IllegalArgumentException> {
-            PaperMessages.read(YamlConfiguration().apply {
+            ConfigLang.read(YamlConfiguration().apply {
                 set("citadel-types.reinforced", "")
                 set("citadel-types.fornaxcitadel:reinforced", "Duplicate")
             })
         }
         assertTrue(duplicate.message.orEmpty().contains("Duplicate citadel-types ID: fornaxcitadel:reinforced"))
         val invalid = assertFailsWith<IllegalArgumentException> {
-            PaperMessages.read(YamlConfiguration().apply { set("citadel-types.Bad!", "Invalid") })
+            ConfigLang.read(YamlConfiguration().apply { set("citadel-types.Bad!", "Invalid") })
         }
         assertTrue(invalid.message.orEmpty().contains("Bad!"))
     }
@@ -302,8 +332,9 @@ class PaperMessagesTest {
             }
         }
         try {
+            val bundled = ConfigLang.load(plugin)
             assertEquals("Блок укреплён · Железное укрепление",
-                PaperMessages.load(plugin).plainText("placement.success", "type_name" to "Железное укрепление"))
+                MessageRender(bundled.messages, bundled.typeNames).plainText("placement.success", "type_name" to "Железное укрепление"))
             assertEquals(1, saves)
             val customized = """
                 format: LEGACY
@@ -316,16 +347,17 @@ class PaperMessagesTest {
                   'addon.one:ore/heavy.gold': 'Золото'
             """.trimIndent()
             file.writeText(customized, Charsets.UTF_8)
-            val language = PaperMessages.load(plugin)
-            assertEquals("Сохранено вручную.", language.plainText("commands.saved"))
-            assertEquals("", language.typeName(Key("addon.one", "ore/heavy")))
-            assertEquals("Золото", language.typeName(Key("addon.one", "ore/heavy.gold")))
-            assertEquals("Железное укрепление", language.typeName(PaperCitadelTypes.REINFORCED))
-            assertEquals(PaperMessages.defaults().render("dismantle.success"), language.render("dismantle.success"))
+            val language = ConfigLang.load(plugin)
+            val messages = MessageRender(language.messages, language.typeNames)
+            assertEquals("Сохранено вручную.", messages.plainText("commands.saved"))
+            assertEquals("", language.typeNames.typeName(Key("addon.one", "ore/heavy")))
+            assertEquals("Золото", language.typeNames.typeName(Key("addon.one", "ore/heavy.gold")))
+            assertEquals("Железное укрепление", language.typeNames.typeName(PaperCitadelTypes.REINFORCED))
+            assertEquals(MessageRender.defaults().render("dismantle.success"), messages.render("dismantle.success"))
             assertEquals(customized, file.readText(Charsets.UTF_8))
             assertEquals(1, saves)
             file.writeText("commands: [", Charsets.UTF_8)
-            assertFailsWith<InvalidConfigurationException> { PaperMessages.load(plugin) }
+            assertFailsWith<InvalidConfigurationException> { ConfigLang.load(plugin) }
             assertEquals(1, saves)
         } finally {
             Files.deleteIfExists(file.toPath())

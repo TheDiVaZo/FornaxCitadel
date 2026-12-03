@@ -20,7 +20,7 @@ import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.modules.acid.AcidAction
 import ru.fornax.fornaxcitadel.modules.health.Maturing
 import ru.fornax.fornaxcitadel.modules.place.PlaceAction
-import ru.fornax.fornaxcitadel.paper.config.PaperMessages
+import ru.fornax.fornaxcitadel.paper.config.ConfigLang
 import ru.fornax.fornaxcitadel.paper.event.CitadelActionExecutedEvent
 import ru.fornax.fornaxcitadel.paper.material.MaterialAdapter
 import ru.fornax.fornaxcitadel.paper.material.MaterialRegistry
@@ -80,7 +80,7 @@ class AcidIntegrationTest {
         val citadels = object : ReadableCitadelFacade by f.citadels {
             override fun findProtecting(position: Position) = anchor.takeIf { position == clicked }
         }
-        val handler = AcidActionHandler(f.plugin.server, citadels, PaperMessages.defaults())
+        val handler = AcidActionHandler(f.plugin.server, citadels, f.messages)
         val action = AcidAction(clicked)
         val explosion = ExplosionSource.Block(ExplosionPosition(clicked.world, 1.0, 64.0, 2.0), 4.0f, Material.TNT)
         assertEquals(Vote.DENY, handler.handle(explosion, action))
@@ -125,7 +125,7 @@ class AcidIntegrationTest {
         f.place(PaperCitadelTypes.MATURING)
         val source = assertNotNull(f.citadels.findProtecting(f.position))
         val action = AcidAction(f.position)
-        val messages = PaperMessages.defaults()
+        val messages = f.messages
         val completed = f.completedActions()
         var maturityChecks = 0
         f.coreGameplay.maturation.registerMultiplier {
@@ -157,7 +157,7 @@ class AcidIntegrationTest {
         val source = assertNotNull(f.citadels.findProtecting(f.position))
         val completed = f.completedActions()
         val command = f.command(acid = f.acidService)
-        val messages = PaperMessages.defaults()
+        val messages = f.messages
         fun activate(player: TestPlayer): Any? {
             player.target = f.block()
             val previous = player.chatMessages.size
@@ -487,7 +487,7 @@ class AcidIntegrationTest {
             f.installer.target = f.block()
             f.installer.permissions.clear()
             f.installer.permissions.add("fornaxcitadel.info")
-            val language = PaperMessages.read(YamlConfiguration().apply {
+            val language = ConfigLang.read(YamlConfiguration().apply {
                 loadFromString("""
                     commands:
                       acid:
@@ -498,14 +498,14 @@ class AcidIntegrationTest {
                           available={available_targets} selected={selected_targets} max={max_targets}
                 """.trimIndent())
             })
-            val command = f.command(messages = language, acid = f.acidService)
+            val command = f.command(language = language, acid = f.acidService)
             val completed = f.completedActions()
             var activationAttempts = 0
             var veto = true
             f.actions.rule(AcidAction::class.java) { source, _ ->
                 activationAttempts++
                 if (veto) {
-                    PaperMessages.defaults().sendCommand(source as org.bukkit.entity.Player, "commands.acid.denied")
+                    f.messages.sendCommand(source as org.bukkit.entity.Player, "commands.acid.denied")
                     Vote.DENY
                 } else Vote.ABSTAIN
             }
@@ -519,14 +519,14 @@ class AcidIntegrationTest {
             assertEquals(0, f.vanillaBlockChanges)
             assertTrue(f.calledEvents.all { it is CitadelActionExecutedEvent })
             command.onCommand(f.installer.player, TestCommand, "citadel", arrayOf("acid"))
-            assertEquals<Any?>(PaperMessages.defaults().render("commands.no-permission"), f.installer.chatMessages.last())
+            assertEquals<Any?>(f.messages.render("commands.no-permission"), f.installer.chatMessages.last())
             assertEquals(0, f.vanillaBlockChanges)
             f.installer.permissions.add("fornaxcitadel.acid")
             command.onCommand(f.installer.player, TestCommand, "citadel", arrayOf("acid", "north"))
-            assertEquals<Any?>(PaperMessages.defaults().render("commands.usage.acid"), f.installer.chatMessages.last())
+            assertEquals<Any?>(f.messages.render("commands.usage.acid"), f.installer.chatMessages.last())
             command.onCommand(f.installer.player, TestCommand, "citadel", arrayOf("acid"))
             assertTrue(activationAttempts > 0)
-            assertEquals<Any?>(PaperMessages.defaults().render("commands.acid.denied"), f.installer.chatMessages.last())
+            assertEquals<Any?>(f.messages.render("commands.acid.denied"), f.installer.chatMessages.last())
             assertTrue(completed.isEmpty())
             assertFalse(f.block().isEmpty)
 
@@ -535,7 +535,7 @@ class AcidIntegrationTest {
             val activation = assertIs<AcidAction>(completed.single())
             val event = f.calledEvents.filterIsInstance<CitadelActionExecutedEvent>().single { it.action === activation }
             assertSame(f.installer.player, event.source)
-            assertEquals<Any?>(PaperMessages.defaults().render("commands.acid.activated"), f.installer.chatMessages.last())
+            assertEquals<Any?>(f.messages.render("commands.acid.activated"), f.installer.chatMessages.last())
             assertTrue(f.block().isEmpty)
             assertNull(f.citadels.findProtecting(target.testPosition()))
         }
@@ -555,7 +555,7 @@ class AcidIntegrationTest {
             acid(f, far)
             f.installer.target = far
             val command = f.command(acid = f.acidService)
-            val messages = PaperMessages.defaults()
+            val messages = f.messages
             val previous = f.installer.chatMessages.size
             assertNull(f.acidService!!.findTarget(f.installer.player))
             command.onCommand(f.installer.player, TestCommand, "citadel", arrayOf("acid"))

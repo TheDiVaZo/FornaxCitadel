@@ -13,7 +13,7 @@
 | `/citadel place` | `<тип>` | Устанавливает укрепление выбранного типа на блок под прицелом. | `fornaxcitadel.admin` |
 | `/citadel remove` | — | Снимает любое укрепление под прицелом, включая чужое и бесхозное. Блок сохраняется, материал укрепления не возвращается. | `fornaxcitadel.admin` |
 | `/citadel save` | — | Записывает данные укреплений в загруженные чанки. | `fornaxcitadel.admin` |
-| `/citadel reload` | — | Перечитывает `explosions`, `placement` и `dismantle` из `config.yml`, а также весь `lang.yml`. Остальные настройки применяются при перезапуске. | `fornaxcitadel.admin` |
+| `/citadel reload` | — | Перечитывает весь `config.yml`, сразу применяет `explosions`, `placement` и `dismantle`, затем загружает `lang.yml`. Остальные настройки вступают в силу при перезапуске. При ошибке в `lang.yml` новые игровые настройки действуют с прежним языком. | `fornaxcitadel.admin` |
 
 **Тип укрепления.** Для встроенного типа достаточно имени, например `/citadel place reinforced`. Для типа из аддона укажите полный ключ, например `/citadel place myaddon:steel`.
 

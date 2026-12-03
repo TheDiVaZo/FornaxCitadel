@@ -13,7 +13,8 @@ import ru.fornax.fornaxcitadel.core.citadel.CitadelOwner
 import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.modules.dismantle.DismantleAction
 import org.bukkit.entity.Player
-import ru.fornax.fornaxcitadel.paper.config.PaperMessages
+import ru.fornax.fornaxcitadel.paper.config.MessageRender
+import ru.fornax.fornaxcitadel.paper.config.ConfigLang
 import ru.fornax.fornaxcitadel.paper.modules.dismantle.DismantleSettings
 import ru.fornax.fornaxcitadel.paper.modules.placement.PaperCitadelTypes
 import ru.fornax.fornaxcitadel.paper.modules.placeholder.PlaceholderContext
@@ -66,18 +67,18 @@ class CitadelCommandTest {
 
     @Test
     fun `rejected target commands use the configured action feedback`() {
-        val messages = PaperMessages.read(YamlConfiguration().apply {
+        val language = ConfigLang.read(YamlConfiguration().apply {
             set("placement.denied.text", "Placement denied")
             set("breaking.denied.text", "Removal denied")
             set("breaking.denied.channel", "CHAT")
             set("dismantle.denied.text", "Dismantling denied")
         })
-        PaperTestFixture(messages = messages).use { fixture ->
+        PaperTestFixture(language = language).use { fixture ->
             val player = fixture.installer
             player.permissions.add("fornaxcitadel.admin")
             player.gameMode = GameMode.SPECTATOR
             player.target = fixture.block()
-            val commands = fixture.command(messages = messages)
+            val commands = fixture.command()
             commands.onCommand(player.player, TestCommand, "citadel", arrayOf("place", "invulnerable"))
             commands.onCommand(player.player, TestCommand, "citadel", arrayOf("remove"))
             commands.onCommand(player.player, TestCommand, "citadel", arrayOf("dismantle"))
@@ -90,10 +91,10 @@ class CitadelCommandTest {
     @Test
     fun `addon type without item or level is visible to commands and dismantles without a refund`() {
         PaperTestFixture().use { f ->
-            val messages = PaperMessages.read(YamlConfiguration().apply {
+            val language = ConfigLang.read(YamlConfiguration().apply {
                 set("commands.give.missing-item", "No item for {type}")
             })
-            val commands = f.command(messages = messages)
+            val commands = f.command(language = language)
             val key = Key("addon", "reinforced")
             f.coreGameplay.definitions.register(CitadelDefinition(key, emptyList()))
             f.installer.permissions.add("fornaxcitadel.admin")
@@ -114,14 +115,14 @@ class CitadelCommandTest {
 
     @Test
     fun `an ordinary owner can dismantle through the command and receives configured chat feedback`() {
-        val messages = PaperMessages.read(YamlConfiguration().apply {
+        val language = ConfigLang.read(YamlConfiguration().apply {
             set("dismantle.success.text", "Dismantled")
             set("dismantle.success.channel", "CHAT")
         })
-        PaperTestFixture(dismantleSettings = DismantleSettings(0.0), messages = messages).use { fixture ->
+        PaperTestFixture(dismantleSettings = DismantleSettings(0.0), language = language).use { fixture ->
             fixture.place()
             fixture.installer.target = fixture.block()
-            val commands = fixture.command(messages = messages)
+            val commands = fixture.command()
             assertFalse("fornaxcitadel.admin" in fixture.installer.permissions)
             assertEquals(listOf("dismantle"), commands.onTabComplete(
                 fixture.installer.player, TestCommand, "citadel", arrayOf("dis")))
@@ -139,15 +140,15 @@ class CitadelCommandTest {
 
     @Test
     fun `administrator can dismantle another player's block without the operation node`() {
-        val messages = PaperMessages.read(YamlConfiguration().apply {
+        val language = ConfigLang.read(YamlConfiguration().apply {
             set("dismantle.success.text", "Dismantled")
             set("commands.no-permission", "No permission")
         })
-        PaperTestFixture(messages = messages).use { fixture ->
+        PaperTestFixture(language = language).use { fixture ->
             fixture.place()
             fixture.stranger.target = fixture.block()
             fixture.stranger.permissions.remove("fornaxcitadel.dismantle")
-            val commands = fixture.command(messages = messages)
+            val commands = fixture.command()
             commands.onCommand(fixture.stranger.player, TestCommand, "citadel", arrayOf("dismantle"))
             assertNotNull(fixture.citadels.findProtecting(fixture.position))
             assertEquals(1, fixture.stranger.targetLookups)
@@ -167,14 +168,14 @@ class CitadelCommandTest {
 
     @Test
     fun `command reports abstention and a missing executor once`() {
-        val messages = PaperMessages.read(YamlConfiguration().apply {
+        val language = ConfigLang.read(YamlConfiguration().apply {
             set("commands.no-permission", "No grant")
             set("commands.no-executor", "Missing executor")
         })
-        PaperTestFixture(messages = messages).use { fixture ->
+        PaperTestFixture(language = language).use { fixture ->
             fixture.place()
             fixture.stranger.target = fixture.block()
-            val command = fixture.command(messages = messages)
+            val command = fixture.command()
 
             command.onCommand(fixture.stranger.player, TestCommand, "citadel", arrayOf("dismantle"))
             fixture.actions.unregisterExecutor(Player::class.java, DismantleAction::class.java)
@@ -203,14 +204,14 @@ class CitadelCommandTest {
     fun `custom help and usage remain in chat for ordinary players and administrators`() {
         PaperTestFixture().use { fixture ->
             val help = "Inspect with /citadel info\nAdmin commands\n/citadel save"
-            val messages = PaperMessages.read(YamlConfiguration().apply {
+            val language = ConfigLang.read(YamlConfiguration().apply {
                 set("commands.help", help)
                 for (operation in listOf("info", "place", "remove", "dismantle", "save")) {
                     set("commands.usage.$operation", "Usage $operation")
                 }
                 set("commands.usage.give", "Usage give {types}")
             })
-            val commands = fixture.command(messages = messages)
+            val commands = fixture.command(language = language)
 
             commands.onCommand(fixture.installer.player, TestCommand, "citadel", arrayOf("help"))
             assertEquals(listOf(help), fixture.installer.chatMessages.plainText())
@@ -239,7 +240,7 @@ class CitadelCommandTest {
             f.installer.permissions.clear()
             f.installer.permissions.addAll(listOf("fornaxcitadel.help", "fornaxcitadel.info"))
             command.onCommand(sender, TestCommand, "citadel", emptyArray())
-            val help = PaperMessages.defaults().plainText("commands.help")
+            val help = f.messages.plainText("commands.help")
             assertEquals(listOf(help), f.installer.chatMessages.plainText())
             assertEquals(listOf("info", "acid", "help"), command.onTabComplete(sender, TestCommand, "citadel", arrayOf("")))
             assertEquals(listOf("info"), command.onTabComplete(sender, TestCommand, "citadel", arrayOf("acid", "")))
@@ -258,10 +259,11 @@ class CitadelCommandTest {
             player.permissions.remove("fornaxcitadel.help")
             player.permissions.add("fornaxcitadel.info")
             player.target = f.block()
-            val messages = PaperMessages.read(YamlConfiguration().apply {
+            val language = ConfigLang.read(YamlConfiguration().apply {
                 set("commands.unknown-command-without-help", "Unknown operation")
             })
-            val command = f.command(messages = messages)
+            val command = f.command(language = language)
+            val expected = MessageRender(language.messages, language.typeNames)
             for (label in listOf("citadel", "fcitadel")) {
                 assertTrue(command.onTabComplete(player.player, TestCommand, label, arrayOf("he")).isEmpty())
                 command.onCommand(player.player, TestCommand, label, emptyArray())
@@ -269,8 +271,8 @@ class CitadelCommandTest {
                 command.onCommand(player.player, TestCommand, label, arrayOf("unknown"))
                 command.onCommand(player.player, TestCommand, label, arrayOf("info"))
                 assertEquals(listOf(
-                    messages.plainText("commands.no-permission"), messages.plainText("commands.no-permission"),
-                    "Unknown operation", messages.plainText("commands.info-not-reinforced")
+                    expected.plainText("commands.no-permission"), expected.plainText("commands.no-permission"),
+                    "Unknown operation", expected.plainText("commands.info-not-reinforced")
                 ), player.chatMessages.plainText())
                 player.chatMessages.clear()
             }
@@ -287,7 +289,7 @@ class CitadelCommandTest {
             admin.permissions.clear()
             admin.permissions.add("fornaxcitadel.admin")
             val command = f.command()
-            val messages = PaperMessages.defaults()
+            val messages = f.messages
 
             for (player in listOf(operator, admin)) {
                 assertEquals(listOf("help"), command.onTabComplete(player.player, TestCommand, "citadel", arrayOf("he")))
@@ -305,13 +307,13 @@ class CitadelCommandTest {
             fixture.installer.permissions.addAll(listOf("fornaxcitadel.admin", "fornaxcitadel.info"))
             fixture.installer.target = fixture.block()
             fixture.place()
-            val messages = PaperMessages.read(YamlConfiguration().apply {
+            val language = ConfigLang.read(YamlConfiguration().apply {
                 set("commands.info", "HP={health}\nKind={type} ({type_key}, level {type_lvl})")
                 set("commands.give.success", "Recipient={player};given={given};requested={amount};item={reinforced_item}")
             })
             val itemKey = assertNotNull(fixture.citadelTypes.itemKey(PaperCitadelTypes.REINFORCED))
             val materials = TestMaterialRegistry(TestMaterialAdapter(itemKey))
-            val commands = fixture.command(materials = materials, messages = messages)
+            val commands = fixture.command(materials = materials, language = language)
 
             commands.onCommand(fixture.installer.player, TestCommand, "citadel", arrayOf("info"))
             commands.onCommand(fixture.installer.player, TestCommand, "citadel",
@@ -335,11 +337,11 @@ class CitadelCommandTest {
             PaperTestFixture().use { fixture ->
                 fixture.installer.permissions.add("fornaxcitadel.admin")
                 fixture.installer.target = fixture.block()
-                val messages = PaperMessages.read(YamlConfiguration().apply {
+                val language = ConfigLang.read(YamlConfiguration().apply {
                     set("format", format)
                     set("commands.unknown-type", template)
                 })
-                val commands = fixture.command(messages = messages)
+                val commands = fixture.command(language = language)
                 val argument = "<red>unregistered</red>&a"
 
                 commands.onCommand(fixture.installer.player, TestCommand, "citadel", arrayOf("place", argument))
@@ -354,13 +356,13 @@ class CitadelCommandTest {
     @Test
     fun `reload validates permission and arguments before reading files and explains a failure`() {
         PaperTestFixture().use { fixture ->
-            val messages = PaperMessages.read(YamlConfiguration().apply {
+            val language = ConfigLang.read(YamlConfiguration().apply {
                 set("commands.no-permission", "Denied")
                 set("commands.usage.reload", "Usage: reload")
                 set("commands.reload-failed", "Rejected: {reason}")
             })
             var attempts = 0
-            val commands = fixture.command(messages = messages, reload = {
+            val commands = fixture.command(language = language, reload = {
                 attempts++
                 error("invalid refund chance")
             })
@@ -389,14 +391,14 @@ class CitadelCommandTest {
                     else -> unsupported(method)
                 }
             }
-            val messages = PaperMessages.read(YamlConfiguration().apply {
+            val language = ConfigLang.read(YamlConfiguration().apply {
                 set("commands.saved", "Saved from console")
                 set("commands.reloaded", "Reloaded from console")
                 set("commands.player-only", "Player required")
             })
             var saves = 0
             var reloads = 0
-            val commands = fixture.command(messages = messages, reload = { reloads++ }) { saves++ }
+            val commands = fixture.command(language = language, reload = { reloads++ }) { saves++ }
 
             commands.onCommand(console, TestCommand, "citadel", arrayOf("save"))
             commands.onCommand(console, TestCommand, "citadel", arrayOf("reload"))

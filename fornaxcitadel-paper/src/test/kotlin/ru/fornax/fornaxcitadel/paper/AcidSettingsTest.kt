@@ -2,8 +2,7 @@ package ru.fornax.fornaxcitadel.paper
 
 import org.bukkit.Material
 import org.bukkit.configuration.file.YamlConfiguration
-import ru.fornax.fornaxcitadel.paper.config.AcidSettingsReader
-import ru.fornax.fornaxcitadel.paper.config.PaperSettingsReader
+import ru.fornax.fornaxcitadel.paper.config.ConfigPlugin
 import ru.fornax.fornaxcitadel.paper.modules.acid.*
 import kotlin.test.*
 
@@ -12,7 +11,7 @@ class AcidSettingsTest {
     fun `bundled defaults match settings and an empty catalog stays empty`() {
         val bundled = YamlConfiguration()
         javaClass.getResourceAsStream("/config.yml")!!.reader().use { bundled.load(it) }
-        assertEquals(AcidSettings(), AcidSettingsReader.read(bundled))
+        assertEquals(AcidSettings(), ConfigPlugin.read(bundled).settings.acid)
         assertEquals(emptyList(), read("acid:\n  types: {}").types)
         assertEquals(AcidSettings(), read(""))
     }
@@ -54,8 +53,7 @@ class AcidSettingsTest {
             "acid:\n  enabled: 'false'")
         for (text in invalid) {
             val config = YamlConfiguration().apply { loadFromString(text) }
-            assertFailsWith<IllegalArgumentException>(text) { AcidSettingsReader.read(config) }
-            val plugin = PaperSettingsReader.read(config)
+            val plugin = ConfigPlugin.read(config).settings
             assertFalse(plugin.acid.enabled, text)
             assertNotNull(plugin.acidConfigurationError, text)
             assertTrue(plugin.citadelTypes.types.isNotEmpty())
@@ -66,11 +64,9 @@ class AcidSettingsTest {
     fun `removed drop settings are rejected as unknown fields`() {
         for (drops in listOf("{}", "false", "\n    target-block: true\n    target-reinforcement: false\n    acid-block: false\n    acid-reinforcement: true")) {
             val config = YamlConfiguration().apply { loadFromString("acid:\n  drops: $drops") }
-            val failure = assertFailsWith<IllegalArgumentException> { AcidSettingsReader.read(config) }
-            assertEquals("Unknown field in acid: [drops]", failure.message)
-            val plugin = PaperSettingsReader.read(config)
+            val plugin = ConfigPlugin.read(config).settings
             assertFalse(plugin.acid.enabled)
-            assertNotNull(plugin.acidConfigurationError)
+            assertEquals("Unknown field in acid: [drops]", plugin.acidConfigurationError)
             assertTrue(plugin.citadelTypes.types.isNotEmpty())
         }
     }
@@ -94,7 +90,7 @@ class AcidSettingsTest {
                 ))
             ))
         }
-        val settings = AcidSettingsReader.read(config)
+        val settings = ConfigPlugin.read(config).settings.acid
         assertEquals(5, settings.maxDistance)
         assertEquals(2, settings.types.single().maxTargets)
 
@@ -106,9 +102,7 @@ class AcidSettingsTest {
             Double.NaN to "$path must be an integer fitting in Int"
         )) {
             val invalid = YamlConfiguration().apply { set(path, value) }
-            val failure = assertFailsWith<IllegalArgumentException> { AcidSettingsReader.read(invalid) }
-            assertEquals(message, failure.message)
-            val plugin = PaperSettingsReader.read(invalid)
+            val plugin = ConfigPlugin.read(invalid).settings
             assertFalse(plugin.acid.enabled)
             assertEquals(message, plugin.acidConfigurationError)
         }
@@ -124,9 +118,10 @@ class AcidSettingsTest {
             setDefaults(defaults)
             options().copyDefaults(true)
         }
-        val failure = assertFailsWith<IllegalArgumentException> { AcidSettingsReader.read(configured) }
-        assertEquals("acid.types.gold.max-targets must be an integer", failure.message)
+        val plugin = ConfigPlugin.read(configured).settings
+        assertFalse(plugin.acid.enabled)
+        assertEquals("acid.types.gold.max-targets must be an integer", plugin.acidConfigurationError)
     }
 
-    private fun read(text: String) = AcidSettingsReader.read(YamlConfiguration().apply { loadFromString(text) })
+    private fun read(text: String) = ConfigPlugin.read(YamlConfiguration().apply { loadFromString(text) }).settings.acid
 }

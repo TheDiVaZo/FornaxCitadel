@@ -26,7 +26,7 @@ import ru.fornax.fornaxcitadel.modules.health.DamageAction
 import ru.fornax.fornaxcitadel.modules.health.Health
 import ru.fornax.fornaxcitadel.modules.place.PlaceAction
 import ru.fornax.fornaxcitadel.modules.remove.RemoveAction
-import ru.fornax.fornaxcitadel.paper.config.PaperMessages
+import ru.fornax.fornaxcitadel.paper.config.ConfigLang
 import ru.fornax.fornaxcitadel.paper.modules.placement.BlockListType
 import ru.fornax.fornaxcitadel.paper.modules.placement.PaperCitadelTypes
 import ru.fornax.fornaxcitadel.paper.modules.placement.PlacementSettings
@@ -217,10 +217,10 @@ class ChestReinforcementTest {
                 val other = if (selectLeft) right else left
                 fixture.installer.target = selected
                 fixture.installer.permissions.addAll(listOf("fornaxcitadel.admin", "fornaxcitadel.info"))
-                val messages = PaperMessages.read(YamlConfiguration().apply {
+                val language = ConfigLang.read(YamlConfiguration().apply {
                     set("commands.info", "HP={health}")
                 })
-                val command = fixture.command(messages = messages)
+                val command = fixture.command(language = language)
                 command.onCommand(fixture.installer.player, TestCommand, "citadel", arrayOf("place", "reinforced"))
                 val handle = assertNotNull(fixture.citadels.findProtecting(other.testPosition()))
                 assertEquals(selected.testPosition(), handle.position)

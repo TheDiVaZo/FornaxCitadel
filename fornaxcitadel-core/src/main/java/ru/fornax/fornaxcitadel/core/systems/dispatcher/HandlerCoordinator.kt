@@ -8,10 +8,9 @@ internal class HandlerCoordinator<S : Any> {
 
     val isEmpty: Boolean get() = handlers.isEmpty()
 
-    fun <A : Action> register(key: Key, actionClass: Class<A>, handler: ActionHandler<S, A>) {
+    fun <A : Action> register(key: Key, actionClass: Class<A>, handler: ActionHandler<S, A>): Boolean {
         check(!checking) { "Cannot change handler registration during authorization" }
-        check(key !in handlers) { "Handler key $key already registered" }
-        handlers[key] = RegisteredHandler(actionClass, handler)
+        return handlers.putIfAbsent(key, RegisteredHandler(actionClass, handler)) == null
     }
 
     fun unregister(key: Key) {

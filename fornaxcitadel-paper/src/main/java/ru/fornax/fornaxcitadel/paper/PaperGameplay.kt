@@ -7,8 +7,8 @@ import ru.fornax.fornaxcitadel.core.facade.ActionFacade
 import ru.fornax.fornaxcitadel.core.facade.CitadelFacade
 import ru.fornax.fornaxcitadel.core.lifecycle.LifecycleService
 import ru.fornax.fornaxcitadel.core.systems.observation.ObservationService
-import ru.fornax.fornaxcitadel.paper.config.PaperMessages
-import ru.fornax.fornaxcitadel.paper.config.PaperSettings
+import ru.fornax.fornaxcitadel.paper.config.MessageRender
+import ru.fornax.fornaxcitadel.paper.config.ConfigPlugin
 import ru.fornax.fornaxcitadel.paper.material.MaterialRegistry
 import ru.fornax.fornaxcitadel.paper.modules.BlockFinderService
 import ru.fornax.fornaxcitadel.paper.modules.acid.AcidService
@@ -33,8 +33,9 @@ import ru.fornax.fornaxcitadel.paper.modules.validation.PaperActionStateValidato
 /** Registers gameplay actions at construction and manages the Paper services' lifecycle. */
 class PaperGameplay(
     plugin: Plugin,
-    settings: PaperSettings,
-    messages: PaperMessages,
+    settings: ConfigPlugin.Settings,
+    messages: MessageRender,
+    placeholders: CitadelPlaceholderService,
     actions: ActionFacade,
     citadels: CitadelFacade,
     core: CoreGameplay,
@@ -43,7 +44,6 @@ class PaperGameplay(
     blockFinder: BlockFinderService,
     observation: ObservationService<Player>
 ) {
-    internal val placeholders: CitadelPlaceholderService
     val placement: PaperPlacementService
     val dismantle: PaperDismantleService
     val repair: PaperRepairService
@@ -56,9 +56,8 @@ class PaperGameplay(
 
     init {
         val registration = PaperModuleRegistration(
-            plugin, settings, messages, actions, citadels, core, materials, materialPlacement, blockFinder
+            plugin, settings, messages, placeholders, actions, citadels, core, materials, materialPlacement, blockFinder
         )
-        placeholders = registration.placeholders
         PaperActionStateValidator.register(registration)
         placement = PaperPlacementService.register(registration)
         PaperDamageValidator.register(registration)
@@ -72,7 +71,7 @@ class PaperGameplay(
         explosion = PaperExplosionService.register(registration)
         PaperEnvironmentService.register(registration)
         CrackHealthObservationSystem.register(registration, observation)
-        registration.actionRegistration.install()
+        registration.actionRegistration.registerBaseActions()
         services = registration.services
     }
 

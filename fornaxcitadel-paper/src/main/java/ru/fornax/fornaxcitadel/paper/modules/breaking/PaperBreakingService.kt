@@ -12,7 +12,7 @@ import ru.fornax.fornaxcitadel.core.resolver.CitadelResolutionUnavailableExcepti
 import ru.fornax.fornaxcitadel.core.lifecycle.LifecycleService
 import ru.fornax.fornaxcitadel.modules.health.DamageAction
 import ru.fornax.fornaxcitadel.paper.PaperModuleRegistration
-import ru.fornax.fornaxcitadel.paper.config.PaperMessages
+import ru.fornax.fornaxcitadel.paper.config.MessageRender
 import ru.fornax.fornaxcitadel.paper.modules.breaking.damage.PlayerDamageModifierService
 import ru.fornax.fornaxcitadel.paper.modules.supportsCitadelData
 import java.util.logging.Level
@@ -23,7 +23,7 @@ class PaperBreakingService @JvmOverloads constructor(
     private val actions: ActionFacade,
     private val citadels: CitadelFacade,
     private val damageModifiers: PlayerDamageModifierService = PlayerDamageModifierService(),
-    private val messages: PaperMessages = PaperMessages.defaults(),
+    private val messages: MessageRender = MessageRender.defaults(),
     private val creativeModeEnabled: Boolean = true
 ) : LifecycleService {
     private val listener = PaperBreakingListener(this)

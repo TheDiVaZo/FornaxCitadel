@@ -9,7 +9,6 @@ import ru.fornax.fornaxcitadel.core.facade.ActionFacade
 import ru.fornax.fornaxcitadel.core.facade.CitadelFacade
 import ru.fornax.fornaxcitadel.core.facade.HealthFacade
 import ru.fornax.fornaxcitadel.core.facade.MaturationFacade
-import ru.fornax.fornaxcitadel.core.facade.withActionRegistrations
 import ru.fornax.fornaxcitadel.core.systems.dispatcher.Action
 import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler.Result
 import ru.fornax.fornaxcitadel.core.systems.dispatcher.SystemSource
@@ -65,7 +64,7 @@ class CoreGameplay @JvmOverloads constructor(
         onSuccess: (S, Action) -> Unit,
         onDamageRemoved: (S, DamageAction) -> Unit,
         ownerId: (S) -> UUID?
-    ) = withActionRegistrations(actions) {
+    ) {
         fun report(source: S, action: Action, success: Boolean) {
             if (success) onSuccess(source, action) else onDeny(source, action)
         }
@@ -82,7 +81,7 @@ class CoreGameplay @JvmOverloads constructor(
         }
     }
 
-    fun registerSystemActions(actions: ActionFacade) = withActionRegistrations(actions) {
+    fun registerSystemActions(actions: ActionFacade) {
         registerActions(actions, SystemSource::class.java) { null }
         actions.registerHandler(SystemSource::class.java, SYSTEM_PLACE_RULE, PlaceAction::class.java) { _, _ -> Result.GRANT }
     }

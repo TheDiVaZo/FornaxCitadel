@@ -21,9 +21,8 @@ class Dispatcher<S : Any> internal constructor(
         }
     }
 
-    internal fun <A : Action> registerHandler(key: Key, actionClass: Class<A>, handler: ActionHandler<S, A>) {
+    internal fun <A : Action> registerHandler(key: Key, actionClass: Class<A>, handler: ActionHandler<S, A>): Boolean =
         handlers.register(key, actionClass, handler)
-    }
 
     internal fun unregisterHandler(key: Key) {
         handlers.unregister(key)
@@ -32,10 +31,7 @@ class Dispatcher<S : Any> internal constructor(
     internal fun <A : Action> registerExecutor(
         clazz: Class<A>,
         executor: Executor<S, A>
-    ) {
-        require(clazz !in executors) { "An executor is already registered for ${clazz.name}" }
-        executors[clazz] = ExecutorValue(clazz, executor)
-    }
+    ): Boolean = executors.putIfAbsent(clazz, ExecutorValue(clazz, executor)) == null
 
     internal fun unregisterExecutor(clazz: Class<out Action>) {
         executors.remove(clazz)

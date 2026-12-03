@@ -17,8 +17,9 @@ import org.bukkit.block.Container
 import org.bukkit.configuration.file.YamlConfiguration
 import org.bukkit.inventory.Inventory
 import ru.fornax.fornaxcitadel.paper.command.CitadelCommand
-import ru.fornax.fornaxcitadel.paper.config.PaperMessages
-import ru.fornax.fornaxcitadel.paper.config.PaperSettings
+import ru.fornax.fornaxcitadel.paper.config.MessageRender
+import ru.fornax.fornaxcitadel.paper.config.ConfigLang
+import ru.fornax.fornaxcitadel.paper.config.ConfigPlugin
 import ru.fornax.fornaxcitadel.paper.modules.BlockFinderService
 import ru.fornax.fornaxcitadel.paper.modules.acid.AcidSettings
 import ru.fornax.fornaxcitadel.paper.modules.acid.AcidService
@@ -85,6 +86,7 @@ import ru.fornax.fornaxcitadel.paper.modules.upgrade.PaperUpgradeService
 import ru.fornax.fornaxcitadel.paper.modules.validation.PaperActionStateValidator
 import ru.fornax.fornaxcitadel.paper.modules.placement.PaperCitadelTypes
 import ru.fornax.fornaxcitadel.paper.modules.placeholder.snapshotAt
+import ru.fornax.fornaxcitadel.paper.modules.placeholder.CitadelPlaceholderService
 import ru.fornax.fornaxcitadel.paper.modules.placement.PaperPlacementListener
 import ru.fornax.fornaxcitadel.paper.modules.placement.PaperPlacementService
 import ru.fornax.fornaxcitadel.paper.modules.placement.isReinforceable
@@ -128,7 +130,7 @@ internal class PaperTestFixture(
             )
         )
     ),
-    val messages: PaperMessages = PaperMessages.defaults(),
+    language: ConfigLang = ConfigLang.defaults(),
     creativeModeEnabled: Boolean = true,
     resolveMaterials: Boolean = true,
     dismantleSettings: DismantleSettings = DismantleSettings(),
@@ -293,13 +295,15 @@ internal class PaperTestFixture(
     val coreGameplay = CoreGameplay(citadels, blockFinder::isReinforceable)
     val citadelTypes = coreGameplay.definitions
 
-    val settings = PaperSettings(
+    val settings = ConfigPlugin.Settings(
         playerDamage = PlayerDamageSettings(creativeModeEnabled = creativeModeEnabled),
         placement = placementSettings, citadelTypes = citadelSettings, dismantle = dismantleSettings,
         explosionPowers = explosionPowers, acid = acidSettings ?: AcidSettings()
     )
+    val placeholders = CitadelPlaceholderService(coreGameplay, language.typeNames)
+    val messages = MessageRender(language.messages, language.typeNames, placeholders)
     private val registration = PaperModuleRegistration(
-        plugin, settings, messages, actions, citadels, coreGameplay, materials, materialPlacement, blockFinder
+        plugin, settings, messages, placeholders, actions, citadels, coreGameplay, materials, materialPlacement, blockFinder
     )
     init {
         PaperActionStateValidator.register(registration)
@@ -344,21 +348,22 @@ internal class PaperTestFixture(
 
     init {
         if (registerTypes) citadelSettings.register(coreGameplay)
-        registration.actionRegistration.install()
+        registration.actionRegistration.registerBaseActions()
         if (initializeSystems) registration.services.forEach { it.enable() }
         if (load) manager.loadChunk(worldId, 0, 0).join()
     }
 
     fun command(
         materials: MaterialRegistry = this.materials,
-        messages: PaperMessages = PaperMessages.defaults(),
+        language: ConfigLang? = null,
         acid: AcidService? = null,
         reload: () -> Unit = {},
         save: () -> Unit = {}
     ) = CitadelCommand(plugin, actions, citadels, coreGameplay.healthFacade,
-        materials, citadelTypes, messages.also { it.usePlaceholders(registration.placeholders) }, acid, reload = reload, save = save)
+        materials, citadelTypes, language?.let { MessageRender(it.messages, it.typeNames, CitadelPlaceholderService(coreGameplay, it.typeNames)) }
+            ?: messages, acid, reload = reload, save = save)
 
-    fun commandWithInfo(template: String) = command(messages = PaperMessages.read(YamlConfiguration().apply {
+    fun commandWithInfo(template: String) = command(language = ConfigLang.read(YamlConfiguration().apply {
         set("commands.info", template)
     }))
 
@@ -502,8 +507,8 @@ internal class PaperTestFixture(
         manager.loadChunk(worldId, x, z).join()
     }
 
-    fun typeSnapshot() = assertNotNull(registration.placeholders.snapshotAt(citadels, position))
-    fun typeSnapshot(key: Key) = registration.placeholders.snapshot(key)
+    fun typeSnapshot() = assertNotNull(placeholders.snapshotAt(citadels, position))
+    fun typeSnapshot(key: Key) = placeholders.snapshot(key)
 
     fun place(type: Key = PaperCitadelTypes.REINFORCED) {
         assertEquals(true, coreGameplay.place.place(PlaceAction(position, type), installer.id))

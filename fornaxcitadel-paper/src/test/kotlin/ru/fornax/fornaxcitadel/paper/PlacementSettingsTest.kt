@@ -2,7 +2,7 @@ package ru.fornax.fornaxcitadel.paper
 
 import org.bukkit.configuration.file.YamlConfiguration
 import ru.fornax.fornaxcitadel.core.util.Key
-import ru.fornax.fornaxcitadel.paper.config.PlacementSettingsReader
+import ru.fornax.fornaxcitadel.paper.config.ConfigPlugin
 import ru.fornax.fornaxcitadel.paper.modules.placement.BlockListType
 import ru.fornax.fornaxcitadel.paper.modules.placement.PlacementSettings
 import kotlin.test.Test
@@ -22,7 +22,7 @@ class PlacementSettingsTest {
             """.trimIndent())
         }
 
-        val settings = PlacementSettingsReader.read(config)
+        val settings = ConfigPlugin.read(config).settings.placement
 
         assertEquals(BlockListType.BLACKLIST, settings.listType)
         assertEquals(setOf(Key("minecraft", "stone"), Key("customblocks", "reinforced_stone")), settings.blocks)
@@ -30,7 +30,7 @@ class PlacementSettingsTest {
 
     @Test
     fun `missing lists preserve defaults while explicit empty lists keep their meaning`() {
-        val defaults = PlacementSettingsReader.read(YamlConfiguration())
+        val defaults = ConfigPlugin.read(YamlConfiguration()).settings.placement
         assertEquals(BlockListType.WHITELIST, defaults.listType)
         assertEquals(18, defaults.blocks.size)
         assertTrue(Key("minecraft", "stone") in defaults.blocks)
@@ -40,11 +40,11 @@ class PlacementSettingsTest {
             val config = YamlConfiguration().apply {
                 set("placement.block-list.type", type.name)
             }
-            val implied = PlacementSettingsReader.read(config)
+            val implied = ConfigPlugin.read(config).settings.placement
             assertEquals(if (type == BlockListType.BLACKLIST) emptySet() else defaults.blocks, implied.blocks)
 
             config.set("placement.block-list.blocks", emptyList<String>())
-            val explicit = PlacementSettingsReader.read(config)
+            val explicit = ConfigPlugin.read(config).settings.placement
             assertEquals(type, explicit.listType)
             assertTrue(explicit.blocks.isEmpty())
         }
@@ -61,7 +61,7 @@ class PlacementSettingsTest {
             setDefaults(bundled)
             options().copyDefaults(true)
         }
-        assertEquals(PlacementSettings(BlockListType.BLACKLIST, emptySet()), PlacementSettingsReader.read(explicit))
+        assertEquals(PlacementSettings(BlockListType.BLACKLIST, emptySet()), ConfigPlugin.read(explicit).settings.placement)
     }
 
     @Test
@@ -84,7 +84,7 @@ class PlacementSettingsTest {
         )
         for ((path, value) in invalidValues) {
             val config = YamlConfiguration().apply { set(path, value) }
-            assertFailsWith<IllegalArgumentException>("$path=$value") { PlacementSettingsReader.read(config) }
+            assertFailsWith<IllegalArgumentException>("$path=$value") { ConfigPlugin.read(config) }
         }
         assertFailsWith<IllegalArgumentException> { PlacementSettings(blocks = setOf(Key("", "stone"))) }
         assertFailsWith<IllegalArgumentException> { PlacementSettings(blocks = setOf(Key("custom", ""))) }

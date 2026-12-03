@@ -4,11 +4,11 @@ import me.clip.placeholderapi.PlaceholderAPI
 import org.bukkit.OfflinePlayer
 import org.bukkit.plugin.Plugin
 import ru.fornax.fornaxcitadel.paper.FornaxCitadelAPI
-import ru.fornax.fornaxcitadel.paper.config.PaperMessages
+import ru.fornax.fornaxcitadel.paper.config.MessageRender
 import java.util.logging.Level
 
-internal object PlaceholderApiIntegration {
-    fun register(plugin: Plugin, api: FornaxCitadelAPI, messages: PaperMessages): AutoCloseable {
+internal object PAPIIntegration {
+    fun register(plugin: Plugin, api: FornaxCitadelAPI, messages: MessageRender): AutoCloseable {
         val expansion = CitadelPlaceholderExpansion(plugin, api.placeholders, api.citadel)
         val registered = expansion.register()
         if (!registered) {

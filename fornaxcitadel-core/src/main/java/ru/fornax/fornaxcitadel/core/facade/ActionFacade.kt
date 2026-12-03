@@ -6,23 +6,26 @@ import ru.fornax.fornaxcitadel.core.systems.dispatcher.Dispatcher
 import ru.fornax.fornaxcitadel.core.systems.dispatcher.EventPublisher
 import ru.fornax.fornaxcitadel.core.systems.dispatcher.Executor
 import ru.fornax.fornaxcitadel.core.util.Key
+import java.util.logging.Logger
 
 /**
  * Entry point for gameplay actions requested by players or other sources on the owning game thread.
  * The declared source type selects the handlers and executor for each action.
  * Addons can also use [CitadelFacade] directly to read or edit reinforcements.
  */
-class ActionFacade(private val publisher: EventPublisher<Any>) {
+class ActionFacade(private val publisher: EventPublisher<Any>, private val logger: Logger) {
     private val dispatchers = mutableMapOf<Class<*>, Dispatcher<*>>()
-    private var registrationUndo: MutableList<() -> Unit>? = null
+
+    constructor(publisher: EventPublisher<Any>) : this(publisher, Logger.getLogger(ActionFacade::class.java.name))
 
     fun <S : Any> execute(sourceType: Class<S>, source: S, action: Action): Dispatcher.DispatchResult =
         dispatcher(sourceType)?.dispatch(source, action) ?: Dispatcher.DispatchResult.Failed.NO_FOUND_EXECUTOR
 
-    /** One executor per source type and exact action class. A conflict preserves the current executor. */
+    /** One executor per source type and exact action class. A duplicate logs a warning and keeps the first executor. */
     fun <S : Any, A : Action> registerExecutor(sourceType: Class<S>, actionClass: Class<A>, executor: Executor<S, A>) {
-        dispatcherForRegistration(sourceType).registerExecutor(actionClass, executor)
-        registrationUndo?.add { unregisterExecutor(sourceType, actionClass) }
+        if (!dispatcherForRegistration(sourceType).registerExecutor(actionClass, executor)) {
+            logger.warning("Skipped duplicate executor for source=${sourceType.name}, action=${actionClass.name}")
+        }
     }
 
     fun <S : Any> unregisterExecutor(sourceType: Class<S>, actionClass: Class<out Action>) {
@@ -31,12 +34,16 @@ class ActionFacade(private val publisher: EventPublisher<Any>) {
         if (dispatcher.isEmpty) dispatchers.remove(sourceType)
     }
 
-    /** Handlers may be registered before an executor and also match subclasses of the action class. */
+    /**
+     * Handlers may be registered before an executor and also match subclasses of the action class.
+     * A duplicate key for a source type logs a warning and keeps the first handler.
+     */
     fun <S : Any, A : Action> registerHandler(
         sourceType: Class<S>, key: Key, actionClass: Class<A>, handler: ActionHandler<S, A>
     ) {
-        dispatcherForRegistration(sourceType).registerHandler(key, actionClass, handler)
-        registrationUndo?.add { unregisterHandler(sourceType, key) }
+        if (!dispatcherForRegistration(sourceType).registerHandler(key, actionClass, handler)) {
+            logger.warning("Skipped duplicate handler for source=${sourceType.name}, action=${actionClass.name}, key=$key")
+        }
     }
 
     fun <S : Any> unregisterHandler(sourceType: Class<S>, key: Key) {
@@ -51,23 +58,4 @@ class ActionFacade(private val publisher: EventPublisher<Any>) {
 
     private fun <S : Any> dispatcherForRegistration(sourceType: Class<S>): Dispatcher<S> =
         dispatcher(sourceType) ?: Dispatcher<S>(publisher).also { dispatchers[sourceType] = it }
-
-    internal fun install(registrations: () -> Unit) {
-        val parent = registrationUndo
-        val undo = mutableListOf<() -> Unit>()
-        registrationUndo = undo
-        try {
-            registrations()
-            parent?.addAll(undo)
-        } catch (failure: Throwable) {
-            for (remove in undo.asReversed()) remove()
-            throw failure
-        } finally {
-            registrationUndo = parent
-        }
-    }
 }
-
-/** Groups handler and executor additions during startup. A failed installation undoes its own additions. */
-@JvmSynthetic
-fun withActionRegistrations(actions: ActionFacade, registrations: () -> Unit) = actions.install(registrations)

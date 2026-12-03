@@ -28,7 +28,7 @@ import ru.fornax.fornaxcitadel.modules.health.HealthDefinition
 import ru.fornax.fornaxcitadel.modules.health.Maturing
 import ru.fornax.fornaxcitadel.modules.place.PlaceAction
 import ru.fornax.fornaxcitadel.modules.upgrade.UpgradeAction
-import ru.fornax.fornaxcitadel.paper.config.PaperMessages
+import ru.fornax.fornaxcitadel.paper.config.ConfigLang
 import ru.fornax.fornaxcitadel.paper.material.MaterialAdapter
 import ru.fornax.fornaxcitadel.paper.material.MaterialRegistry
 import ru.fornax.fornaxcitadel.paper.modules.acid.AcidResult
@@ -640,13 +640,13 @@ class PaperUpgradeServiceTest {
         val types = CitadelTypesSettings.DEFAULT_TYPES.toMutableMap()
         types[HEAVY.key] = types.getValue(HEAVY.key).copy(item = adapter.getKey())
         for (channel in listOf("CHAT", "NONE")) {
-            val messages = PaperMessages.read(YamlConfiguration().apply { set("upgrade.success.channel", channel) })
-            PaperTestFixture(citadelSettings = CitadelTypesSettings(types), messages = messages).use { f ->
+            val language = ConfigLang.read(YamlConfiguration().apply { set("upgrade.success.channel", channel) })
+            PaperTestFixture(citadelSettings = CitadelTypesSettings(types), language = language).use { f ->
                 f.place()
                 f.installer.held = adapter.createItemStack(2)
                 val oldType = f.typeSnapshot()
                 assertFalse(f.actions.runAction(f.installer.player, f.action()).isSuccess)
-                val denied = messages.render("upgrade.denied", PlaceholderContext(type = f.typeSnapshot(HEAVY), oldType = oldType))
+                val denied = f.messages.render("upgrade.denied", PlaceholderContext(type = f.typeSnapshot(HEAVY), oldType = oldType))
                 assertEquals<Any?>(denied, f.installer.actionBarMessages.single())
                 assertTrue(f.installer.chatMessages.isEmpty())
                 f.materials.register("custom", TestMaterialRegistry(adapter))
@@ -656,7 +656,7 @@ class PaperUpgradeServiceTest {
                 assertTrue(adapter.isConsists(f.installer.held))
                 if (channel == "CHAT") {
                     val context = PlaceholderContext(type = f.typeSnapshot(), oldType = oldType)
-                    assertEquals<Any?>(messages.render("upgrade.success", context), f.installer.chatMessages.single())
+                    assertEquals<Any?>(f.messages.render("upgrade.success", context), f.installer.chatMessages.single())
                 } else {
                     assertTrue(f.installer.chatMessages.isEmpty())
                 }

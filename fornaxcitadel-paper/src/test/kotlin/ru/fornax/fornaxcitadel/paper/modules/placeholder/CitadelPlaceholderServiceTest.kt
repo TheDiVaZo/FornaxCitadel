@@ -7,25 +7,28 @@ import ru.fornax.fornaxcitadel.modules.health.Health
 import ru.fornax.fornaxcitadel.modules.health.HealthDefinition
 import ru.fornax.fornaxcitadel.modules.health.Maturing
 import ru.fornax.fornaxcitadel.paper.PaperTestFixture
-import ru.fornax.fornaxcitadel.paper.config.PaperMessages
+import ru.fornax.fornaxcitadel.paper.config.ConfigLang
+import ru.fornax.fornaxcitadel.paper.config.MessageRender
 import ru.fornax.fornaxcitadel.paper.modules.placement.PaperCitadelTypes
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class CitadelPlaceholderServiceTest {
     @Test
     fun `display names follow the language on reload and distinguish addon namespaces`() {
-        fun language(addonName: String) = PaperMessages.read(YamlConfiguration().apply {
+        fun config(addonName: String) = YamlConfiguration().apply {
             set("citadel-types.reinforced", "Железо")
             set("citadel-types.myaddon:reinforced", addonName)
             set("upgrade.success.text", "{old_type_name} → {type_name} ({type_key})")
-        })
-        val messages = language("Обсидиан")
-        PaperTestFixture(messages = messages).use { fixture ->
-            val service = assertNotNull(messages.placeholders)
+        }
+        PaperTestFixture().use { fixture ->
+            val language = ConfigLang.read(config("Обсидиан"))
+            val service = CitadelPlaceholderService(fixture.coreGameplay, language.typeNames)
+            val messages = MessageRender(language.messages, language.typeNames, service)
             val addon = Key("myaddon", "reinforced")
             assertNull(service.resolve("myaddon:reinforced_name"))
             fixture.coreGameplay.registerDefinition(CitadelDefinition(addon, emptyList()))
@@ -35,11 +38,35 @@ class CitadelPlaceholderServiceTest {
             assertEquals("Обсидиан", service.resolve("myaddon:reinforced_name"))
             assertEquals("Железо → Обсидиан (myaddon:reinforced)", messages.plainText("upgrade.success", context))
 
-            messages.replaceWith(language("<red>{type}</red>"))
+            language.reload(config("<red>{type}</red>"))
+            assertSame(service, messages.placeholders)
             assertEquals("<red>{type}</red>", service.resolve("type_name", context))
             assertEquals("Железо → <red>{type}</red> (myaddon:reinforced)", messages.plainText("upgrade.success", context))
-            messages.replaceWith(PaperMessages.defaults())
+            language.reload(YamlConfiguration())
             assertEquals(addon.asString(), service.resolve("myaddon:reinforced_name"))
+        }
+    }
+
+    @Test
+    fun `message manager uses its explicit name registry with and without a gameplay service`() {
+        val templates = ConfigLang.read(YamlConfiguration().apply {
+            set("commands.info", "Type: {reinforced_name}")
+            set("citadel-types.reinforced", "Template language")
+        })
+        val names = ConfigLang.read(YamlConfiguration().apply {
+            set("citadel-types.reinforced", "Custom name")
+        })
+        PaperTestFixture().use { fixture ->
+            val service = CitadelPlaceholderService(fixture.coreGameplay, templates.typeNames)
+            val gameplay = MessageRender(templates.messages, names.typeNames, service)
+            val standalone = MessageRender(templates.messages, names.typeNames)
+            assertEquals("Template language", service.resolve("reinforced_name"))
+            assertEquals("Type: Custom name", gameplay.plainText("commands.info"))
+            assertEquals("Type: Custom name", standalone.plainText("commands.info"))
+
+            names.reload(YamlConfiguration().apply { set("citadel-types.reinforced", "New name") })
+            assertEquals("Type: New name", gameplay.plainText("commands.info"))
+            assertEquals("Type: New name", standalone.plainText("commands.info"))
         }
     }
 

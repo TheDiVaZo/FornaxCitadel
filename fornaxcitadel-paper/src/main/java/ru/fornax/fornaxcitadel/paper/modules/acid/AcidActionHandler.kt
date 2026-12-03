@@ -9,14 +9,14 @@ import ru.fornax.fornaxcitadel.core.resolver.CitadelResolutionUnavailableExcepti
 import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler
 import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler.Result
 import ru.fornax.fornaxcitadel.modules.acid.AcidAction
-import ru.fornax.fornaxcitadel.paper.config.PaperMessages
+import ru.fornax.fornaxcitadel.paper.config.MessageRender
 import ru.fornax.fornaxcitadel.paper.modules.explosion.ExplosionSource
 import java.util.logging.Level
 
 internal class AcidActionHandler(
     private val server: Server,
     private val citadels: ReadableCitadelFacade,
-    private val messages: PaperMessages
+    private val messages: MessageRender
 ) : ActionHandler<Any, AcidAction> {
     override fun handle(source: Any, action: AcidAction): Result {
         if (source !is Player && source !is ExplosionSource) return Result.GRANT

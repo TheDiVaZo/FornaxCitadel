@@ -1,6 +1,7 @@
 package ru.fornax.fornaxcitadel.paper.modules.placeholder
 
 import net.kyori.adventure.text.Component
+import ru.fornax.fornaxcitadel.core.util.Key
 import java.util.logging.Logger
 import java.util.regex.Pattern
 
@@ -8,7 +9,7 @@ import java.util.regex.Pattern
 class PlaceholderParser(internal val service: CitadelPlaceholderService?) {
     @JvmOverloads
     fun parse(text: String, context: PlaceholderContext? = null): String =
-        withResolver(context, emptyMap(), service?.typeNameRegistry, null) { resolve ->
+        withResolver(context, emptyMap(), service?.typeNameRegistry?.snapshot(), null) { resolve ->
             PLACEHOLDER.replace(text) { resolve(it.groupValues[1]) ?: it.value }
         }
 
@@ -18,9 +19,9 @@ class PlaceholderParser(internal val service: CitadelPlaceholderService?) {
 
     internal fun parse(
         template: Component, context: PlaceholderContext?, parameters: Map<String, String>,
-        typeNameRegistry: TypeNameRegistry? = service?.typeNameRegistry, messageKey: String? = null,
+        typeNames: Map<Key, String>? = service?.typeNameRegistry?.snapshot(), messageKey: String? = null,
         renderLiteral: ((String) -> String)? = null
-    ): Component = withResolver(context, parameters, typeNameRegistry, messageKey) { resolve ->
+    ): Component = withResolver(context, parameters, typeNames, messageKey) { resolve ->
         template.replaceText { config ->
             if (renderLiteral == null) {
                 config.match(PLACEHOLDER.toPattern()).replacement { match, _ ->
@@ -35,12 +36,12 @@ class PlaceholderParser(internal val service: CitadelPlaceholderService?) {
     }
 
     private inline fun <T> withResolver(
-        context: PlaceholderContext?, parameters: Map<String, String>, typeNameRegistry: TypeNameRegistry?,
+        context: PlaceholderContext?, parameters: Map<String, String>, typeNames: Map<Key, String>?,
         messageKey: String?, render: ((String) -> String?) -> T
     ): T {
         val unresolved = linkedSetOf<String>()
         val result = render { name ->
-            val value = parameters[name] ?: CitadelPlaceholderService.resolve(name, context, service, typeNameRegistry)
+            val value = parameters[name] ?: CitadelPlaceholderService.resolve(name, context, service, typeNames)
             if (value == null) unresolved.add(name)
             value
         }

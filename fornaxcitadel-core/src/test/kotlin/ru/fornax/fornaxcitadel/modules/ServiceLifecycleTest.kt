@@ -36,8 +36,8 @@ import java.util.UUID
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class ServiceLifecycleTest {
@@ -49,49 +49,43 @@ class ServiceLifecycleTest {
         assertNotNull(fixture.types.getType(CitadelOwner::class.java))
         assertNotNull(fixture.types.getType(Health::class.java))
         assertNotNull(fixture.types.getType(Maturing::class.java))
-        for (actionClass in listOf(PlaceAction::class.java, DamageAction::class.java, RemoveAction::class.java)) {
-            assertFailsWith<IllegalArgumentException> {
-                fixture.actions.registerExecutor(SystemSource::class.java, actionClass) { _, _ -> true }
-            }
-        }
+        fixture.addon.registerDefinition(CitadelDefinition(TYPE, initializers()))
+        fixture.load()
+        fixture.actions.registerHandler(SystemSource::class.java, Key("test", "remove"), RemoveAction::class.java) { _, _ -> Result.GRANT }
+        assertEquals(DispatchResult.Ok, fixture.execute(PlaceAction(POSITION, TYPE)))
+        assertEquals(DispatchResult.Ok, fixture.execute(DamageAction(POSITION, 2.0)))
+        assertEquals(8.0, fixture.citadels.findProtecting(POSITION)?.getComponent(Health::class.java)?.health)
+        assertEquals(DispatchResult.Ok, fixture.execute(RemoveAction(POSITION)))
+        assertNull(fixture.citadels.findProtecting(POSITION))
     }
 
     @Test
-    fun `a late conflict leaves core registrations untouched and the installation can be retried`() {
+    fun `system installation keeps an existing damage executor and registers its other actions`() {
         val core = RootFixture().addon
         val actions = ActionFacade { _, _ -> }
         val damage = DamageAction(POSITION, 1.0)
         actions.registerExecutor(SystemSource::class.java, DamageAction::class.java) { _, _ -> true }
         actions.registerHandler(SystemSource::class.java, Key("test", "grant"), DamageAction::class.java) { _, _ -> Result.GRANT }
 
-        assertFailsWith<IllegalArgumentException> { core.registerSystemActions(actions) }
-        assertEquals(DispatchResult.Failed.NO_FOUND_EXECUTOR, actions.execute(SystemSource::class.java, SystemSource, PlaceAction(POSITION, TYPE)))
-        assertEquals(DispatchResult.Failed.NO_FOUND_EXECUTOR, actions.execute(SystemSource::class.java, SystemSource, RemoveAction(POSITION)))
-        assertEquals(DispatchResult.Ok, actions.execute(SystemSource::class.java, SystemSource, damage))
-
-        actions.unregisterExecutor(SystemSource::class.java, DamageAction::class.java)
         core.registerSystemActions(actions)
-        assertEquals(DispatchResult.Failed.EXECUTOR_FAILED, actions.execute(SystemSource::class.java, SystemSource, damage))
+        assertEquals(DispatchResult.Failed.EXECUTOR_FAILED, actions.execute(SystemSource::class.java, SystemSource, PlaceAction(POSITION, TYPE)))
+        assertEquals(DispatchResult.Failed.ABSTAIN, actions.execute(SystemSource::class.java, SystemSource, RemoveAction(POSITION)))
+        assertEquals(DispatchResult.Ok, actions.execute(SystemSource::class.java, SystemSource, damage))
     }
 
     @Test
-    fun `a conflict on the system grant rolls back core operations and preserves the existing handler`() {
+    fun `system installation preserves a conflicting handler and installs the place executor`() {
         val core = RootFixture().addon
         val actions = ActionFacade { _, _ -> }
         val sourceType = SystemSource::class.java
         val key = Key("citadel", "system_place")
         val place = PlaceAction(POSITION, TYPE)
-        actions.registerHandler(sourceType, key, PlaceAction::class.java) { _, _ -> Result.GRANT }
+        actions.registerHandler(sourceType, key, PlaceAction::class.java) { _, _ -> Result.DENY }
 
-        assertFailsWith<IllegalStateException> { core.registerSystemActions(actions) }
-        assertEquals(DispatchResult.Failed.NO_FOUND_EXECUTOR, actions.execute(sourceType, SystemSource, place))
-        actions.registerExecutor(sourceType, PlaceAction::class.java) { _, _ -> true }
-        assertEquals(DispatchResult.Ok, actions.execute(sourceType, SystemSource, place))
-
-        actions.unregisterExecutor(sourceType, PlaceAction::class.java)
-        actions.unregisterHandler(sourceType, key)
         core.registerSystemActions(actions)
-        assertEquals(DispatchResult.Failed.EXECUTOR_FAILED, actions.execute(sourceType, SystemSource, place))
+        assertEquals(DispatchResult.Failed.DENY, actions.execute(sourceType, SystemSource, place))
+        actions.unregisterHandler(sourceType, key)
+        assertEquals(DispatchResult.Failed.ABSTAIN, actions.execute(sourceType, SystemSource, place))
     }
 
     @Test

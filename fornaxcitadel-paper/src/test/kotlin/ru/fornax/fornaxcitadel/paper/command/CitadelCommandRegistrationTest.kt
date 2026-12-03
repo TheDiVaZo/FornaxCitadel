@@ -6,7 +6,7 @@ import org.bukkit.configuration.file.YamlConfiguration
 import org.bukkit.plugin.Plugin
 import org.bukkit.plugin.PluginDescriptionFile
 import ru.fornax.fornaxcitadel.paper.PaperTestFixture
-import ru.fornax.fornaxcitadel.paper.config.PaperMessages
+import ru.fornax.fornaxcitadel.paper.config.ConfigLang
 import ru.fornax.fornaxcitadel.paper.paperProxy
 import ru.fornax.fornaxcitadel.paper.unsupported
 import kotlin.test.Test
@@ -26,14 +26,14 @@ class CitadelCommandRegistrationTest {
 
     @Test
     fun `construction localizes the command and the lifecycle controls both bindings`() {
-        PaperTestFixture().use { fixture ->
+        val language = ConfigLang.read(YamlConfiguration().apply {
+            set("commands.description", "Custom description")
+            set("commands.usage.help", "/citadel custom")
+        })
+        PaperTestFixture(language = language).use { fixture ->
             val command = pluginCommand()
-            val messages = PaperMessages.read(YamlConfiguration().apply {
-                set("commands.description", "Custom description")
-                set("commands.usage.help", "/citadel custom")
-            })
-            val handler = fixture.command(messages = messages)
-            val registration = CitadelCommandRegistration({ name -> command.takeIf { it.name == name } }, handler, messages)
+            val handler = fixture.command()
+            val registration = CitadelCommandRegistration({ name -> command.takeIf { it.name == name } }, handler, fixture.messages)
 
             assertEquals("Custom description", command.description)
             assertEquals("/citadel custom", command.usage)
@@ -41,10 +41,11 @@ class CitadelCommandRegistrationTest {
             assertNull(command.tabCompleter)
 
             repeat(2) { registration.enable() }
-            registration.updateMessages(PaperMessages.read(YamlConfiguration().apply {
+            language.reload(YamlConfiguration().apply {
                 set("commands.description", "Reloaded description")
                 set("commands.usage.help", "/citadel other")
-            }))
+            })
+            registration.updateMessages(fixture.messages)
             assertEquals("Reloaded description", command.description)
             assertEquals("/citadel other", command.usage)
             assertSame(handler, command.executor)
@@ -60,7 +61,7 @@ class CitadelCommandRegistrationTest {
     fun `disable preserves replacements independently for executor and tab completer`() {
         PaperTestFixture().use { fixture ->
             val command = pluginCommand()
-            val registration = CitadelCommandRegistration({ command }, fixture.command(), PaperMessages.defaults())
+            val registration = CitadelCommandRegistration({ command }, fixture.command(), fixture.messages)
             val external = fixture.command()
 
             registration.enable()
@@ -86,7 +87,7 @@ class CitadelCommandRegistrationTest {
                 CitadelCommandRegistration({ name ->
                     assertEquals("citadel", name)
                     null
-                }, fixture.command(), PaperMessages.defaults())
+                }, fixture.command(), fixture.messages)
             }
         }
     }
