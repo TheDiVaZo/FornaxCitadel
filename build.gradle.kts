@@ -2,7 +2,7 @@ plugins {
     kotlin("jvm") version "2.4.20" apply false
 }
 
-version="1.0.0"
+version="1.0.1-SNAPSHOT"
 
 val pluginModules = listOf(":fornaxcitadel-paper", ":fornaxcitadel-worldedit")
 val pluginJars by configurations.creating {
