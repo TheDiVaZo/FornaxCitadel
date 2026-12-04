@@ -4,6 +4,14 @@ plugins {
 
 version="1.0.1-SNAPSHOT"
 
+if (System.getenv("JITPACK") == "true") {
+    version = System.getenv("VERSION") ?: version
+
+    subprojects {
+        group = "com.github.TheDiVaZo.FornaxCitadel"
+    }
+}
+
 val pluginModules = listOf(":fornaxcitadel-paper", ":fornaxcitadel-worldedit")
 val pluginJars by configurations.creating {
     isCanBeConsumed = false
