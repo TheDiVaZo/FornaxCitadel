@@ -12,6 +12,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertFalse
@@ -186,6 +187,23 @@ class ChunkCordTest {
         assertFailsWith<IllegalStateException> {
             chunk.getComponent(entity, type)
         }
+    }
+
+    @Test
+    fun `removeCitadel clears decoded and opaque components in one revision`() {
+        val chunk = ChunkCord(WXZCord(UUID.randomUUID(), 0, 0))
+        val type = TypeManager().registerType(COMPONENT_KEY, TestComponent::class.java)
+        val entity = chunk.putCitadel(4, 21, 5)
+        chunk.putComponent(entity, type, TestComponent(17))
+        chunk.putOpaqueComponent(entity, SerializedComponent(Key("test", "opaque"), byteArrayOf(1)))
+        val previousRevision = assertNotNull(chunk.dirtyState.captureDirtyRevision())
+        chunk.resetDirty()
+
+        assertSame(entity, chunk.removeCitadel(4, 21, 5))
+
+        assertEquals(previousRevision + 1, chunk.dirtyState.captureDirtyRevision())
+        chunk.forEachComponentOfType(type) { _, _ -> error("Removed component is still indexed") }
+        assertTrue(chunk.captureOpaqueComponents().isEmpty())
     }
 
     @Test

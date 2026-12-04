@@ -395,7 +395,6 @@ class ChunkBackendLifecycleCoordinator(
 
     private fun removeSlotIfIdleLocked(slot: ChunkSlot) {
         if (slot.chunk != null || slot.pendingUnloadSave != null) return
-        if (slot.running || slot.operations.isNotEmpty()) return
         if (slots[slot.location] === slot) {
             slots.remove(slot.location)
         }

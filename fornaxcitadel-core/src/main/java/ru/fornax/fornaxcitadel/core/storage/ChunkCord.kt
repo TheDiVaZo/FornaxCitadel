@@ -117,9 +117,8 @@ class ChunkCord(val location: WXZCord) {
         y: Int,
         locZ: Int
     ): CitadelEntity? {
-        val packedPosition = packPosition(locX, y, locZ)
         val removed = citadels.removeCitadel(locX, y, locZ) ?: return null
-        removeAllComponentsAt(packedPosition)
+        removeAllComponentsAt(removed.packedPosition)
         markDirty()
         return removed
     }
@@ -137,8 +136,7 @@ class ChunkCord(val location: WXZCord) {
         }
         val entity = CitadelEntity(packed)
         if (citadels.removeCitadel(locX, y, locZ) != null) {
-            components.removeAllComponents(packed)
-            opaqueComponents.removeAll(packed)
+            removeAllComponentsAt(packed)
         }
         citadels.putCitadel(locX, y, locZ, entity)
         for ((type, component) in decoded) components.putComponent(packed, entity, type, component)
@@ -213,7 +211,7 @@ class ChunkCord(val location: WXZCord) {
 
     fun removeAllComponents(entity: CitadelEntity) {
         val packedPosition = requireCurrentPosition(entity)
-        removeAllComponentsAt(packedPosition)
+        if (removeAllComponentsAt(packedPosition)) markDirty()
     }
 
     fun forEachComponent(
@@ -313,10 +311,10 @@ class ChunkCord(val location: WXZCord) {
         return packedPosition
     }
 
-    private fun removeAllComponentsAt(packedPosition: Int) {
+    private fun removeAllComponentsAt(packedPosition: Int): Boolean {
         val removed = components.removeAllComponents(packedPosition)
         val removedOpaque = opaqueComponents.removeAll(packedPosition)
-        if (removed || removedOpaque) markDirty()
+        return removed || removedOpaque
     }
 
     @Suppress("UNCHECKED_CAST")

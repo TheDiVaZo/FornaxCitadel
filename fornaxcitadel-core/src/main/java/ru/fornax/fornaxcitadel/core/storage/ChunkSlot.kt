@@ -8,7 +8,6 @@ internal class ChunkSlot(val location: WXZCord) {
     var pendingUnloadSave: PendingChunkSave? = null
     var reservedAutosave: ChunkDirtyState? = null
     internal val operations = ArrayDeque<ChunkOperation<*>>()
-    internal var running = false
 
     fun hasAccepted(kind: ChunkOperationKind): Boolean {
         return operations.any { it.kind == kind }
@@ -71,11 +70,9 @@ internal class ChunkOperationDispatcher(
         operation: ChunkOperation<*>
     ): ChunkOperation<*>? {
         operation.slot = slot
+        val wasIdle = slot.operations.isEmpty()
         slot.operations.addLast(operation)
-        if (slot.running) return null
-
-        slot.running = true
-        return operation
+        return if (wasIdle) operation else null
     }
 
     fun start(operation: ChunkOperation<*>) {
@@ -130,10 +127,7 @@ internal class ChunkOperationDispatcher(
             slot.operations.removeFirst()
 
             val next = slot.operations.peekFirst()
-            if (next == null) {
-                slot.running = false
-                onIdle(slot)
-            }
+            if (next == null) onIdle(slot)
             next
         }
     }
