@@ -2,8 +2,6 @@ plugins {
     kotlin("jvm") version "2.4.20" apply false
 }
 
-version="1.0.1-SNAPSHOT"
-
 if (System.getenv("JITPACK") == "true") {
     version = System.getenv("VERSION") ?: version
 

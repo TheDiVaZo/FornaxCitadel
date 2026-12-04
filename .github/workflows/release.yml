@@ -1,0 +1,136 @@
+name: Release
+
+on:
+  push:
+    branches: [master]
+    paths: [gradle.properties]
+
+permissions:
+  contents: read
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  version:
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.detect.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - name: Detect a new release version
+        id: detect
+        env:
+          BEFORE_SHA: ${{ github.event.before }}
+        run: |
+          read_version() {
+            sed -nE 's/^[[:blank:]]*version[[:blank:]]*=[[:blank:]]*([^\r]*)\r?$/\1/p' | tail -n 1
+          }
+          version=$(read_version < gradle.properties)
+          [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]] || exit 0
+
+          previous=''
+          if [[ ! "$BEFORE_SHA" =~ ^0+$ ]]; then
+            git cat-file -e "$BEFORE_SHA^{commit}" || git fetch --no-tags origin "$BEFORE_SHA"
+            if git cat-file -e "$BEFORE_SHA:gradle.properties" 2>/dev/null; then
+              previous=$(git show "$BEFORE_SHA:gradle.properties" | read_version)
+            fi
+          fi
+          if [[ "$version" != "$previous" ]]; then
+            echo "version=$version" >> "$GITHUB_OUTPUT"
+          fi
+
+  release:
+    needs: version
+    if: needs.version.outputs.version != ''
+    runs-on: ubuntu-latest
+    concurrency: release-${{ needs.version.outputs.version }}
+    permissions:
+      contents: write
+      packages: write
+    env:
+      VERSION: ${{ needs.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-java@v6
+        with:
+          distribution: temurin
+          java-version: '21'
+
+      - name: Test and package plugins
+        run: ./gradlew build packageFornaxCitadel
+
+      - name: Tag the tested commit
+        run: |
+          tag="refs/tags/$VERSION"
+          if git show-ref --verify --quiet "$tag"; then
+            if [[ "$(git rev-parse "$tag^{commit}")" != "$GITHUB_SHA" ]]; then
+              echo "::error::Tag $VERSION already points to another commit."
+              exit 1
+            fi
+          else
+            git push origin "$GITHUB_SHA:$tag"
+          fi
+
+      - name: Publish Maven modules to GitHub Packages
+        env:
+          ORG_GRADLE_PROJECT_githubPackagesUsername: ${{ github.actor }}
+          ORG_GRADLE_PROJECT_githubPackagesPassword: ${{ github.token }}
+        run: |
+          registry=https://maven.pkg.github.com/thedivazo/FornaxCitadel/ru/fornax
+          for module in fornaxcitadel-core fornaxcitadel-paper; do
+            base="$registry/$module/$VERSION/$module-$VERSION"
+            suffixes=(.pom .jar .module)
+            if [[ "$module" == fornaxcitadel-paper ]]; then
+              suffixes+=(-all.jar)
+            fi
+            for suffix in "${suffixes[@]}"; do
+              status=$(curl --silent --show-error --location --head --output /dev/null \
+                --user "$GITHUB_ACTOR:$ORG_GRADLE_PROJECT_githubPackagesPassword" \
+                --write-out '%{http_code}' "$base$suffix")
+              case "$status" in
+                200) continue ;;
+                404)
+                  ./gradlew ":$module:publishAllPublicationsToGithubPackagesRepository"
+                  break
+                  ;;
+                *)
+                  echo "::error::Could not check $module-$VERSION$suffix (HTTP $status)."
+                  exit 1
+                  ;;
+              esac
+            done
+          done
+
+      - name: Build and verify JitPack modules
+        timeout-minutes: 20
+        run: |
+          repo="https://jitpack.io/com/github/$GITHUB_REPOSITORY"
+          for module in fornaxcitadel-core fornaxcitadel-paper; do
+            curl --fail --location --silent --show-error --output /dev/null \
+              --connect-timeout 15 --max-time 180 --retry 8 --retry-all-errors --retry-delay 15 \
+              "$repo/$module/$VERSION/$module-$VERSION.pom"
+          done
+
+      - name: Publish GitHub Release with plugin ZIP
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          archive=build/libs/FornaxCitadel.zip
+          if release=$(gh release view "$VERSION" --json isDraft,assets); then
+            if ! jq -e 'any(.assets[]; .name == "FornaxCitadel.zip" and .state == "uploaded")' <<< "$release" >/dev/null; then
+              gh release upload "$VERSION" "$archive" --clobber
+            fi
+            if jq -e '.isDraft' <<< "$release" >/dev/null; then
+              gh release edit "$VERSION" --draft=false
+            fi
+          else
+            gh release create "$VERSION" "$archive" --verify-tag --title "$VERSION" --generate-notes
+          fi
