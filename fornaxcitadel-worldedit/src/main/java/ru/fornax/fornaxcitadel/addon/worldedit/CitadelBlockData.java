@@ -5,7 +5,7 @@ import org.enginehub.linbus.tree.LinByteArrayTag;
 import org.enginehub.linbus.tree.LinCompoundTag;
 import org.enginehub.linbus.tree.LinTag;
 import org.enginehub.linbus.tree.LinTagType;
-import ru.fornax.fornaxcitadel.core.component.OpaqueComponent;
+import ru.fornax.fornaxcitadel.core.component.SerializedComponent;
 import ru.fornax.fornaxcitadel.core.util.Key;
 
 import java.util.ArrayList;
@@ -43,10 +43,10 @@ final class CitadelBlockData {
         return block.toBaseBlock(nbt.toBuilder().remove(STORAGE_TAG).putByte(CLEAR_TAG, (byte) 1).build());
     }
 
-    static BaseBlock capture(BaseBlock block, List<OpaqueComponent> components) {
+    static BaseBlock capture(BaseBlock block, List<SerializedComponent> components) {
         if (components == null) return clear(block);
         LinCompoundTag.Builder data = LinCompoundTag.builder();
-        for (OpaqueComponent component : components) {
+        for (SerializedComponent component : components) {
             data.putByteArray(component.getKey().asString(), component.toByteArray());
         }
         LinCompoundTag nbt = block.getNbt();
@@ -54,14 +54,14 @@ final class CitadelBlockData {
         return block.toBaseBlock(root.remove(CLEAR_TAG).put(STORAGE_TAG, data.build()).build());
     }
 
-    static List<OpaqueComponent> components(BaseBlock marked) {
+    static List<SerializedComponent> components(BaseBlock marked) {
         LinCompoundTag root = marked.getNbt();
         if (root.findTag(CLEAR_TAG, LinTagType.byteTag()) != null) return null;
         LinCompoundTag data = root.getTag(STORAGE_TAG, LinTagType.compoundTag());
-        List<OpaqueComponent> components = new ArrayList<>(data.value().size());
+        List<SerializedComponent> components = new ArrayList<>(data.value().size());
         for (Map.Entry<String, ? extends LinTag<?>> entry : data.value().entrySet()) {
             LinByteArrayTag bytes = LinTagType.byteArrayTag().cast(entry.getValue());
-            components.add(new OpaqueComponent(Key.key(entry.getKey()), bytes.value()));
+            components.add(new SerializedComponent(Key.key(entry.getKey()), bytes.value()));
         }
         return components;
     }

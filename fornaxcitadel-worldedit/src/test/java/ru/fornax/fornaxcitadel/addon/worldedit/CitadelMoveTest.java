@@ -18,7 +18,7 @@ import com.sk89q.worldedit.world.registry.BlockMaterial;
 import com.sk89q.worldedit.world.registry.PassthroughBlockMaterial;
 import org.enginehub.linbus.tree.LinCompoundTag;
 import org.junit.jupiter.api.Test;
-import ru.fornax.fornaxcitadel.core.component.OpaqueComponent;
+import ru.fornax.fornaxcitadel.core.component.SerializedComponent;
 import ru.fornax.fornaxcitadel.core.util.Key;
 
 import java.util.List;
@@ -174,7 +174,7 @@ class CitadelMoveTest extends WorldEditTestWorld {
         CuboidRegion region = new CuboidRegion(world, at(0), at(0));
         transfers = new MoveCommandBridge.Transfers(region);
         BaseBlock clipboardValue = CitadelBlockData.capture(stone,
-                List.of(new OpaqueComponent(Key.key("test:owner"), new byte[]{42})));
+                List.of(new SerializedComponent(Key.key("test:owner"), new byte[]{42})));
         moving = true;
         try (EditSession edit = editSession()) {
             edit.moveRegion(region, BlockVector3.ZERO, 1, false, false, null, clipboardValue);

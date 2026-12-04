@@ -1,8 +1,8 @@
 package ru.fornax.fornaxcitadel.core.storage
 
+import ru.fornax.fornaxcitadel.core.component.SerializedComponent
 import ru.fornax.fornaxcitadel.core.component.Component
 import ru.fornax.fornaxcitadel.testing.ReadableTestValue
-import ru.fornax.fornaxcitadel.core.component.OpaqueComponent
 import ru.fornax.fornaxcitadel.core.component.TypeManager
 import ru.fornax.fornaxcitadel.core.util.Key
 import java.io.DataInput
@@ -103,7 +103,7 @@ class ChunkCordTest {
         val chunk = ChunkCord(WXZCord(UUID.randomUUID(), 0, 0))
         val type = TypeManager().registerType(COMPONENT_KEY, TestComponent::class.java)
         val entity = chunk.putCitadel(1, 20, 2)
-        val opaque = OpaqueComponent(COMPONENT_KEY, byteArrayOf(1))
+        val opaque = SerializedComponent(COMPONENT_KEY, byteArrayOf(1))
         chunk.resetDirty()
 
         chunk.putOpaqueComponent(entity, opaque)
@@ -232,8 +232,8 @@ class ChunkCordTest {
         chunk.putComponent(first, type, TestComponent(17))
         chunk.putComponent(second, type, TestComponent(23))
         val opaqueKey = Key("test", "opaque")
-        chunk.putOpaqueComponent(first, OpaqueComponent(opaqueKey, byteArrayOf(1)))
-        chunk.putOpaqueComponent(second, OpaqueComponent(opaqueKey, byteArrayOf(2)))
+        chunk.putOpaqueComponent(first, SerializedComponent(opaqueKey, byteArrayOf(1)))
+        chunk.putOpaqueComponent(second, SerializedComponent(opaqueKey, byteArrayOf(2)))
 
         chunk.clear()
 

@@ -21,7 +21,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.io.TempDir;
-import ru.fornax.fornaxcitadel.core.component.OpaqueComponent;
+import ru.fornax.fornaxcitadel.core.component.SerializedComponent;
 import ru.fornax.fornaxcitadel.core.util.Key;
 
 import java.lang.reflect.InvocationHandler;
@@ -40,7 +40,7 @@ import static org.junit.jupiter.api.Assertions.assertNull;
 abstract class WorldEditTestWorld {
     private static Platform platform;
     final Map<BlockVector3, BaseBlock> blocks = new HashMap<>();
-    final Map<BlockVector3, List<OpaqueComponent>> citadels = new HashMap<>();
+    final Map<BlockVector3, List<SerializedComponent>> citadels = new HashMap<>();
     final Map<BlockVector3, BiomeType> biomes = new HashMap<>();
     boolean queriedEntities;
     BaseBlock stone;
@@ -130,12 +130,12 @@ abstract class WorldEditTestWorld {
     }
 
     void reinforce(int x, int value) {
-        citadels.put(at(x), List.of(new OpaqueComponent(Key.key("test:owner"), new byte[]{(byte) value})));
+        citadels.put(at(x), List.of(new SerializedComponent(Key.key("test:owner"), new byte[]{(byte) value})));
     }
 
     void assertCitadels(Integer... expected) {
         for (int x = 0; x < expected.length; x++) {
-            List<OpaqueComponent> snapshot = citadels.get(at(x));
+            List<SerializedComponent> snapshot = citadels.get(at(x));
             if (expected[x] == null) assertNull(snapshot, "x = " + x);
             else {
                 assertNotNull(snapshot, "x = " + x);

@@ -15,7 +15,12 @@ import com.sk89q.worldedit.world.block.BaseBlock;
 import com.sk89q.worldedit.world.block.BlockTypes;
 import org.enginehub.linbus.tree.LinCompoundTag;
 import org.junit.jupiter.api.Test;
+import ru.fornax.fornaxcitadel.core.component.SerializedComponent;
+import ru.fornax.fornaxcitadel.core.util.Key;
 
+import java.util.List;
+
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertSame;
 import static org.junit.jupiter.api.Assertions.assertThrows;
@@ -60,6 +65,19 @@ class CitadelClipboardTest extends WorldEditTestWorld {
                 && (command == Command.CUT || command == Command.PASTE)) {
             event.setExtent(MoveCommandBridge.clipboardWrites(event.getExtent(), command == Command.CUT));
         }
+    }
+
+    @Test
+    void preservesAnUnknownComponentFromAnExistingClipboardTag() {
+        byte[] payload = {(byte) 0xff, 0, 42};
+        LinCompoundTag saved = LinCompoundTag.builder().put("fornaxcitadel",
+                LinCompoundTag.builder().putByteArray("absent:shield", payload).build()).build();
+        List<SerializedComponent> components = CitadelBlockData.components(stone.toBaseBlock(saved));
+
+        assertEquals(1, components.size());
+        assertEquals(Key.key("absent:shield"), components.get(0).getKey());
+        assertArrayEquals(payload, components.get(0).toByteArray());
+        assertEquals(saved, CitadelBlockData.capture(stone, components).getNbt());
     }
 
     @Test

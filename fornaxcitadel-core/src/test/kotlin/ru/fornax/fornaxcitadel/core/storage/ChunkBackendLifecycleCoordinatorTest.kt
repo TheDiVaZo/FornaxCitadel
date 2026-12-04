@@ -1,9 +1,9 @@
 package ru.fornax.fornaxcitadel.core.storage
 
+import ru.fornax.fornaxcitadel.core.component.SerializedComponent
 import ru.fornax.fornaxcitadel.core.component.Component
 import ru.fornax.fornaxcitadel.core.component.ReadableComponent
 import ru.fornax.fornaxcitadel.testing.ReadableTestValue
-import ru.fornax.fornaxcitadel.core.component.OpaqueComponent
 import ru.fornax.fornaxcitadel.core.component.TypeManager
 import ru.fornax.fornaxcitadel.core.scheduler.Scheduler
 import ru.fornax.fornaxcitadel.core.serialization.ChunkCordSnapshotMapper
@@ -272,7 +272,7 @@ class ChunkBackendLifecycleCoordinatorTest {
         val dirtyLocation = location(2, 2)
         val backend = FakeDBStorage().apply {
             enqueueLoad(CompletableFuture.completedFuture(opaqueSnapshot(
-                cleanLocation, ComponentSnapshot(INT_KEY, IntComponent(10).toByteArray())
+                cleanLocation, SerializedComponent(INT_KEY, IntComponent(10).toByteArray())
             )))
             enqueueLoad(CompletableFuture.completedFuture(null))
         }
@@ -314,7 +314,7 @@ class ChunkBackendLifecycleCoordinatorTest {
             val location = location(3, 3)
             val backend = FakeDBStorage().apply {
                 enqueueLoad(CompletableFuture.completedFuture(opaqueSnapshot(
-                    location, ComponentSnapshot(UNKNOWN_KEY, byteArrayOf(1))
+                    location, SerializedComponent(UNKNOWN_KEY, byteArrayOf(1))
                 )))
             }
             val storage = createStorage(backend)
@@ -410,7 +410,7 @@ class ChunkBackendLifecycleCoordinatorTest {
         val location = location(7, 7)
         val backend = FakeDBStorage().apply {
             enqueueLoad(CompletableFuture.completedFuture(opaqueSnapshot(
-                location, ComponentSnapshot(INT_KEY, IntComponent(10).toByteArray())
+                location, SerializedComponent(INT_KEY, IntComponent(10).toByteArray())
             )))
             enqueueSave(CompletableFuture.completedFuture(null))
         }
@@ -481,8 +481,8 @@ class ChunkBackendLifecycleCoordinatorTest {
         val backend = FakeDBStorage().apply {
             enqueueLoad(CompletableFuture.completedFuture(opaqueSnapshot(
                 location,
-                ComponentSnapshot(INT_KEY, IntComponent(10).toByteArray()),
-                ComponentSnapshot(CORRUPT_KEY, unreadable)
+                SerializedComponent(INT_KEY, IntComponent(10).toByteArray()),
+                SerializedComponent(CORRUPT_KEY, unreadable)
             )))
         }
         val storage = createStorage(backend, ChunkCordSnapshotMapper(types))
@@ -505,7 +505,7 @@ class ChunkBackendLifecycleCoordinatorTest {
             chunk = storage.loadChunk(location).join()
             val entity = assertNotNull(chunk.getCitadel(2, 40, 4))
             assertEquals(value, assertNotNull(chunk.getComponent(entity, intType)).value)
-            val retained = chunk.captureOpaqueComponents(CORRUPT_KEY).single().toSnapshot()
+            val retained = chunk.captureOpaqueComponents(CORRUPT_KEY).single().component
             assertContentEquals(unreadable, retained.payload)
             assertFalse(chunk.isDirty)
         }
@@ -790,9 +790,9 @@ class ChunkBackendLifecycleCoordinatorTest {
                 CompletableFuture.completedFuture(
                     opaqueSnapshot(
                         location,
-                        ComponentSnapshot(INT_KEY, IntComponent(71).toByteArray()),
-                        ComponentSnapshot(CORRUPT_KEY, unreadable),
-                        ComponentSnapshot(UNKNOWN_KEY, unknownPayload)
+                        SerializedComponent(INT_KEY, IntComponent(71).toByteArray()),
+                        SerializedComponent(CORRUPT_KEY, unreadable),
+                        SerializedComponent(UNKNOWN_KEY, unknownPayload)
                     )
                 )
             )
@@ -819,7 +819,7 @@ class ChunkBackendLifecycleCoordinatorTest {
         assertFalse(chunk.isDirty)
         assertEquals(unresolved, storage.updateOpaque(CORRUPT_KEY).join().components)
         assertFalse(chunk.isDirty)
-        val retained = chunk.captureOpaqueComponents(CORRUPT_KEY).single().toSnapshot()
+        val retained = chunk.captureOpaqueComponents(CORRUPT_KEY).single().component
         assertContentEquals(unreadable, retained.payload)
         storage.unloadChunk(location).join()
 
@@ -844,7 +844,7 @@ class ChunkBackendLifecycleCoordinatorTest {
                 CompletableFuture.completedFuture(
                     opaqueSnapshot(
                         intLocation,
-                        ComponentSnapshot(INT_KEY, IntComponent(19).toByteArray())
+                        SerializedComponent(INT_KEY, IntComponent(19).toByteArray())
                     )
                 )
             )
@@ -852,7 +852,7 @@ class ChunkBackendLifecycleCoordinatorTest {
                 CompletableFuture.completedFuture(
                     opaqueSnapshot(
                         unknownLocation,
-                        ComponentSnapshot(UNKNOWN_KEY, byteArrayOf(4, 5, 6))
+                        SerializedComponent(UNKNOWN_KEY, byteArrayOf(4, 5, 6))
                     )
                 )
             )
@@ -907,7 +907,7 @@ class ChunkBackendLifecycleCoordinatorTest {
                 CompletableFuture.completedFuture(
                     opaqueSnapshot(
                         originalLocation,
-                        ComponentSnapshot(INT_KEY, IntComponent(19).toByteArray())
+                        SerializedComponent(INT_KEY, IntComponent(19).toByteArray())
                     )
                 )
             )
@@ -936,7 +936,7 @@ class ChunkBackendLifecycleCoordinatorTest {
         val originalEntity = assertNotNull(original.getCitadel(2, 40, 4))
         assertNull(original.removeComponent(originalEntity, type))
         val addedEntity = added.putCitadel(3, 41, 5)
-        added.putOpaqueComponent(addedEntity, OpaqueComponent(INT_KEY, IntComponent(29).toByteArray()))
+        added.putOpaqueComponent(addedEntity, SerializedComponent(INT_KEY, IntComponent(29).toByteArray()))
 
         repeat(2) { scheduler.runNext() }
 
@@ -966,7 +966,7 @@ class ChunkBackendLifecycleCoordinatorTest {
                     CompletableFuture.completedFuture(
                         opaqueSnapshot(
                             location,
-                            ComponentSnapshot(INT_KEY, IntComponent(37).toByteArray())
+                            SerializedComponent(INT_KEY, IntComponent(37).toByteArray())
                         )
                     )
                 )
@@ -1018,7 +1018,7 @@ class ChunkBackendLifecycleCoordinatorTest {
                     CompletableFuture.completedFuture(
                         opaqueSnapshot(
                             location,
-                            ComponentSnapshot(INT_KEY, IntComponent(41).toByteArray())
+                            SerializedComponent(INT_KEY, IntComponent(41).toByteArray())
                         )
                     )
                 )
@@ -1079,7 +1079,7 @@ class ChunkBackendLifecycleCoordinatorTest {
                 CompletableFuture.completedFuture(
                     opaqueSnapshot(
                         location,
-                        ComponentSnapshot(INT_KEY, IntComponent(37).toByteArray())
+                        SerializedComponent(INT_KEY, IntComponent(37).toByteArray())
                     )
                 )
             )
@@ -1125,7 +1125,7 @@ class ChunkBackendLifecycleCoordinatorTest {
                 CompletableFuture.completedFuture(
                     opaqueSnapshot(
                         location,
-                        ComponentSnapshot(INT_KEY, IntComponent(12).toByteArray())
+                        SerializedComponent(INT_KEY, IntComponent(12).toByteArray())
                     )
                 )
             )
@@ -1390,7 +1390,7 @@ class ChunkBackendLifecycleCoordinatorTest {
                 CompletableFuture.completedFuture(
                     opaqueSnapshot(
                         saveLocation,
-                        ComponentSnapshot(INT_KEY, IntComponent(81).toByteArray())
+                        SerializedComponent(INT_KEY, IntComponent(81).toByteArray())
                     )
                 )
             )
@@ -1435,7 +1435,7 @@ class ChunkBackendLifecycleCoordinatorTest {
                 CompletableFuture.completedFuture(
                     opaqueSnapshot(
                         closeLocation,
-                        ComponentSnapshot(INT_KEY, IntComponent(82).toByteArray())
+                        SerializedComponent(INT_KEY, IntComponent(82).toByteArray())
                     )
                 )
             )
@@ -1666,7 +1666,7 @@ class ChunkBackendLifecycleCoordinatorTest {
 
     private fun opaqueSnapshot(
         location: WXZCord,
-        vararg components: ComponentSnapshot
+        vararg components: SerializedComponent
     ): ChunkCordSnapshot {
         return ChunkCordSnapshot(
             location,

@@ -1,5 +1,6 @@
 package ru.fornax.fornaxcitadel.modules
 
+import ru.fornax.fornaxcitadel.core.component.SerializedComponent
 import ru.fornax.fornaxcitadel.addon.CoreGameplay
 import ru.fornax.fornaxcitadel.core.facade.CitadelFacade
 import ru.fornax.fornaxcitadel.core.resolver.ExactPositionResolver
@@ -17,7 +18,6 @@ import ru.fornax.fornaxcitadel.core.storage.ChunkBackendLifecycleCoordinator
 import ru.fornax.fornaxcitadel.core.storage.ChunkCord
 import ru.fornax.fornaxcitadel.core.storage.ChunkCordSnapshot
 import ru.fornax.fornaxcitadel.core.storage.CitadelSnapshot
-import ru.fornax.fornaxcitadel.core.storage.ComponentSnapshot
 import ru.fornax.fornaxcitadel.core.storage.DBStorage
 import ru.fornax.fornaxcitadel.core.storage.WXZCord
 import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler.Result
@@ -142,7 +142,7 @@ class PlacementMetadataTest {
     fun `legacy snapshots do not acquire invented owner or kind metadata`() {
         val legacy = ChunkCordSnapshot(CHUNK, listOf(CitadelSnapshot(
             ChunkCord.packPosition(POSITION.x, POSITION.y, POSITION.z),
-            listOf(ComponentSnapshot(CitadelKind.KEY, CitadelKind(TYPE).toByteArray()))
+            listOf(SerializedComponent(CitadelKind.KEY, CitadelKind(TYPE).toByteArray()))
         )))
         Fixture(snapshot = legacy).use { fixture ->
             assertEquals(TYPE, fixture.handle().getComponent(CitadelKind::class.java)?.definitionKey)

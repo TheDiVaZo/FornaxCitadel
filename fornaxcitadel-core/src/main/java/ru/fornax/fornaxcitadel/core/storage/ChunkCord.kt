@@ -2,21 +2,8 @@ package ru.fornax.fornaxcitadel.core.storage
 
 import ru.fornax.fornaxcitadel.core.component.Component
 import ru.fornax.fornaxcitadel.core.component.ComponentType
-import ru.fornax.fornaxcitadel.core.component.OpaqueComponent
+import ru.fornax.fornaxcitadel.core.component.SerializedComponent
 import ru.fornax.fornaxcitadel.core.util.Key
-
-/** Must only be applied to the ChunkCord from which it was captured. */
-internal class OpaqueComponentCandidate internal constructor(
-    val packedPosition: Int,
-    val key: Key,
-    component: OpaqueComponent
-) {
-    internal val expectedComponent = component
-
-    fun toSnapshot(): ComponentSnapshot {
-        return ComponentSnapshot(key, expectedComponent.payloadData)
-    }
-}
 
 class ChunkCord(val location: WXZCord) {
     companion object {
@@ -141,7 +128,7 @@ class ChunkCord(val location: WXZCord) {
     internal fun replaceCitadel(
         locX: Int, y: Int, locZ: Int,
         decoded: List<Pair<ComponentType<Component<*>>, Component<*>>>,
-        opaque: List<OpaqueComponent>
+        opaque: List<SerializedComponent>
     ) {
         val packed = packPosition(locX, y, locZ)
         for ((type, component) in decoded) {
@@ -265,8 +252,8 @@ class ChunkCord(val location: WXZCord) {
 
     internal fun putOpaqueComponent(
         entity: CitadelEntity,
-        component: OpaqueComponent
-    ): OpaqueComponent? {
+        component: SerializedComponent
+    ): SerializedComponent? {
         val packedPosition = requireCurrentPosition(entity)
         val previous = opaqueComponents.put(packedPosition, component)
         markDirty()
@@ -275,7 +262,7 @@ class ChunkCord(val location: WXZCord) {
 
     internal fun forEachOpaqueComponent(
         entity: CitadelEntity,
-        action: (OpaqueComponent) -> Unit
+        action: (SerializedComponent) -> Unit
     ) {
         val packedPosition = requireCurrentPosition(entity)
         opaqueComponents.forEach(packedPosition, action)

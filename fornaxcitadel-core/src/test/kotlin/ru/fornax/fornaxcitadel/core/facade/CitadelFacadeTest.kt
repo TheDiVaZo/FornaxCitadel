@@ -1,5 +1,6 @@
 package ru.fornax.fornaxcitadel.core.facade
 
+import ru.fornax.fornaxcitadel.core.component.SerializedComponent
 import ru.fornax.fornaxcitadel.core.systems.dispatcher.Action
 import ru.fornax.fornaxcitadel.core.systems.dispatcher.SystemSource
 import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler.Result
@@ -11,7 +12,6 @@ import ru.fornax.fornaxcitadel.core.citadel.CitadelKind
 import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.citadel.MutableCitadelDraft
 import ru.fornax.fornaxcitadel.core.component.Component
-import ru.fornax.fornaxcitadel.core.component.OpaqueComponent
 import ru.fornax.fornaxcitadel.core.component.TypeManager
 import ru.fornax.fornaxcitadel.core.resolver.CitadelResolutionUnavailableException
 import ru.fornax.fornaxcitadel.core.resolver.CitadelResolver
@@ -21,7 +21,6 @@ import ru.fornax.fornaxcitadel.core.storage.ChunkBackendLifecycleCoordinator
 import ru.fornax.fornaxcitadel.core.storage.ChunkCord
 import ru.fornax.fornaxcitadel.core.storage.ChunkCordSnapshot
 import ru.fornax.fornaxcitadel.core.storage.CitadelSnapshot
-import ru.fornax.fornaxcitadel.core.storage.ComponentSnapshot
 import ru.fornax.fornaxcitadel.core.storage.DBStorage
 import ru.fornax.fornaxcitadel.core.storage.WXZCord
 import ru.fornax.fornaxcitadel.core.util.Key
@@ -37,6 +36,7 @@ import ru.fornax.fornaxcitadel.modules.remove.RemoveAction
 import ru.fornax.fornaxcitadel.testing.ReadableTestValue
 import java.io.DataInput
 import java.io.DataOutput
+import java.io.IOException
 import java.util.UUID
 import java.util.concurrent.CompletableFuture
 import java.util.concurrent.Executor
@@ -57,8 +57,8 @@ class CitadelFacadeTest {
             val facade = fixture.citadels
             val top = fixture.createExact(TOP)
             val bottom = fixture.createExact(BOTTOM)
-            val hp = OpaqueComponent(Health.KEY, Health(17.5).toByteArray())
-            val addon = OpaqueComponent(Key("addon", "counter"), byteArrayOf(7, 3))
+            val hp = SerializedComponent(Health.KEY, Health(17.5).toByteArray())
+            val addon = SerializedComponent(Key("addon", "counter"), byteArrayOf(7, 3))
             assertTrue(facade.replaceExact(TOP, listOf(hp, addon)))
             assertFalse(top.isCurrent)
             assertTrue(bottom.isCurrent)
@@ -110,8 +110,8 @@ class CitadelFacadeTest {
         val savedCitadel = CitadelSnapshot(
             ChunkCord.packPosition(TOP.x, TOP.y, TOP.z),
             listOf(
-                ComponentSnapshot(Health.KEY, Health(42.5).toByteArray()),
-                ComponentSnapshot(addonKey, addonPayload)
+                SerializedComponent(Health.KEY, Health(42.5).toByteArray()),
+                SerializedComponent(addonKey, addonPayload)
             )
         )
         val saved = ChunkCordSnapshot(WXZCord(WORLD, 0, 0), listOf(savedCitadel))
@@ -137,10 +137,63 @@ class CitadelFacadeTest {
     }
 
     @Test
+    fun `facade and storage capture the same known and unresolved component bytes`() {
+        Fixture(useRules = false).use { fixture ->
+            val known = SerializedComponent(Health.KEY, Health(17.5).toByteArray())
+            val unknown = SerializedComponent(Key("addon", "counter"), byteArrayOf(7, 3))
+            val handle = assertNotNull(fixture.citadels.createCitadel(TOP, listOf(known, unknown)))
+            val captured = assertNotNull(handle.snapshot()).components.associateBy { it.key }
+            val chunkSnapshot = ChunkCordSnapshotMapper(fixture.manager.typeManager).snapshot(fixture.chunk())
+            val stored = chunkSnapshot.citadels.single().components.associateBy { it.key }
+
+            assertEquals(setOf(known.key, unknown.key), captured.keys)
+            assertEquals(captured.keys, stored.keys)
+            assertContentEquals(known.payload, captured.getValue(known.key).payload)
+            assertContentEquals(captured.getValue(known.key).payload, stored.getValue(known.key).payload)
+            assertSame(unknown, captured.getValue(unknown.key))
+            assertSame(unknown, stored.getValue(unknown.key))
+        }
+    }
+
+    @Test
+    fun `facade snapshot retains an unmodifiable copy of the input list`() {
+        val component = SerializedComponent(Health.KEY, Health(17.5).toByteArray())
+        val input = mutableListOf(component)
+        val snapshot = ReadableHandle.CitadelSnapshot(TOP, input)
+        input.clear()
+        assertSame(component, snapshot.components.single())
+        assertFailsWith<UnsupportedOperationException> {
+            (snapshot.components as MutableList<SerializedComponent>).clear()
+        }
+        assertSame(component, snapshot.components.single())
+    }
+
+    @Test
+    fun `component construction failure neither publishes a draft nor replaces a live citadel`() {
+        Fixture(useRules = false).use { fixture ->
+            val original = fixture.createExact(BOTTOM)
+            fixture.manager.saveAll().join()
+            val key = Key("addon", "uninstantiable")
+            fixture.citadels.registerComponent(key, UninstantiableComponent::class.java)
+            val entries = listOf(
+                SerializedComponent(Health.KEY, Health(17.5).toByteArray()),
+                SerializedComponent(key, byteArrayOf())
+            )
+
+            assertFailsWith<IOException> { fixture.citadels.createCitadel(TOP, entries) }
+            assertNull(fixture.exact(TOP))
+            assertFailsWith<IOException> { fixture.citadels.replaceExact(BOTTOM, entries) }
+            assertTrue(original.isCurrent)
+            assertEquals(100.0, fixture.health(BOTTOM))
+            assertFalse(fixture.chunk().isDirty)
+        }
+    }
+
+    @Test
     fun `import retains unreadable payload of a registered component for future copies`() {
         Fixture(useRules = false).use { fixture ->
             val truncated = byteArrayOf(1, 2, 3)
-            val copy = assertNotNull(fixture.citadels.createCitadel(TOP, listOf(OpaqueComponent(Health.KEY, truncated))))
+            val copy = assertNotNull(fixture.citadels.createCitadel(TOP, listOf(SerializedComponent(Health.KEY, truncated))))
             assertNull(copy.getComponent(Health::class.java))
             val preserved = assertNotNull(copy.snapshot()).components.single()
             assertEquals(Health.KEY, preserved.key)
@@ -444,6 +497,8 @@ class CitadelFacadeTest {
             manager.closeAndSaveAll().join()
         }
     }
+
+    private abstract class UninstantiableComponent : Component<ReadableTestValue>()
 
     private class AddonComponent(override var value: Int = 0) : Component<ReadableTestValue>(), ReadableTestValue {
         override val readable: ReadableTestValue get() = this

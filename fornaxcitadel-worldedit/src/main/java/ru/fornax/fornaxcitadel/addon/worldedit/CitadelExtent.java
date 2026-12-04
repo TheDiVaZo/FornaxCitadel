@@ -6,17 +6,17 @@ import com.sk89q.worldedit.extent.Extent;
 import com.sk89q.worldedit.math.BlockVector3;
 import com.sk89q.worldedit.world.block.BaseBlock;
 import com.sk89q.worldedit.world.block.BlockStateHolder;
-import ru.fornax.fornaxcitadel.core.component.OpaqueComponent;
+import ru.fornax.fornaxcitadel.core.component.SerializedComponent;
 
 import java.util.List;
 import java.util.function.BiFunction;
 
 final class CitadelExtent extends AbstractDelegateExtent {
     private final BiFunction<BlockVector3, BaseBlock, BaseBlock> capture;
-    private final BiFunction<BlockVector3, List<OpaqueComponent>, Boolean> replace;
+    private final BiFunction<BlockVector3, List<SerializedComponent>, Boolean> replace;
 
     CitadelExtent(Extent delegate, BiFunction<BlockVector3, BaseBlock, BaseBlock> capture,
-                  BiFunction<BlockVector3, List<OpaqueComponent>, Boolean> replace) {
+                  BiFunction<BlockVector3, List<SerializedComponent>, Boolean> replace) {
         super(delegate);
         this.capture = capture;
         this.replace = replace;
@@ -32,7 +32,7 @@ final class CitadelExtent extends AbstractDelegateExtent {
         BaseBlock block = incoming.toBaseBlock();
         // Reordering may issue intermediate air writes. Only explicit states affect Citadel.
         if (!CitadelBlockData.hasState(block)) return super.setBlock(pos, incoming);
-        List<OpaqueComponent> desired = CitadelBlockData.components(block);
+        List<SerializedComponent> desired = CitadelBlockData.components(block);
         BaseBlock physical = CitadelBlockData.withoutTags(block);
         BaseBlock previous = physicalBlock(pos);
         boolean changed = super.setBlock(pos, physical);

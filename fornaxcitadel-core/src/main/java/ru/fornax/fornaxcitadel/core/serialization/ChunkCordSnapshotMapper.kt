@@ -2,13 +2,12 @@ package ru.fornax.fornaxcitadel.core.serialization
 
 import ru.fornax.fornaxcitadel.core.component.Component
 import ru.fornax.fornaxcitadel.core.component.ComponentType
-import ru.fornax.fornaxcitadel.core.component.OpaqueComponent
+import ru.fornax.fornaxcitadel.core.component.SerializedComponent
 import ru.fornax.fornaxcitadel.core.component.TypeManager
 import ru.fornax.fornaxcitadel.core.storage.ChunkCord
 import ru.fornax.fornaxcitadel.core.storage.ChunkCordSnapshot
 import ru.fornax.fornaxcitadel.core.storage.CitadelEntity
 import ru.fornax.fornaxcitadel.core.storage.CitadelSnapshot
-import ru.fornax.fornaxcitadel.core.storage.ComponentSnapshot
 import ru.fornax.fornaxcitadel.core.storage.OpaqueComponentCandidate
 import ru.fornax.fornaxcitadel.core.storage.OpaqueUpdateResult
 import ru.fornax.fornaxcitadel.core.storage.WXZCord
@@ -28,24 +27,6 @@ internal data class OpaqueComponentResolution(
     val result: ComponentDecodeResult
 )
 
-internal fun snapshotCitadel(chunk: ChunkCord, entity: CitadelEntity): CitadelSnapshot {
-    val componentKeys = HashSet<Key>()
-    val components = ArrayList<ComponentSnapshot>()
-    chunk.forEachComponent(entity) { type, component ->
-        check(componentKeys.add(type.key)) {
-            "Duplicate component key ${type.key} for citadel ${entity.id}"
-        }
-        components.add(ComponentSerializer.encode(type, component))
-    }
-    chunk.forEachOpaqueComponent(entity) { component ->
-        check(componentKeys.add(component.key)) {
-            "Duplicate component key ${component.key} for citadel ${entity.id}"
-        }
-        components.add(ComponentSerializer.encode(component))
-    }
-    return CitadelSnapshot(entity.packedPosition, components)
-}
-
 class ChunkCordSnapshotMapper(
     private val typeManager: TypeManager,
     private val corruptedComponentHandler: (CorruptedComponentPayload) -> Unit = {}
@@ -54,7 +35,7 @@ class ChunkCordSnapshotMapper(
     fun snapshot(chunk: ChunkCord): ChunkCordSnapshot {
         val citadels = ArrayList<CitadelSnapshot>(chunk.size)
         chunk.forEachCitadel { _, _, _, entity ->
-            citadels.add(snapshotCitadel(chunk, entity))
+            citadels.add(CitadelSnapshot(entity.packedPosition, captureComponents(chunk, entity)))
         }
 
         return ChunkCordSnapshot(chunk.location, citadels)
@@ -66,7 +47,7 @@ class ChunkCordSnapshotMapper(
         val registeredTypes = typeManager.getTypes(
             snapshot.citadels
                 .flatMapTo(LinkedHashSet()) { citadel ->
-                    citadel.components.map(ComponentSnapshot::key)
+                    citadel.components.map(SerializedComponent::key)
                 }
         )
         for (citadel in snapshot.citadels) {
@@ -77,28 +58,11 @@ class ChunkCordSnapshotMapper(
             )
 
             for (component in citadel.components) {
-                val type = registeredTypes[component.key]
-                when (val result = ComponentSerializer.decodeSafely(component, type)) {
-                    is ComponentDecodeResult.Decoded -> {
-                        putDecodedComponent(chunk, entity, result)
-                    }
-                    ComponentDecodeResult.Unknown, is ComponentDecodeResult.Corrupted -> {
-                        chunk.putOpaqueComponent(
-                            entity,
-                            OpaqueComponent(component.key, component.payloadData)
-                        )
-                        if (result is ComponentDecodeResult.Corrupted) {
-                            reportCorrupted(chunk, citadel.packedPosition, component.key, result.cause)
-                        }
-                    }
-                    is ComponentDecodeResult.InfrastructureFailure -> {
-                        throw IOException(
-                            "Cannot restore component ${component.key} " +
-                                "for citadel ${citadel.packedPosition}",
-                            result.cause
-                        )
-                    }
+                val decoded = decodeForRestore(component, registeredTypes[component.key]) { cause ->
+                    reportCorrupted(chunk, citadel.packedPosition, component.key, cause)
                 }
+                if (decoded == null) chunk.putOpaqueComponent(entity, component)
+                else putDecodedComponent(chunk, entity, decoded)
             }
         }
         chunk.resetDirty()
@@ -120,9 +84,8 @@ class ChunkCordSnapshotMapper(
             candidates.mapTo(LinkedHashSet(), OpaqueComponentCandidate::key)
         )
         for (candidate in candidates) {
-            val component = candidate.toSnapshot()
             val result = ComponentSerializer.decodeSafely(
-                component,
+                candidate.component,
                 registeredTypes[candidate.key]
             )
             resolutions.add(OpaqueComponentResolution(candidate, result))

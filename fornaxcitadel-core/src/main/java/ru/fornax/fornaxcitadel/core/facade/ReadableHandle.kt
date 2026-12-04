@@ -2,8 +2,8 @@ package ru.fornax.fornaxcitadel.core.facade
 
 import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.component.Component
-import ru.fornax.fornaxcitadel.core.component.OpaqueComponent
 import ru.fornax.fornaxcitadel.core.component.ReadableComponent
+import ru.fornax.fornaxcitadel.core.component.SerializedComponent
 
 /**
  * Read access to a particular loaded entity, not just a reusable address.
@@ -32,6 +32,8 @@ abstract class ReadableHandle internal constructor(
 
     class CitadelSnapshot(
         val position: Position,
-        val components: List<OpaqueComponent>
-    )
+        components: List<SerializedComponent>
+    ) {
+        val components: List<SerializedComponent> = java.util.List.copyOf(components)
+    }
 }

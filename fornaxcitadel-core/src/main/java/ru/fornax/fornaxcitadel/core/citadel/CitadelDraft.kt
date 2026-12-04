@@ -1,14 +1,10 @@
 package ru.fornax.fornaxcitadel.core.citadel
 
 import ru.fornax.fornaxcitadel.core.component.Component
-import ru.fornax.fornaxcitadel.core.component.OpaqueComponent
+import ru.fornax.fornaxcitadel.core.component.SerializedComponent
 import ru.fornax.fornaxcitadel.core.component.TypeManager
 import ru.fornax.fornaxcitadel.core.facade.ICitadelReference
-import ru.fornax.fornaxcitadel.core.serialization.ComponentDecodeResult
-import ru.fornax.fornaxcitadel.core.serialization.ComponentSerializer
-import ru.fornax.fornaxcitadel.core.storage.ChunkCordSnapshot
-import ru.fornax.fornaxcitadel.core.util.Key
-import java.io.IOException
+import ru.fornax.fornaxcitadel.core.serialization.decodeForRestore
 
 /** Components being prepared for one new citadel, not yet visible in storage. */
 interface CitadelDraft : ICitadelReference {
@@ -28,7 +24,7 @@ interface CitadelDraft : ICitadelReference {
  */
 class MutableCitadelDraft(override val position: Position) : CitadelDraft {
     private val components = LinkedHashMap<Class<out Component<*>>, Component<*>>()
-    internal var opaqueComponents: List<OpaqueComponent> = emptyList()
+    internal var opaqueComponents: List<SerializedComponent> = emptyList()
         private set
     private var committed = false
 
@@ -53,22 +49,13 @@ class MutableCitadelDraft(override val position: Position) : CitadelDraft {
         return components.entries.map { it.key to it.value }
     }
 
-    internal fun restoreComponents(serialized: List<OpaqueComponent>, types: TypeManager) {
+    internal fun restoreComponents(serialized: List<SerializedComponent>, types: TypeManager) {
         checkOpen()
-        require(serialized.size <= ChunkCordSnapshot.MAX_STORED_COMPONENT_COUNT) {
-            "Too many components: ${serialized.size}"
-        }
-        val keys = HashSet<Key>()
-        val unresolved = ArrayList<OpaqueComponent>()
+        val unresolved = ArrayList<SerializedComponent>()
         for (component in serialized) {
-            require(keys.add(component.key)) { "Duplicate component key ${component.key}" }
-            val snapshot = ComponentSerializer.encode(component)
-            when (val result = ComponentSerializer.decodeSafely(snapshot, types.getType(component.key))) {
-                is ComponentDecodeResult.Decoded -> addComponent(result.component.javaClass, result.component)
-                ComponentDecodeResult.Unknown, is ComponentDecodeResult.Corrupted -> unresolved.add(component)
-                is ComponentDecodeResult.InfrastructureFailure ->
-                    throw IOException("Cannot restore component ${component.key}", result.cause)
-            }
+            val decoded = decodeForRestore(component, types.getType(component.key))
+            if (decoded == null) unresolved.add(component)
+            else addComponent(decoded.component.javaClass, decoded.component)
         }
         opaqueComponents = unresolved
     }

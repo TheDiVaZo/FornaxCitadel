@@ -1,5 +1,6 @@
 package ru.fornax.fornaxcitadel.core.facade
 
+import ru.fornax.fornaxcitadel.core.component.SerializedComponent
 import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.citadel.ReadableCitadelKind
 import ru.fornax.fornaxcitadel.core.citadel.ReadableCitadelOwner
@@ -18,7 +19,6 @@ import ru.fornax.fornaxcitadel.core.storage.ChunkBackendLifecycleCoordinator
 import ru.fornax.fornaxcitadel.core.storage.ChunkCord
 import ru.fornax.fornaxcitadel.core.storage.ChunkCordSnapshot
 import ru.fornax.fornaxcitadel.core.storage.CitadelSnapshot
-import ru.fornax.fornaxcitadel.core.storage.ComponentSnapshot
 import ru.fornax.fornaxcitadel.core.storage.DBStorage
 import ru.fornax.fornaxcitadel.core.storage.WXZCord
 import ru.fornax.fornaxcitadel.core.util.Key
@@ -636,8 +636,8 @@ class CitadelManagerTest {
         val location = WXZCord(WORLD, 0, 0)
         fixture.backend.persisted[location] = ChunkCordSnapshot(location, listOf(
             CitadelSnapshot(ChunkCord.packPosition(0, 0, 0), listOf(
-                ComponentSnapshot(valueKey, ValueComponent(7).toByteArray()),
-                ComponentSnapshot(otherKey, byteArrayOf())
+                SerializedComponent(valueKey, ValueComponent(7).toByteArray()),
+                SerializedComponent(otherKey, byteArrayOf())
             ))
         ))
         fixture.load()

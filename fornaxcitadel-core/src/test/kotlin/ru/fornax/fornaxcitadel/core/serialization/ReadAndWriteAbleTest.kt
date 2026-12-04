@@ -1,14 +1,13 @@
 package ru.fornax.fornaxcitadel.core.serialization
 
+import ru.fornax.fornaxcitadel.core.component.SerializedComponent
 import ru.fornax.fornaxcitadel.core.component.Component
 import ru.fornax.fornaxcitadel.core.component.ReadableComponent
 import ru.fornax.fornaxcitadel.testing.ReadableTestValue
-import ru.fornax.fornaxcitadel.core.component.OpaqueComponent
 import ru.fornax.fornaxcitadel.core.component.TypeManager
 import ru.fornax.fornaxcitadel.core.storage.ChunkCord
 import ru.fornax.fornaxcitadel.core.storage.ChunkCordSnapshot
 import ru.fornax.fornaxcitadel.core.storage.CitadelSnapshot
-import ru.fornax.fornaxcitadel.core.storage.ComponentSnapshot
 import ru.fornax.fornaxcitadel.core.storage.ImmutablePayload
 import ru.fornax.fornaxcitadel.core.storage.OpaqueUpdateResult
 import ru.fornax.fornaxcitadel.core.storage.WXZCord
@@ -47,7 +46,7 @@ class ReadAndWriteAbleTest {
             val broken = IntComponent(42).apply { writeFailure = failure }
             chunk.putComponent(first, intType, broken)
             chunk.putComponent(first, otherType, OtherComponent())
-            chunk.putOpaqueComponent(first, OpaqueComponent(UNKNOWN_KEY, byteArrayOf(1, 2, 3)))
+            chunk.putOpaqueComponent(first, SerializedComponent(UNKNOWN_KEY, byteArrayOf(1, 2, 3)))
             chunk.putComponent(second, intType, IntComponent(99))
             val mapper = ChunkCordSnapshotMapper(types)
 
@@ -76,7 +75,7 @@ class ReadAndWriteAbleTest {
     @Test
     fun `snapshot dto defensively copies collections and payload`() {
         val sourcePayload = byteArrayOf(1, 2, 3)
-        val component = ComponentSnapshot(INT_KEY, sourcePayload)
+        val component = SerializedComponent(INT_KEY, sourcePayload)
         val sourceComponents = mutableListOf(component)
         val citadel = CitadelSnapshot(0, sourceComponents)
         val sourceCitadels = mutableListOf(citadel)
@@ -98,41 +97,40 @@ class ReadAndWriteAbleTest {
     }
 
     @Test
-    fun `opaque payload remains immutable across public boundaries`() {
+    fun `capture reuses an immutable unresolved component`() {
         val sourcePayload = byteArrayOf(1, 2, 3)
-        val opaque = OpaqueComponent(UNKNOWN_KEY, sourcePayload)
+        val opaque = SerializedComponent(UNKNOWN_KEY, sourcePayload)
 
         sourcePayload[0] = 9
         val exposedOpaquePayload = opaque.toByteArray()
         exposedOpaquePayload[1] = 9
 
-        val snapshot = ComponentSerializer.encode(opaque)
+        val chunk = ChunkCord(WXZCord(UUID.randomUUID(), 1, -2))
+        chunk.putOpaqueComponent(chunk.putCitadel(0, 0, 0), opaque)
+        val snapshot = ChunkCordSnapshotMapper(TypeManager()).snapshot(chunk).citadels.single().components.single()
         val exposedSnapshotPayload = snapshot.payload
         exposedSnapshotPayload[2] = 9
 
-        assertSame(opaque.payloadData, snapshot.payloadData)
+        assertSame(opaque, snapshot)
         assertContentEquals(byteArrayOf(1, 2, 3), opaque.toByteArray())
         assertContentEquals(byteArrayOf(1, 2, 3), snapshot.toByteArray())
     }
 
     @Test
     @Suppress("DEPRECATION")
-    fun `legacy ownership factories isolate payload from the caller array`() {
+    fun `legacy payload factory isolates the caller array`() {
         val source = byteArrayOf(1, 2, 3)
         val payload = ImmutablePayload.takeOwnership(source)
-        val component = ComponentSnapshot.takeOwnership(INT_KEY, source)
 
         source.fill(0)
 
         assertContentEquals(byteArrayOf(1, 2, 3), payload.copy())
-        assertContentEquals(byteArrayOf(1, 2, 3), component.payload)
     }
 
     @Test
     fun `snapshot streams may retain their buffers without changing the snapshots`() {
         val original = byteArrayOf(1, 2, 3)
-        val opaque = OpaqueComponent(UNKNOWN_KEY, original)
-        val component = ComponentSerializer.encode(opaque)
+        val component = SerializedComponent(UNKNOWN_KEY, original)
         val snapshot = ChunkCordSnapshot(
             WXZCord(UUID.randomUUID(), 1, -2),
             listOf(CitadelSnapshot(0, listOf(component)))
@@ -148,7 +146,6 @@ class ReadAndWriteAbleTest {
         })
         written.fill(0)
         assertContentEquals(original, component.payload)
-        assertContentEquals(original, opaque.toByteArray())
         assertContentEquals(snapshot.toByteArray(), bytes.toByteArray())
 
         val reader = DataInputStream(ByteArrayInputStream(bytes.toByteArray()))
@@ -176,11 +173,11 @@ class ReadAndWriteAbleTest {
             listOf(
                 CitadelSnapshot(
                     ChunkCord.packPosition(0, 0, 0),
-                    listOf(ComponentSnapshot(firstKey, byteArrayOf(1)))
+                    listOf(SerializedComponent(firstKey, byteArrayOf(1)))
                 ),
                 CitadelSnapshot(
                     ChunkCord.packPosition(1, 0, 0),
-                    listOf(ComponentSnapshot(secondKey, byteArrayOf(2)))
+                    listOf(SerializedComponent(secondKey, byteArrayOf(2)))
                 )
             )
         )
@@ -202,7 +199,7 @@ class ReadAndWriteAbleTest {
             listOf(
                 CitadelSnapshot(
                     packedPosition,
-                    listOf(ComponentSnapshot(INT_KEY, payload))
+                    listOf(SerializedComponent(INT_KEY, payload))
                 )
             )
         )
@@ -393,9 +390,9 @@ class ReadAndWriteAbleTest {
             val corrupted = ArrayList<CorruptedComponentPayload>()
             val mapper = ChunkCordSnapshotMapper(types, corrupted::add)
             val components = listOf(
-                ComponentSnapshot(INT_KEY, payload),
-                ComponentSnapshot(OTHER_KEY, byteArrayOf()),
-                ComponentSnapshot(UNKNOWN_KEY, unknownPayload)
+                SerializedComponent(INT_KEY, payload),
+                SerializedComponent(OTHER_KEY, byteArrayOf()),
+                SerializedComponent(UNKNOWN_KEY, unknownPayload)
             )
             val snapshot = ChunkCordSnapshot(location, listOf(CitadelSnapshot(packedPosition, components)))
 
@@ -432,7 +429,7 @@ class ReadAndWriteAbleTest {
             listOf(
                 CitadelSnapshot(
                     ChunkCord.packPosition(0, 0, 0),
-                    listOf(ComponentSnapshot(INT_KEY, payload))
+                    listOf(SerializedComponent(INT_KEY, payload))
                 )
             )
         )
@@ -468,9 +465,9 @@ class ReadAndWriteAbleTest {
                 CitadelSnapshot(
                     packedPosition,
                     listOf(
-                        ComponentSnapshot(INT_KEY, IntComponent(73).toByteArray()),
-                        ComponentSnapshot(CORRUPT_KEY, unreadablePayload),
-                        ComponentSnapshot(UNKNOWN_KEY, unknownPayload)
+                        SerializedComponent(INT_KEY, IntComponent(73).toByteArray()),
+                        SerializedComponent(CORRUPT_KEY, unreadablePayload),
+                        SerializedComponent(UNKNOWN_KEY, unknownPayload)
                     )
                 )
             )
@@ -519,8 +516,8 @@ class ReadAndWriteAbleTest {
                     CitadelSnapshot(
                         packedPosition,
                         listOf(
-                            ComponentSnapshot(INT_KEY, IntComponent(31).toByteArray()),
-                            ComponentSnapshot(CORRUPT_KEY, byteArrayOf(1, 2))
+                            SerializedComponent(INT_KEY, IntComponent(31).toByteArray()),
+                            SerializedComponent(CORRUPT_KEY, byteArrayOf(1, 2))
                         )
                     )
                 )
@@ -532,7 +529,9 @@ class ReadAndWriteAbleTest {
         val corruptType = types.registerType(CORRUPT_KEY, CorruptibleComponent::class.java)
         val resolutions = mapper.decodeOpaqueComponents(candidates)
 
+        val original = candidates.single { it.key == INT_KEY }.component
         assertNull(chunk.removeComponent(entity, intType))
+        chunk.putOpaqueComponent(entity, original)
         val replacement = CorruptibleComponent(41)
         chunk.putComponent(entity, corruptType, replacement)
         chunk.resetDirty()
@@ -542,7 +541,7 @@ class ReadAndWriteAbleTest {
             mapper.applyOpaqueComponents(chunk, resolutions)
         )
         assertFalse(chunk.isDirty)
-        assertTrue(chunk.captureOpaqueComponents().isEmpty())
+        assertSame(original, chunk.captureOpaqueComponents().single().component)
         assertNull(chunk.getComponent(entity, intType))
         assertSame(replacement, chunk.getComponent(entity, corruptType))
         assertTrue(corrupted.isEmpty())
@@ -556,9 +555,9 @@ class ReadAndWriteAbleTest {
                 CitadelSnapshot(
                     ChunkCord.packPosition(2, 30, 4),
                     listOf(
-                        ComponentSnapshot(INT_KEY, IntComponent(31).toByteArray()),
-                        ComponentSnapshot(CORRUPT_KEY, byteArrayOf(1, 2)),
-                        ComponentSnapshot(INFRASTRUCTURE_KEY, byteArrayOf())
+                        SerializedComponent(INT_KEY, IntComponent(31).toByteArray()),
+                        SerializedComponent(CORRUPT_KEY, byteArrayOf(1, 2)),
+                        SerializedComponent(INFRASTRUCTURE_KEY, byteArrayOf())
                     )
                 )
             )
@@ -590,7 +589,7 @@ class ReadAndWriteAbleTest {
             listOf(
                 CitadelSnapshot(
                     ChunkCord.packPosition(0, 0, 0),
-                    listOf(ComponentSnapshot(INFRASTRUCTURE_KEY, byteArrayOf()))
+                    listOf(SerializedComponent(INFRASTRUCTURE_KEY, byteArrayOf()))
                 )
             )
         )
@@ -614,6 +613,26 @@ class ReadAndWriteAbleTest {
         assertNotEquals(firstEntity.id, secondEntity.id)
         assertEquals(sourceEntity.packedPosition, firstEntity.packedPosition)
         assertEquals(firstEntity.packedPosition, secondEntity.packedPosition)
+    }
+
+    @Test
+    fun `reads and writes original v1 bytes with a component payload`() {
+        val bytes = (
+            "4643584300000001" +                   // FCXC, version 1
+            "00112233445566778899aabbccddeeff" +   // world UUID
+            "fffffffe00000003" +                   // chunk (-2, 3)
+            "000000010000012300000001" +           // one citadel at 0x123, one component
+            "0004746573740003696e74" +             // UTF keys "test", "int"
+            "0000000401020304"                     // payload size and bytes
+        ).hexToByteArray()
+        val snapshot = ChunkCordSnapshot.fromByteArray(bytes)
+        assertEquals(WXZCord(UUID.fromString("00112233-4455-6677-8899-aabbccddeeff"), -2, 3), snapshot.location)
+        val citadel = snapshot.citadels.single()
+        assertEquals(0x123, citadel.packedPosition)
+        val component = citadel.components.single()
+        assertEquals(INT_KEY, component.key)
+        assertContentEquals(byteArrayOf(1, 2, 3, 4), component.payload)
+        assertContentEquals(bytes, snapshot.toByteArray())
     }
 
     @Test

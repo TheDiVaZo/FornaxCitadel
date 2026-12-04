@@ -2,8 +2,7 @@ package ru.fornax.fornaxcitadel.core.serialization
 
 import ru.fornax.fornaxcitadel.core.component.Component
 import ru.fornax.fornaxcitadel.core.component.ComponentType
-import ru.fornax.fornaxcitadel.core.component.OpaqueComponent
-import ru.fornax.fornaxcitadel.core.storage.ComponentSnapshot
+import ru.fornax.fornaxcitadel.core.component.SerializedComponent
 import ru.fornax.fornaxcitadel.core.storage.ImmutablePayload
 import ru.fornax.fornaxcitadel.core.util.InvalidKeyException
 import ru.fornax.fornaxcitadel.core.util.Key
@@ -32,21 +31,17 @@ object ComponentSerializer {
     fun encode(
         type: ComponentType<*>,
         component: Component<*>
-    ): ComponentSnapshot {
+    ): SerializedComponent {
         if (!type.componentClass.isInstance(component)) {
             throw IllegalArgumentException(
                 "Component ${component.javaClass.name} does not match type ${type.componentClass.name}"
             )
         }
-        return ComponentSnapshot(type.key, ImmutablePayload.encode(component))
-    }
-
-    fun encode(component: OpaqueComponent): ComponentSnapshot {
-        return ComponentSnapshot(component.key, component.payloadData)
+        return SerializedComponent(type.key, ImmutablePayload.encode(component))
     }
 
     @Throws(IOException::class)
-    fun write(component: ComponentSnapshot, output: DataOutput) {
+    fun write(component: SerializedComponent, output: DataOutput) {
         output.writeUTF(component.key.namespace)
         output.writeUTF(component.key.key)
         output.writeInt(component.payloadData.size)
@@ -54,7 +49,7 @@ object ComponentSerializer {
     }
 
     @Throws(IOException::class)
-    fun read(input: DataInput): ComponentSnapshot {
+    fun read(input: DataInput): SerializedComponent {
         return read(input) { it }
     }
 
@@ -62,7 +57,7 @@ object ComponentSerializer {
     internal fun read(
         input: DataInput,
         canonicalizeKey: (Key) -> Key
-    ): ComponentSnapshot {
+    ): SerializedComponent {
         val namespace = input.readUTF()
         val value = input.readUTF()
         val parsedKey = try {
@@ -72,21 +67,19 @@ object ComponentSerializer {
         }
         val key = canonicalizeKey(parsedKey)
         val dataSize = input.readInt()
-        return ComponentSnapshot(key, readData(input, dataSize))
+        return SerializedComponent(key, readData(input, dataSize))
     }
 
     @Throws(IOException::class)
     fun <T : Component<*>> decode(
-        component: ComponentSnapshot,
+        component: SerializedComponent,
         type: ComponentType<T>
     ): T {
         if (component.key != type.key) {
             throw IOException("Component key ${component.key} does not match type ${type.key}")
         }
 
-        val value = createComponent(type)
-        component.payloadData.readInto(value)
-        return value
+        return decode(component.payloadData, type)
     }
 
     @Throws(IOException::class)
@@ -100,7 +93,7 @@ object ComponentSerializer {
     }
 
     fun decodeSafely(
-        component: ComponentSnapshot,
+        component: SerializedComponent,
         type: ComponentType<out Component<*>>?
     ): ComponentDecodeResult {
         if (type == null) return ComponentDecodeResult.Unknown
@@ -160,7 +153,7 @@ object ComponentSerializer {
 
     @Throws(IOException::class)
     private fun readData(input: DataInput, size: Int): ImmutablePayload {
-        if (size !in 0..ComponentSnapshot.MAX_PAYLOAD_SIZE) {
+        if (size !in 0..SerializedComponent.MAX_PAYLOAD_SIZE) {
             throw IOException("Invalid component data size: $size")
         }
 

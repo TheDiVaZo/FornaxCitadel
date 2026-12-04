@@ -4,12 +4,12 @@ import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.citadel.MutableCitadelDraft
 import ru.fornax.fornaxcitadel.core.component.Component
 import ru.fornax.fornaxcitadel.core.component.ComponentType
-import ru.fornax.fornaxcitadel.core.component.OpaqueComponent
 import ru.fornax.fornaxcitadel.core.component.ReadableComponent
+import ru.fornax.fornaxcitadel.core.component.SerializedComponent
 import ru.fornax.fornaxcitadel.core.component.TypeManager
 import ru.fornax.fornaxcitadel.core.pool.WXZCordPool
 import ru.fornax.fornaxcitadel.core.resolver.CitadelResolutionUnavailableException
-import ru.fornax.fornaxcitadel.core.serialization.snapshotCitadel
+import ru.fornax.fornaxcitadel.core.serialization.captureComponents
 import ru.fornax.fornaxcitadel.core.storage.ChunkCord
 import ru.fornax.fornaxcitadel.core.storage.CitadelEntity
 import ru.fornax.fornaxcitadel.core.storage.CitadelStorage
@@ -60,7 +60,7 @@ class CitadelManager(
         return true
     }
 
-    internal fun replaceExact(position: Position, components: List<OpaqueComponent>?): Boolean {
+    internal fun replaceExact(position: Position, components: List<SerializedComponent>?): Boolean {
         val chunk = findChunk(position.world, position.x, position.y, position.z)
             ?: throw CitadelResolutionUnavailableException(position)
         val x = position.x and 15
@@ -70,7 +70,7 @@ class CitadelManager(
         val existing = chunk.getCitadel(x, position.y, z)
         val draft = MutableCitadelDraft(position)
         draft.restoreComponents(components, typeManager)
-        val previous = existing?.let { snapshotCitadel(chunk, it).components.associateBy { entry -> entry.key } }
+        val previous = existing?.let { captureComponents(chunk, it).associateBy(SerializedComponent::key) }
         check(findChunk(position.world, position.x, position.y, position.z) === chunk &&
             chunk.getCitadel(x, position.y, z) === existing) {
             "Citadel at $position changed during component serialization"
@@ -157,10 +157,7 @@ class CitadelManager(
 
     internal fun snapshot(handle: ReadableHandle): ReadableHandle.CitadelSnapshot? =
         withCurrentCitadel(handle) { chunk, entity ->
-            val components = snapshotCitadel(chunk, entity).components.map {
-                OpaqueComponent(it.key, it.payloadData)
-            }
-            ReadableHandle.CitadelSnapshot(handle.position, components)
+            ReadableHandle.CitadelSnapshot(handle.position, captureComponents(chunk, entity))
         }
 
     internal fun <T : Component<*>> markDirty(

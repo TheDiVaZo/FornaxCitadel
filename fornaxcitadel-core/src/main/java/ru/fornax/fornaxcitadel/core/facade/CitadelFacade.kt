@@ -4,9 +4,10 @@ import ru.fornax.fornaxcitadel.core.citadel.CitadelDraft
 import ru.fornax.fornaxcitadel.core.citadel.Position
 import ru.fornax.fornaxcitadel.core.citadel.MutableCitadelDraft
 import ru.fornax.fornaxcitadel.core.component.Component
-import ru.fornax.fornaxcitadel.core.component.OpaqueComponent
+import ru.fornax.fornaxcitadel.core.component.SerializedComponent
 import ru.fornax.fornaxcitadel.core.resolver.CitadelResolutionUnavailableException
 import ru.fornax.fornaxcitadel.core.resolver.CitadelResolver
+import ru.fornax.fornaxcitadel.core.serialization.validatedComponentList
 import ru.fornax.fornaxcitadel.core.util.Key
 import java.util.UUID
 
@@ -74,9 +75,9 @@ class CitadelFacade(
      * Returns true only when the stored contents change. Unavailable positions throw
      * [CitadelResolutionUnavailableException] without loading a chunk.
      */
-    fun replaceExact(position: Position, components: List<OpaqueComponent>?): Boolean {
+    fun replaceExact(position: Position, components: List<SerializedComponent>?): Boolean {
         requireAvailable(position)
-        return citadelManager.replaceExact(position, components)
+        return citadelManager.replaceExact(position, components?.let(::validatedComponentList))
     }
 
     /**
@@ -87,9 +88,9 @@ class CitadelFacade(
     fun createCitadel(position: Position, fillDraft: (CitadelDraft) -> Unit): CitadelHandle? =
         createCitadel(position, { true }, fillDraft)
 
-    fun createCitadel(position: Position, opaqueComponents: List<OpaqueComponent>): CitadelHandle? {
+    fun createCitadel(position: Position, components: List<SerializedComponent>): CitadelHandle? {
         return createCitadel(position, { true }) { draft ->
-            draft.restoreComponents(opaqueComponents, citadelManager.typeManager)
+            draft.restoreComponents(validatedComponentList(components), citadelManager.typeManager)
         }
     }
 

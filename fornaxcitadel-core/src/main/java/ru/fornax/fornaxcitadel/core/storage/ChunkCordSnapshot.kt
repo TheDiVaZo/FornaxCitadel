@@ -1,19 +1,21 @@
 package ru.fornax.fornaxcitadel.core.storage
 
+import ru.fornax.fornaxcitadel.core.component.SerializedComponent
 import ru.fornax.fornaxcitadel.core.serialization.ComponentSerializer
+import ru.fornax.fornaxcitadel.core.serialization.MAX_STORED_COMPONENT_COUNT
 import ru.fornax.fornaxcitadel.core.serialization.ReadAndWriteAble
+import ru.fornax.fornaxcitadel.core.serialization.validatedComponentList
 import ru.fornax.fornaxcitadel.core.util.Key
 import java.io.DataInput
 import java.io.DataOutput
 import java.io.IOException
 import java.io.UncheckedIOException
-import java.util.Collections
 
 class ChunkCordSnapshot(
     val location: WXZCord,
     citadels: Collection<CitadelSnapshot> = emptyList()
 ) {
-    val citadels: List<CitadelSnapshot> = immutableCopy(citadels)
+    val citadels: List<CitadelSnapshot> = java.util.List.copyOf(citadels)
 
     init {
         require(this.citadels.size <= MAX_CITADEL_COUNT) {
@@ -59,7 +61,6 @@ class ChunkCordSnapshot(
         private const val CHUNK_MAGIC = 0x46435843
         private const val CHUNK_FORMAT_VERSION = 1
         private const val MAX_CITADEL_COUNT = ChunkCord.POSITION_COUNT
-        internal const val MAX_STORED_COMPONENT_COUNT = 4_096
 
         @JvmStatic
         @Throws(IOException::class)
@@ -108,7 +109,7 @@ class ChunkCordSnapshot(
                 }
 
                 val componentKeys = HashSet<Key>(componentCount)
-                val components = ArrayList<ComponentSnapshot>(componentCount)
+                val components = ArrayList<SerializedComponent>(componentCount)
                 repeat(componentCount) {
                     val component = ComponentSerializer.read(input) { key ->
                         canonicalKeys.getOrPut(key) { key }
@@ -137,63 +138,13 @@ class ChunkCordSnapshot(
 
 class CitadelSnapshot(
     val packedPosition: Int,
-    components: Collection<ComponentSnapshot> = emptyList()
+    components: Collection<SerializedComponent> = emptyList()
 ) {
-    val components: List<ComponentSnapshot> = immutableCopy(components)
+    val components: List<SerializedComponent> = validatedComponentList(components)
 
     init {
         require(packedPosition in 0..ChunkCord.MAX_PACKED_POSITION) {
             "Invalid packed position: $packedPosition"
         }
-        require(this.components.size <= ChunkCordSnapshot.MAX_STORED_COMPONENT_COUNT) {
-            "Too many components: ${this.components.size}"
-        }
-
-        val keys = HashSet<Key>(this.components.size)
-        for (component in this.components) {
-            require(keys.add(component.key)) {
-                "Duplicate component key ${component.key} for citadel $packedPosition"
-            }
-        }
     }
-}
-
-class ComponentSnapshot internal constructor(
-    val key: Key,
-    internal val payloadData: ImmutablePayload
-) {
-    init {
-        require(payloadData.size <= MAX_PAYLOAD_SIZE) {
-            "Component data is too large: ${payloadData.size}"
-        }
-        // Key permits only non-NUL ASCII, so each character occupies one byte in writeUTF.
-        require(key.namespace.length <= MAX_UTF_BYTES) {
-            "Component namespace is too long: ${key.namespace.length} bytes"
-        }
-        require(key.key.length <= MAX_UTF_BYTES) {
-            "Component key is too long: ${key.key.length} bytes"
-        }
-    }
-
-    constructor(key: Key, payload: ByteArray) : this(
-        key,
-        ImmutablePayload.copyOf(payload)
-    )
-
-    val payload: ByteArray
-        get() = payloadData.copy()
-
-    fun toByteArray(): ByteArray = payloadData.copy()
-
-    internal companion object {
-        internal const val MAX_PAYLOAD_SIZE = 16 * 1024 * 1024
-        private const val MAX_UTF_BYTES = 65_535
-
-        @Deprecated("Use the copying constructor", ReplaceWith("ComponentSnapshot(key, payload)"))
-        fun takeOwnership(key: Key, payload: ByteArray): ComponentSnapshot = ComponentSnapshot(key, payload)
-    }
-}
-
-private fun <T : Any> immutableCopy(values: Collection<T>): List<T> {
-    return Collections.unmodifiableList(ArrayList(values))
 }
