@@ -1,29 +1,21 @@
-### Интеграции
+### Встроенные аддоны
 
-#### WorldGuard
+#### [WorldGuard](https://worldguard.enginehub.org/en/latest/regions/flags/)
 
-Плагин автоматически подключает интеграцию при запуске сервера с WorldGuard. В привате владельцы и участники региона могут создавать, демонтировать, ремонтировать и улучшать укрепления с обычными правами Citadel. После исключения из региона игрок теряет доступ к этим действиям даже для собственных укреплений. Вне приватов действуют обычные правила Citadel.
+Флаги:
+- [`citadel-reinforce`](https://github.com/TheDiVaZo/FornaxCitadel/blob/master/fornaxcitadel-paper/src/main/java/ru/fornax/fornaxcitadel/paper/integration/worldguard/WorldGuardIntegration.kt#L18-L26) - по умолчанию true. Если true - [владельцу и участникам](https://github.com/TheDiVaZo/FornaxCitadel/blob/master/fornaxcitadel-paper/src/main/java/ru/fornax/fornaxcitadel/paper/integration/worldguard/WorldGuardActionValidator.kt#L67-L71) можно укреплять блоки. false - никому нельзя в данном регионе укреплять блоки
 
-Флаг региона `citadel-reinforce` по умолчанию разрешает создание укреплений. Команда `/rg flag spawn citadel-reinforce deny` запрещает установку новых укреплений в регионе `spawn` всем, включая его владельцев. Флаг действует и на установку предметом, и на `/citadel place`. Существующие укрепления по-прежнему можно ремонтировать, улучшать и демонтировать. Для возврата к унаследованному или стандартному значению выполните `/rg flag spawn citadel-reinforce`.
-
-Обычная добыча подчиняется защите WorldGuard от ломания. Если ломание разрешено, у укрепления расходуется прочность по правилам Citadel.
-
-#### PlaceholderAPI
-
-При запуске с PlaceholderAPI плагин регистрирует префикс `fornaxcitadel`. Например, `/papi parse me %fornaxcitadel_type_maturation_health%` покажет прочность укрепления под прицелом с учётом созревания. Дальность та же, что у `/citadel info`, до 6 блоков.
+#### [PlaceholderAPI](https://wiki.placeholderapi.com/)
 
 | Плейсхолдер | Значение |
 |---|---|
-| `%fornaxcitadel_type_name%` | Отображаемое имя укрепления под прицелом из `lang.yml`. |
-| `%fornaxcitadel_reinforced_lvl%` | Уровень типа `reinforced`. Доступен без игрока. |
-| `%fornaxcitadel_myaddon:steel_max_health%` | Максимальная прочность типа `steel` из аддона `myaddon`. |
+| [`%fornaxcitadel_type_name%`](https://github.com/TheDiVaZo/FornaxCitadel/blob/master/fornaxcitadel-paper/src/main/java/ru/fornax/fornaxcitadel/paper/modules/placeholder/CitadelPlaceholderService.kt#L90-L109) | Отображаемое имя укрепления под прицелом из [`lang.yml`](https://github.com/TheDiVaZo/FornaxCitadel/blob/master/fornaxcitadel-paper/src/main/resources/lang.yml#L9). |
+| [`%fornaxcitadel_reinforced_lvl%`](https://github.com/TheDiVaZo/FornaxCitadel/blob/master/fornaxcitadel-paper/src/main/java/ru/fornax/fornaxcitadel/paper/modules/placeholder/CitadelPlaceholderService.kt#L73) | Уровень типа [`reinforced`](https://github.com/TheDiVaZo/FornaxCitadel/blob/master/fornaxcitadel-paper/src/main/resources/config.yml#L108). Доступен без игрока. |
+| [`%fornaxcitadel_myaddon:steel_max_health%`](https://github.com/TheDiVaZo/FornaxCitadel/blob/master/fornaxcitadel-paper/src/main/java/ru/fornax/fornaxcitadel/paper/modules/placeholder/CitadelPlaceholderService.kt#L72) | Максимальная прочность типа `steel` из аддона `myaddon`. |
 
-Расширение обрабатывает запросы в основном потоке сервера. При асинхронном вызове или отсутствии нужных данных PlaceholderAPI оставляет плейсхолдер в тексте. Это относится и к `old_type`, для которого нужен контекст игрового действия.
+Расширение обрабатывает запросы [в основном потоке сервера](https://github.com/TheDiVaZo/FornaxCitadel/blob/master/fornaxcitadel-paper/src/main/java/ru/fornax/fornaxcitadel/paper/integration/placeholderapi/CitadelPlaceholderExpansion.kt#L24).
 
-В сообщениях `lang.yml` можно совмещать переменные Citadel и плейсхолдеры установленных расширений PlaceholderAPI. Например, с расширением Player текст `<green>%player_name% укрепил блок · {type_name}</green>` покажет имя получателя и название укрепления. Значения вставляются как обычный текст и наследуют оформление шаблона. Для консоли подходят плейсхолдеры, которые расширение умеет вычислять без игрока.
+### Внешние аддоны
+#### [WorldEdit](https://worldedit.enginehub.org/en/latest/)
 
-### Аддоны
-
-#### WorldEdit
-
-Аддон `fornaxcitadel-worldedit` переносит данные укреплений вместе с блоками при редактировании мира. Для подключения поместите JAR-файл аддона в папку `plugins` сервера Paper рядом с FornaxCitadel и WorldEdit и перезапустите сервер.
+Аддон [`fornaxcitadel-worldedit`](https://github.com/TheDiVaZo/FornaxCitadel/tree/master/fornaxcitadel-worldedit) переносит данные укреплений вместе с блоками при редактировании мира. Для подключения поместите JAR-файл аддона в папку [`plugins`](https://docs.papermc.io/paper/adding-plugins/) сервера Paper рядом с FornaxCitadel и [WorldEdit](https://worldedit.enginehub.org/en/latest/) и перезапустите сервер.

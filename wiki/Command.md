@@ -23,4 +23,4 @@
 
 Право `fornaxcitadel.admin` по умолчанию есть у операторов и даёт доступ ко всем командам таблицы. Из консоли доступны справка, `save`, `reload` и `give`. Для выдачи из консоли обязательно точное имя игрока онлайн, например `citadel give reinforced Alex 16`.
 
-См. также [интеграции с WorldGuard и PlaceholderAPI](Addon.md).
+См. также [интеграции с WorldGuard и PlaceholderAPI](API.md).

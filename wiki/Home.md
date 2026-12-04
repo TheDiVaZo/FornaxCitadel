@@ -6,4 +6,20 @@
 
 Также вы можете ознакомится с [командами](Command.md) плагина.
 
-Если же вы разработчик, вы можете написать [аддон или интеграцию](Addon.md)
+Если же вы разработчик, вы можете написать [интеграцию](API.md) или посмотреть [существующие](Addon.md)
+
+**Зависимости**
+- Paper 26.3
+- WorldGuard 7.0.20+ (Optional)
+- WorldEdit 7.4.6+ (Optional)
+- PlaceholderAPI 2.12.3+ (Optional)
+
+**Билд**
+
+Вам нужен Java 25 и Gradle
+
+```
+git clone https://github.com/TheDiVaZo/FornaxCitadel.git
+cd FornaxCitadel
+./gradle init
+```
