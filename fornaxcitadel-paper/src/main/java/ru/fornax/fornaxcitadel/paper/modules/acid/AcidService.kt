@@ -7,6 +7,7 @@ import org.bukkit.plugin.Plugin
 import ru.fornax.fornaxcitadel.core.citadel.CitadelDefinitionRegistry
 import ru.fornax.fornaxcitadel.core.citadel.CitadelOwner
 import ru.fornax.fornaxcitadel.core.citadel.Position
+import ru.fornax.fornaxcitadel.core.facade.ActionFacade
 import ru.fornax.fornaxcitadel.core.facade.CitadelFacade
 import ru.fornax.fornaxcitadel.core.facade.CitadelHandle
 import ru.fornax.fornaxcitadel.core.facade.MaturationFacade
@@ -15,7 +16,8 @@ import ru.fornax.fornaxcitadel.core.lifecycle.LifecycleService
 import ru.fornax.fornaxcitadel.core.resolver.CitadelResolutionUnavailableException
 import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.modules.acid.AcidAction
-import ru.fornax.fornaxcitadel.paper.PaperModuleRegistration
+import ru.fornax.fornaxcitadel.paper.PaperActionRegistration
+import ru.fornax.fornaxcitadel.paper.config.MessageRender
 import ru.fornax.fornaxcitadel.paper.material.MaterialRegistry
 import ru.fornax.fornaxcitadel.paper.modules.BlockFinderService
 import ru.fornax.fornaxcitadel.paper.modules.resolver.MaterialPlacementService
@@ -153,22 +155,28 @@ class AcidService(
 
     companion object {
         internal fun register(
-            registration: PaperModuleRegistration,
-            materials: MaterialRegistry = registration.materials
+            plugin: Plugin,
+            citadels: CitadelFacade,
+            maturation: MaturationFacade,
+            definitions: CitadelDefinitionRegistry,
+            materials: MaterialRegistry,
+            materialPlacement: MaterialPlacementService,
+            blockFinder: BlockFinderService,
+            settings: AcidSettings,
+            actions: ActionFacade,
+            actionRegistration: PaperActionRegistration,
+            messages: MessageRender
         ): AcidService {
             val service = AcidService(
-                registration.plugin, registration.citadels, registration.core.maturationFacade,
-                registration.core.definitions, materials, registration.materialPlacement, registration.blockFinder,
-                AcidRegistry(registration.settings.acid)
+                plugin, citadels, maturation, definitions, materials, materialPlacement, blockFinder, AcidRegistry(settings)
             )
-            val handler = AcidActionHandler(registration.plugin.server, registration.citadels, registration.messages)
-            val executor = AcidExecutor(service, registration.messages)
-            val actions = registration.actions
-            registration.actionRegistration.forEachSource { sourceType ->
+            val handler = AcidActionHandler(plugin.server, citadels, messages)
+            val executor = AcidExecutor(service, messages)
+            actionRegistration.forEachSource { sourceType ->
                 actions.registerHandler(sourceType, Key("paper", "acid"), AcidAction::class.java, handler)
                 actions.registerExecutor(sourceType, AcidAction::class.java, executor)
             }
-            return registration.manage(service)
+            return service
         }
 
         private val FACES = listOf(BlockFace.UP, BlockFace.DOWN, BlockFace.NORTH, BlockFace.SOUTH, BlockFace.EAST, BlockFace.WEST)

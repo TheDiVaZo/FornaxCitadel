@@ -20,7 +20,7 @@ import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.modules.place.PlaceAction
 import ru.fornax.fornaxcitadel.modules.repair.RepairAction
 import ru.fornax.fornaxcitadel.modules.upgrade.UpgradeAction
-import ru.fornax.fornaxcitadel.paper.PaperModuleRegistration
+import ru.fornax.fornaxcitadel.paper.PaperActionRegistration
 import ru.fornax.fornaxcitadel.paper.config.MessageRender
 import ru.fornax.fornaxcitadel.paper.material.MaterialRegistry
 import ru.fornax.fornaxcitadel.paper.material.consumeOneFromMainHand
@@ -184,17 +184,24 @@ class PaperPlacementService private constructor(
     }
 
     companion object {
-        internal fun register(registration: PaperModuleRegistration): PaperPlacementService {
-            val service = with(registration) {
-                val placement = settings.placement
-                val blockList = PlacementBlockListValidator(
-                    blockFinder, materials, placement.listType, placement.blocks, citadels, actionRegistration::deny
-                )
-                PaperPlacementService(plugin, actions, citadels, core.healthFacade, core.definitions, materials,
-                    messages, blockList)
-            }
-            registration.actionRegistration.commonRule("block_list", CitadelAction::class.java, service.blockList)
-            return registration.manage(service)
+        internal fun register(
+            plugin: Plugin,
+            actions: ActionFacade,
+            citadels: ReadableCitadelFacade,
+            health: HealthFacade,
+            definitions: CitadelDefinitionRegistry,
+            materials: MaterialRegistry,
+            blockFinder: BlockFinderService,
+            settings: PlacementSettings,
+            messages: MessageRender,
+            actionRegistration: PaperActionRegistration
+        ): PaperPlacementService {
+            val blockList = PlacementBlockListValidator(
+                blockFinder, materials, settings.listType, settings.blocks, citadels, actionRegistration::deny
+            )
+            val service = PaperPlacementService(plugin, actions, citadels, health, definitions, materials, messages, blockList)
+            actionRegistration.commonRule("block_list", CitadelAction::class.java, blockList)
+            return service
         }
     }
 }

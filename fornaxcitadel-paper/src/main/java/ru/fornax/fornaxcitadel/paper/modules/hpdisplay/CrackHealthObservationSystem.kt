@@ -11,7 +11,6 @@ import ru.fornax.fornaxcitadel.core.systems.observation.ObservationService
 import ru.fornax.fornaxcitadel.core.systems.observation.ObservationSystem
 import ru.fornax.fornaxcitadel.core.systems.observation.ObservationTarget
 import ru.fornax.fornaxcitadel.modules.health.Health
-import ru.fornax.fornaxcitadel.paper.PaperModuleRegistration
 import java.util.UUID
 import java.util.logging.Level
 
@@ -139,17 +138,16 @@ class CrackHealthObservationSystem(private val plugin: Plugin, private val healt
         private const val RESEND_INTERVAL_TICKS = 20
 
         internal fun register(
-            registration: PaperModuleRegistration, observation: ObservationService<Player>
-        ): CrackHealthObservationSystem {
-            val display = CrackHealthObservationSystem(registration.plugin, registration.core.healthFacade)
-            registration.manage(object : LifecycleService {
+            plugin: Plugin, health: HealthFacade, observation: ObservationService<Player>
+        ): LifecycleService {
+            val display = CrackHealthObservationSystem(plugin, health)
+            return object : LifecycleService {
                 override fun enable() = observation.registerSystem(display)
 
                 override fun disable() {
                     observation.unregisterSystem(display)
                 }
-            })
-            return display
+            }
         }
     }
 }

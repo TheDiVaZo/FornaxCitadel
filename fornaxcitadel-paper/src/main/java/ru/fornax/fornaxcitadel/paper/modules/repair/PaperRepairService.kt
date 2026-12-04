@@ -8,11 +8,13 @@ import ru.fornax.fornaxcitadel.core.facade.HealthFacade
 import ru.fornax.fornaxcitadel.core.lifecycle.LifecycleService
 import ru.fornax.fornaxcitadel.modules.health.Health
 import ru.fornax.fornaxcitadel.modules.repair.RepairAction
-import ru.fornax.fornaxcitadel.paper.PaperModuleRegistration
+import ru.fornax.fornaxcitadel.paper.PaperActionRegistration
+import ru.fornax.fornaxcitadel.paper.config.MessageRender
 import ru.fornax.fornaxcitadel.paper.material.MaterialRegistry
 import ru.fornax.fornaxcitadel.paper.material.consumeOneFromMainHand
 import ru.fornax.fornaxcitadel.paper.material.hasMaterial
 import ru.fornax.fornaxcitadel.paper.modules.BlockFinderService
+import ru.fornax.fornaxcitadel.paper.modules.placeholder.CitadelPlaceholderService
 import ru.fornax.fornaxcitadel.paper.modules.placeholder.PlaceholderContext
 import ru.fornax.fornaxcitadel.paper.modules.placeholder.denialContext
 import ru.fornax.fornaxcitadel.paper.modules.placeholder.snapshotAt
@@ -56,17 +58,17 @@ class PaperRepairService(
 
     companion object {
         internal fun register(
-            registration: PaperModuleRegistration,
-            materials: MaterialRegistry = registration.materials
+            blockFinder: BlockFinderService,
+            citadels: CitadelFacade,
+            health: HealthFacade,
+            definitions: CitadelDefinitionRegistry,
+            materials: MaterialRegistry,
+            messages: MessageRender,
+            placeholders: CitadelPlaceholderService,
+            actionRegistration: PaperActionRegistration
         ): PaperRepairService {
-            val service = PaperRepairService(
-                registration.blockFinder, registration.citadels, registration.core.healthFacade,
-                registration.core.definitions, materials
-            )
-            val messages = registration.messages
-            val placeholders = registration.placeholders
-            val citadels = registration.citadels
-            registration.actionRegistration.playerActionWithOwnerRule("repair_owner", RepairAction::class.java) { source, action ->
+            val service = PaperRepairService(blockFinder, citadels, health, definitions, materials)
+            actionRegistration.playerActionWithOwnerRule("repair_owner", RepairAction::class.java) { source, action ->
                 val success = service.repair(source, action)
                 if (success) {
                     messages.sendActionFeedback(source, "repair.success") {
@@ -77,7 +79,7 @@ class PaperRepairService(
                 }
                 success
             }
-            return registration.manage(service)
+            return service
         }
     }
 }

@@ -48,6 +48,7 @@ import ru.fornax.fornaxcitadel.core.component.TypeManager
 import ru.fornax.fornaxcitadel.core.facade.ActionFacade
 import ru.fornax.fornaxcitadel.core.facade.CitadelFacade
 import ru.fornax.fornaxcitadel.core.facade.CitadelManager
+import ru.fornax.fornaxcitadel.core.lifecycle.LifecycleService
 import ru.fornax.fornaxcitadel.core.resolver.CitadelResolver
 import ru.fornax.fornaxcitadel.core.scheduler.ScheduledTask
 import ru.fornax.fornaxcitadel.core.scheduler.Scheduler
@@ -60,6 +61,7 @@ import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.modules.health.Health
 import ru.fornax.fornaxcitadel.modules.health.HealthDefinition
 import ru.fornax.fornaxcitadel.modules.place.PlaceAction
+import ru.fornax.fornaxcitadel.paper.action.OwnerActionValidator
 import ru.fornax.fornaxcitadel.paper.material.CombineMaterialRegistry
 import ru.fornax.fornaxcitadel.paper.material.MaterialAdapter
 import ru.fornax.fornaxcitadel.paper.material.MaterialFacade
@@ -302,18 +304,21 @@ internal class PaperTestFixture(
     )
     val placeholders = CitadelPlaceholderService(coreGameplay, language.typeNames)
     val messages = MessageRender(language.messages, language.typeNames, placeholders)
-    private val registration = PaperModuleRegistration(
-        plugin, settings, messages, placeholders, actions, citadels, coreGameplay, materials, materialPlacement, blockFinder
+    private val actionRegistration = PaperActionRegistration(
+        actions, messages, coreGameplay, citadels, placeholders, OwnerActionValidator(server, citadels)
     )
     init {
-        PaperActionStateValidator.register(registration)
+        PaperActionStateValidator.register(actionRegistration)
     }
-    val placementService = PaperPlacementService.register(registration)
+    val placementService = PaperPlacementService.register(
+        plugin, actions, citadels, coreGameplay.healthFacade, citadelTypes, materials, blockFinder,
+        placementSettings, messages, actionRegistration
+    )
     val materialFacade = MaterialFacade(materials, materialPlacement, placementService)
-    val playerDamage = PlayerDamageModifierService.register(registration)
+    val playerDamage = PlayerDamageModifierService.register(settings.playerDamage)
     init {
-        PaperDamageValidator.register(registration)
-        PaperPermissionValidator.register(registration)
+        PaperDamageValidator.register(actionRegistration, creativeModeEnabled)
+        PaperPermissionValidator.register(actions, coreGameplay.healthFacade, messages)
     }
     // Vanilla item creation normally needs the running server's item factory; use the test stack at that boundary.
     val dismantleMaterials = object : MaterialRegistry by materials {
@@ -332,13 +337,31 @@ internal class PaperTestFixture(
             }
         }
     }
-    val dismantleService = PaperDismantleService.register(registration, serviceMaterials(dismantleMaterials), dismantleRandom)
-    val repairService = PaperRepairService.register(registration, serviceMaterials(materials))
-    val upgradeService = PaperUpgradeService.register(registration, serviceMaterials(dismantleMaterials), dismantleRandom)
-    val breakingService = PaperBreakingService.register(registration, playerDamage)
-    val acidService = acidSettings?.let { AcidService.register(registration, dismantleMaterials) }
-    val explosionService = PaperExplosionService.register(registration)
-    val environmentService = PaperEnvironmentService.register(registration)
+    val dismantleService = PaperDismantleService.register(
+        plugin, citadels, coreGameplay.healthFacade, citadelTypes, serviceMaterials(dismantleMaterials), blockFinder,
+        dismantleSettings, messages, actionRegistration, dismantleRandom
+    )
+    val repairService = PaperRepairService.register(
+        blockFinder, citadels, coreGameplay.healthFacade, citadelTypes, serviceMaterials(materials),
+        messages, placeholders, actionRegistration
+    )
+    val upgradeService = PaperUpgradeService.register(
+        plugin, citadels, coreGameplay.healthFacade, citadelTypes, serviceMaterials(dismantleMaterials), blockFinder,
+        dismantleSettings, messages, placeholders, actionRegistration, dismantleRandom
+    )
+    val breakingService = PaperBreakingService(plugin, actions, citadels, playerDamage, messages, creativeModeEnabled)
+    val acidService = acidSettings?.let {
+        AcidService.register(
+            plugin, citadels, coreGameplay.maturationFacade, citadelTypes, dismantleMaterials, materialPlacement,
+            blockFinder, it, actions, actionRegistration, messages
+        )
+    }
+    val explosionService = PaperExplosionService.register(plugin, actions, citadels, explosionPowers)
+    val environmentService = PaperEnvironmentService(plugin, citadels)
+    private val services = listOfNotNull<LifecycleService>(
+        placementService, dismantleService, repairService, upgradeService,
+        breakingService, acidService, explosionService, environmentService
+    )
     val placementListener get() = listenerRegistrations.map { it.first }.filterIsInstance<PaperPlacementListener>().single()
     val breakingListener get() = listenerRegistrations.map { it.first }.filterIsInstance<PaperBreakingListener>().single()
     val explosionListener get() = listenerRegistrations.map { it.first }.filterIsInstance<PaperExplosionListener>().single()
@@ -348,8 +371,8 @@ internal class PaperTestFixture(
 
     init {
         if (registerTypes) citadelSettings.register(coreGameplay)
-        registration.actionRegistration.registerBaseActions()
-        if (initializeSystems) registration.services.forEach { it.enable() }
+        actionRegistration.registerBaseActions()
+        if (initializeSystems) services.forEach { it.enable() }
         if (load) manager.loadChunk(worldId, 0, 0).join()
     }
 
@@ -547,7 +570,7 @@ internal class PaperTestFixture(
     }
 
     override fun close() {
-        registration.services.asReversed().forEach { it.disable() }
+        services.asReversed().forEach { it.disable() }
         HandlerList.unregisterAll(plugin)
     }
 }

@@ -7,6 +7,7 @@ import ru.fornax.fornaxcitadel.core.facade.ActionFacade
 import ru.fornax.fornaxcitadel.core.facade.CitadelFacade
 import ru.fornax.fornaxcitadel.core.lifecycle.LifecycleService
 import ru.fornax.fornaxcitadel.core.systems.observation.ObservationService
+import ru.fornax.fornaxcitadel.paper.action.OwnerActionValidator
 import ru.fornax.fornaxcitadel.paper.config.MessageRender
 import ru.fornax.fornaxcitadel.paper.config.ConfigPlugin
 import ru.fornax.fornaxcitadel.paper.material.MaterialRegistry
@@ -55,24 +56,42 @@ class PaperGameplay(
     private val services: List<LifecycleService>
 
     init {
-        val registration = PaperModuleRegistration(
-            plugin, settings, messages, placeholders, actions, citadels, core, materials, materialPlacement, blockFinder
+        val actionRegistration = PaperActionRegistration(
+            actions, messages, core, citadels, placeholders, OwnerActionValidator(plugin.server, citadels)
         )
-        PaperActionStateValidator.register(registration)
-        placement = PaperPlacementService.register(registration)
-        PaperDamageValidator.register(registration)
-        PaperPermissionValidator.register(registration)
-        dismantle = PaperDismantleService.register(registration)
-        repair = PaperRepairService.register(registration)
-        upgrade = PaperUpgradeService.register(registration)
-        playerDamage = PlayerDamageModifierService.register(registration)
-        PaperBreakingService.register(registration, playerDamage)
-        acid = AcidService.register(registration)
-        explosion = PaperExplosionService.register(registration)
-        PaperEnvironmentService.register(registration)
-        CrackHealthObservationSystem.register(registration, observation)
-        registration.actionRegistration.registerBaseActions()
-        services = registration.services
+        val health = core.healthFacade
+        val definitions = core.definitions
+        val creativeModeEnabled = settings.playerDamage.creativeModeEnabled
+
+        PaperActionStateValidator.register(actionRegistration)
+        placement = PaperPlacementService.register(
+            plugin, actions, citadels, health, definitions, materials, blockFinder,
+            settings.placement, messages, actionRegistration
+        )
+        PaperDamageValidator.register(actionRegistration, creativeModeEnabled)
+        PaperPermissionValidator.register(actions, health, messages)
+        dismantle = PaperDismantleService.register(
+            plugin, citadels, health, definitions, materials, blockFinder, settings.dismantle, messages, actionRegistration
+        )
+        repair = PaperRepairService.register(
+            blockFinder, citadels, health, definitions, materials, messages, placeholders, actionRegistration
+        )
+        upgrade = PaperUpgradeService.register(
+            plugin, citadels, health, definitions, materials, blockFinder, settings.dismantle,
+            messages, placeholders, actionRegistration
+        )
+        playerDamage = PlayerDamageModifierService.register(settings.playerDamage)
+        val breaking = PaperBreakingService(plugin, actions, citadels, playerDamage, messages, creativeModeEnabled)
+        acid = AcidService.register(
+            plugin, citadels, core.maturationFacade, definitions, materials, materialPlacement,
+            blockFinder, settings.acid, actions, actionRegistration, messages
+        )
+        explosion = PaperExplosionService.register(plugin, actions, citadels, settings.explosionPowers)
+        val environment = PaperEnvironmentService(plugin, citadels)
+        val healthDisplay = CrackHealthObservationSystem.register(plugin, health, observation)
+        actionRegistration.registerBaseActions()
+
+        services = listOf(placement, dismantle, repair, upgrade, breaking, acid, explosion, environment, healthDisplay)
     }
 
     private enum class State { STOPPED, STARTING, RUNNING, STOPPING }

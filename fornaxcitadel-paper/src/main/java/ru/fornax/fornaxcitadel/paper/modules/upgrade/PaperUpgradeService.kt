@@ -8,7 +8,8 @@ import ru.fornax.fornaxcitadel.core.facade.CitadelFacade
 import ru.fornax.fornaxcitadel.core.facade.HealthFacade
 import ru.fornax.fornaxcitadel.core.lifecycle.LifecycleService
 import ru.fornax.fornaxcitadel.modules.upgrade.UpgradeAction
-import ru.fornax.fornaxcitadel.paper.PaperModuleRegistration
+import ru.fornax.fornaxcitadel.paper.PaperActionRegistration
+import ru.fornax.fornaxcitadel.paper.config.MessageRender
 import ru.fornax.fornaxcitadel.paper.material.MaterialRegistry
 import ru.fornax.fornaxcitadel.paper.material.consumeOneFromMainHand
 import ru.fornax.fornaxcitadel.paper.material.hasMaterial
@@ -18,6 +19,7 @@ import ru.fornax.fornaxcitadel.paper.modules.dismantle.DismantleSettings
 import ru.fornax.fornaxcitadel.paper.modules.dismantle.ReinforcementRefunds
 import ru.fornax.fornaxcitadel.paper.modules.placement.findLoadedPlacementBlock
 import ru.fornax.fornaxcitadel.paper.modules.placement.isReinforceable
+import ru.fornax.fornaxcitadel.paper.modules.placeholder.CitadelPlaceholderService
 import ru.fornax.fornaxcitadel.paper.modules.placeholder.PlaceholderContext
 import ru.fornax.fornaxcitadel.paper.modules.placeholder.denialContext
 import ru.fornax.fornaxcitadel.paper.modules.placeholder.snapshotAt
@@ -90,18 +92,22 @@ class PaperUpgradeService @JvmOverloads constructor(
 
     companion object {
         internal fun register(
-            registration: PaperModuleRegistration,
-            materials: MaterialRegistry = registration.materials,
+            plugin: Plugin,
+            citadels: CitadelFacade,
+            health: HealthFacade,
+            definitions: CitadelDefinitionRegistry,
+            materials: MaterialRegistry,
+            blockFinder: BlockFinderService,
+            settings: DismantleSettings,
+            messages: MessageRender,
+            placeholders: CitadelPlaceholderService,
+            actionRegistration: PaperActionRegistration,
             random: () -> Double = { Random.nextDouble() }
         ): PaperUpgradeService {
             val service = PaperUpgradeService(
-                registration.plugin, registration.citadels, registration.core.definitions, registration.core.healthFacade,
-                materials, registration.blockFinder, registration.settings.dismantle, random
+                plugin, citadels, definitions, health, materials, blockFinder, settings, random
             )
-            val messages = registration.messages
-            val placeholders = registration.placeholders
-            val citadels = registration.citadels
-            registration.actionRegistration.playerActionWithOwnerRule("upgrade_owner", UpgradeAction::class.java) { source, action ->
+            actionRegistration.playerActionWithOwnerRule("upgrade_owner", UpgradeAction::class.java) { source, action ->
                 val oldContext = messages.contextFor(source, "upgrade.success") {
                     PlaceholderContext(oldType = placeholders.snapshotAt(citadels, action.position))
                 }
@@ -115,7 +121,7 @@ class PaperUpgradeService @JvmOverloads constructor(
                 }
                 success
             }
-            return registration.manage(service)
+            return service
         }
     }
 }

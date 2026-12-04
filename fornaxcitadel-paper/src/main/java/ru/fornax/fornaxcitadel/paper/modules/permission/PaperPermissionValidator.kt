@@ -4,6 +4,7 @@ import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler
 import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler.Result
 import ru.fornax.fornaxcitadel.core.systems.dispatcher.CitadelAction
 import org.bukkit.entity.Player
+import ru.fornax.fornaxcitadel.core.facade.ActionFacade
 import ru.fornax.fornaxcitadel.core.facade.HealthFacade
 import ru.fornax.fornaxcitadel.core.util.Key
 import ru.fornax.fornaxcitadel.modules.dismantle.DismantleAction
@@ -12,7 +13,6 @@ import ru.fornax.fornaxcitadel.modules.place.PlaceAction
 import ru.fornax.fornaxcitadel.modules.remove.RemoveAction
 import ru.fornax.fornaxcitadel.modules.repair.RepairAction
 import ru.fornax.fornaxcitadel.modules.upgrade.UpgradeAction
-import ru.fornax.fornaxcitadel.paper.PaperModuleRegistration
 import ru.fornax.fornaxcitadel.paper.config.MessageRender
 
 /** Checks player permission nodes; other sources are left to other authorizers. */
@@ -59,9 +59,9 @@ class PaperPermissionValidator private constructor(
     }
 
     companion object {
-        internal fun register(registration: PaperModuleRegistration) {
-            val validator = PaperPermissionValidator(registration.core.healthFacade, registration.messages)
-            registration.actions.registerHandler(
+        internal fun register(actions: ActionFacade, health: HealthFacade, messages: MessageRender) {
+            val validator = PaperPermissionValidator(health, messages)
+            actions.registerHandler(
                 Player::class.java, Key("paper", "player_permission"), CitadelAction::class.java, validator
             )
         }

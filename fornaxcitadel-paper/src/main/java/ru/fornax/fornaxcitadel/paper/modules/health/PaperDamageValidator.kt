@@ -6,7 +6,7 @@ import ru.fornax.fornaxcitadel.core.systems.dispatcher.ActionHandler.Result
 import org.bukkit.entity.Player
 import org.bukkit.GameMode
 import ru.fornax.fornaxcitadel.modules.health.DamageAction
-import ru.fornax.fornaxcitadel.paper.PaperModuleRegistration
+import ru.fornax.fornaxcitadel.paper.PaperActionRegistration
 
 /** Allows ordinary damage and restricts direct destruction to creative players. */
 class PaperDamageValidator private constructor(
@@ -22,11 +22,9 @@ class PaperDamageValidator private constructor(
     }
 
     companion object {
-        internal fun register(registration: PaperModuleRegistration) {
-            val validator = PaperDamageValidator(
-                registration.settings.playerDamage.creativeModeEnabled, registration.actionRegistration::deny
-            )
-            registration.actionRegistration.commonRule("damage", DamageAction::class.java, validator)
+        internal fun register(actionRegistration: PaperActionRegistration, creativeModeEnabled: Boolean) {
+            val validator = PaperDamageValidator(creativeModeEnabled, actionRegistration::deny)
+            actionRegistration.commonRule("damage", DamageAction::class.java, validator)
         }
     }
 }
