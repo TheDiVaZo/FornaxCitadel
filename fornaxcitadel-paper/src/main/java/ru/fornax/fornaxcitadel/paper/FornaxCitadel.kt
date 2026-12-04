@@ -130,8 +130,7 @@ class FornaxCitadel : JavaPlugin() {
                 playerDamage = paperGameplay.playerDamage,
                 definitions = coreGameplay.definitions,
                 health = coreGameplay.healthFacade,
-                maturation = coreGameplay.maturationFacade,
-                placeholders = placeholders
+                maturation = coreGameplay.maturationFacade
             )
             if (server.pluginManager.isPluginEnabled("WorldGuard")) {
                 WorldGuardIntegration.register(pluginApi, messages)
@@ -144,7 +143,7 @@ class FornaxCitadel : JavaPlugin() {
             api = pluginApi
             server.servicesManager.register(FornaxCitadelAPI::class.java, api, this, ServicePriority.Normal)
             if (server.pluginManager.isPluginEnabled("PlaceholderAPI")) {
-                placeholderIntegration = PAPIIntegration.register(this, api, messages)
+                placeholderIntegration = PAPIIntegration.register(this, placeholders, citadels, messages)
             }
             val commands = CitadelCommandRegistration(::getCommand, command, messages)
             commandRegistration = commands
