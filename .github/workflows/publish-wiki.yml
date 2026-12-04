@@ -7,13 +7,18 @@ on:
       - 'wiki/**'
       - '.github/workflows/publish-wiki.yml'
   workflow_dispatch:
+  # Saving the first Home page initializes the wiki repository.
+  gollum:
 
 permissions:
   contents: write
 
 jobs:
   publish:
-    if: github.ref == 'refs/heads/master'
+    if: >-
+      github.ref == 'refs/heads/master' &&
+      (github.event_name != 'gollum' ||
+       (github.event.pages[0].page_name == 'Home' && github.event.pages[0].action == 'created'))
     runs-on: ubuntu-latest
     concurrency: publish-wiki
     steps:
