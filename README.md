@@ -10,6 +10,6 @@ FornaxCitadel - плагин, позволяющий укреплять блок
 
 Архитектура плагина представляет собой ECS, что позволяет ему поддерживать гибкую систему аддонов
 
-Для более подробного изучения механик плагина откройте [вики FornaxCitadel](wiki/Home.md).
+Для более подробного изучения механик плагина откройте [вики FornaxCitadel](https://github.com/TheDiVaZo/FornaxCitadel/wiki).
 
 **ОБО ВСЕХ ОШИБКАХ СООБЩАЙТЕ В РАЗДЕЛ [ISSUES](https://github.com/TheDiVaZo/FornaxCitadel/issues)**

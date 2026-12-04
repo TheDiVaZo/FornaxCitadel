@@ -1,0 +1,60 @@
+name: Publish wiki
+
+on:
+  push:
+    branches: [master]
+    paths:
+      - 'wiki/**'
+      - '.github/workflows/publish-wiki.yml'
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    if: github.ref == 'refs/heads/master'
+    runs-on: ubuntu-latest
+    concurrency: publish-wiki
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          ref: master
+          persist-credentials: false
+          sparse-checkout: wiki
+
+      - name: Clone the wiki
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh auth setup-git
+          if ! git clone --depth 1 "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY.wiki.git" "$RUNNER_TEMP/published-wiki"; then
+            echo "::error::Check Wiki access and save the first Home page on GitHub before publishing."
+            exit 1
+          fi
+
+      - name: Publish pages
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          test -f wiki/Home.md
+          wiki_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/wiki"
+          attachments_url="https://raw.githubusercontent.com/$GITHUB_REPOSITORY/master/attachment"
+          find wiki -type f -name '*.md' -exec sed -E -i \
+            -e '/^[[:space:]]*```/,/^[[:space:]]*```/b' \
+            -e "s@]\((\./)?([^/#?():]+)\.md([#)])@]($wiki_url/\2\3@g" \
+            -e "s@]\(\.\./attachment/@]($attachments_url/@g" {} +
+
+          cd "$RUNNER_TEMP/published-wiki"
+          git rm -rq --ignore-unmatch -- .
+          cp -R "$GITHUB_WORKSPACE/wiki/." .
+          git add -A
+          if git diff --cached --quiet; then
+            echo "Wiki is up to date."
+            exit 0
+          fi
+
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git commit -m "Publish wiki from $(git -C "$GITHUB_WORKSPACE" rev-parse --short HEAD)"
+          git push
