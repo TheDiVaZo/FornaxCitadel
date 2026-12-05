@@ -98,7 +98,7 @@ class PaperPlacementListenerTest {
     }
 
     @Test
-    fun `placement permission and admin type rejection preserve the item stack`() {
+    fun `configured type permission replaces the ordinary placement permission for item installation`() {
         val fixture = PaperTestFixture()
         fixture.installer.held = fixture.reinforcementStack()
         fixture.installer.permissions.remove("fornaxcitadel.place")
@@ -111,6 +111,13 @@ class PaperPlacementListenerTest {
         dispatch(fixture.placementListener, fixture.interact(), fixture.plugin)
         assertNull(fixture.manager.findCitadel(fixture.worldId, 1, 64, 2))
         assertEquals(2, fixture.installer.held.amount)
+
+        fixture.installer.permissions.removeAll(setOf("fornaxcitadel.place", "fornaxcitadel.repair"))
+        fixture.installer.permissions.add("fornaxcitadel.place.invulnerable")
+        dispatch(fixture.placementListener, fixture.interact(), fixture.plugin)
+        val placed = assertNotNull(fixture.citadels.findProtecting(fixture.position))
+        assertEquals(PaperCitadelTypes.INVULNERABLE, placed.getComponent(CitadelKind::class.java)?.definitionKey)
+        assertEquals(1, fixture.installer.held.amount)
     }
 
     @Test

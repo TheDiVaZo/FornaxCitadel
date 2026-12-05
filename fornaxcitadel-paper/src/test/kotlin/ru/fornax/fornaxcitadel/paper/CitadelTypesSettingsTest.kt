@@ -48,7 +48,8 @@ class CitadelTypesSettingsTest {
                 Key("minecraft", "netherite_ingot"), 5,
                 health = HealthDefinition(80.0), maturingSeconds = 1800
             ),
-            "invulnerable" to CitadelTypeSettings(Key("minecraft", "nether_star"), 999, HealthDefinition(null, invulnerable = true))
+            "invulnerable" to CitadelTypeSettings(Key("minecraft", "nether_star"), 999,
+                HealthDefinition(null, invulnerable = true), permission = "fornaxcitadel.place.invulnerable")
         ), types)
         types.values.forEach { assertNotNull(BukkitMaterialRegistry.getType(assertNotNull(it.item))) }
         val bundled = requireNotNull(javaClass.getResourceAsStream("/config.yml")).bufferedReader().use {
@@ -96,6 +97,7 @@ class CitadelTypesSettingsTest {
                 item: diamond
                 lvl: 3
                 health: 35.5
+                permission: custom.wall.copper
               growing-wall:
                 item: minecraft:emerald
                 lvl: 4
@@ -109,7 +111,7 @@ class CitadelTypesSettingsTest {
 
         assertEquals(setOf("copper_wall", "growing-wall", "protected_wall"), types.keys)
         assertEquals(
-            CitadelTypeSettings(Key("minecraft", "diamond"), 3, health = HealthDefinition(35.5)),
+            CitadelTypeSettings(Key("minecraft", "diamond"), 3, health = HealthDefinition(35.5), permission = "custom.wall.copper"),
             types["copper_wall"])
         assertEquals(
             CitadelTypeSettings(Key("minecraft", "emerald"), 4, health = HealthDefinition(12.0), maturingSeconds = 90),
@@ -157,14 +159,19 @@ class CitadelTypesSettingsTest {
     }
 
     @Test
-    fun `omitted items levels and maturation stay absent even with bundled defaults`() {
+    fun `omitted type settings stay absent even with bundled defaults`() {
         val config = yaml("""
             citadel-types:
               reinforced: {health: 20}
               heavy: {lvl: 1, health: 30}
               simple: {item: diamond, health: 40}
+              invulnerable: {item: nether_star, lvl: 999}
         """).apply {
-            setDefaults(yaml("citadel-types: {reinforced: {item: iron_ingot, lvl: 2, health: 20, maturing: 100}}"))
+            setDefaults(yaml("""
+                citadel-types:
+                  reinforced: {item: iron_ingot, lvl: 2, health: 20, maturing: 100}
+                  invulnerable: {permission: fornaxcitadel.place.invulnerable}
+            """))
             options().copyDefaults(true)
         }
         val types = ConfigPlugin.read(config).settings.citadelTypes.types
@@ -173,6 +180,7 @@ class CitadelTypesSettingsTest {
         assertEquals(1, types.getValue("heavy").lvl)
         assertEquals(Key("minecraft", "diamond"), types.getValue("simple").item)
         assertNull(types.getValue("simple").lvl)
+        assertNull(types.getValue("invulnerable").permission)
     }
 
     @Test
@@ -244,7 +252,12 @@ class CitadelTypesSettingsTest {
             "citadel-types: {bad: {health: 10, maturing: {duration-seconds: 10, initial-damage-multiplier: 2}}}" to "citadel-types.bad.maturing",
             "citadel-types: {bad: {item: diamond, maturing: 10}}" to "citadel-types.bad.maturing",
             "citadel-types: {bad: {damage-policy: deny}}" to "citadel-types.bad.damage-policy",
-            "citadel-types: {bad: {health: 10, damage-policy: allow}}" to "citadel-types.bad.damage-policy"
+            "citadel-types: {bad: {health: 10, damage-policy: allow}}" to "citadel-types.bad.damage-policy",
+            "citadel-types: {bad: {permission: 2}}" to "citadel-types.bad.permission",
+            "citadel-types: {bad: {permission: true}}" to "citadel-types.bad.permission",
+            "citadel-types: {bad: {permission: []}}" to "citadel-types.bad.permission",
+            "citadel-types: {bad: {permission: ''}}" to "citadel-types.bad.permission",
+            "citadel-types: {bad: {permission: '   '}}" to "citadel-types.bad.permission"
         )
         for ((source, path) in invalid) {
             val exception = assertFailsWith<IllegalArgumentException>(source) { ConfigPlugin.read(yaml(source)) }
@@ -302,6 +315,7 @@ class CitadelTypesSettingsTest {
         assertFailsWith<IllegalArgumentException> { HealthDefinition(Double.NaN) }
         assertFailsWith<IllegalArgumentException> { HealthDefinition(0.0) }
         assertFailsWith<IllegalArgumentException> { CitadelTypeSettings(health = HealthDefinition(10.0), maturingSeconds = -1) }
+        assertFailsWith<IllegalArgumentException> { CitadelTypeSettings(health = HealthDefinition(10.0), permission = "   ") }
         assertFailsWith<IllegalArgumentException> {
             CitadelTypeSettings(Key("minecraft", "diamond"), 3, HealthDefinition(null, invulnerable = true),
                 maturingSeconds = 10)

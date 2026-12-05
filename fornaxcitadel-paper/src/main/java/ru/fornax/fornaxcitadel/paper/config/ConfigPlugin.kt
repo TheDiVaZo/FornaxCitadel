@@ -152,7 +152,7 @@ class ConfigPlugin private constructor(initial: Settings) {
 
         private fun readType(value: Any?, path: String): CitadelTypeSettings {
             val values = readLocalMapping(value, path)
-            val unknown = values.keys.firstOrNull { it !in setOf("item", "lvl", "health", "maturing") }
+            val unknown = values.keys.firstOrNull { it !in setOf("item", "lvl", "health", "maturing", "permission") }
             require(unknown == null) { "Unknown configuration field $path.$unknown" }
             val item = values["item"]?.let { readItem(it, "$path.item") }
             val lvl = values["lvl"]?.let { readLevel(it, "$path.lvl") }
@@ -160,7 +160,11 @@ class ConfigPlugin private constructor(initial: Settings) {
             val health = HealthDefinition(maximum, invulnerable = maximum == null)
             val maturingSeconds = if ("maturing" in values) readDuration(values["maturing"], "$path.maturing") else null
             require(maturingSeconds == null || maximum != null) { "$path.maturing requires maximum HP in $path.health" }
-            return CitadelTypeSettings(item, lvl, health, maturingSeconds)
+            val permission = values["permission"]?.let {
+                require(it is String && it.isNotBlank()) { "$path.permission must be a non-blank string" }
+                it
+            }
+            return CitadelTypeSettings(item, lvl, health, maturingSeconds, permission)
         }
 
         private fun readItem(value: Any?, path: String): Key {

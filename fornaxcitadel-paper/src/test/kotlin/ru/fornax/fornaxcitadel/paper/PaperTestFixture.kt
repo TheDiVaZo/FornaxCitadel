@@ -128,7 +128,7 @@ internal class PaperTestFixture(
             ),
             "invulnerable" to CitadelTypeSettings(
                 Key("minecraft", "nether_star"), 999,
-                health = HealthDefinition(null, invulnerable = true)
+                health = HealthDefinition(null, invulnerable = true), permission = "fornaxcitadel.place.invulnerable"
             )
         )
     ),
@@ -318,7 +318,7 @@ internal class PaperTestFixture(
     val playerDamage = PlayerDamageModifierService.register(settings.playerDamage)
     init {
         PaperDamageValidator.register(actionRegistration, creativeModeEnabled)
-        PaperPermissionValidator.register(actions, coreGameplay.healthFacade, messages)
+        PaperPermissionValidator.register(actions, coreGameplay.definitions, messages)
     }
     // Vanilla item creation normally needs the running server's item factory; use the test stack at that boundary.
     val dismantleMaterials = object : MaterialRegistry by materials {

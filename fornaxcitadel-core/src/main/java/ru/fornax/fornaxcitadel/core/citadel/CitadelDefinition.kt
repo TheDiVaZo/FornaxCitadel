@@ -6,18 +6,25 @@ import ru.fornax.fornaxcitadel.core.util.Key
 import java.util.Collections
 
 /** Registered once at startup; initializer instances may be shared by all citadels of this kind. */
-class CitadelDefinition @JvmOverloads constructor(
+class CitadelDefinition(
     val key: Key,
     initializers: List<CitadelInitializer>,
     val level: Int? = null,
-    val itemKey: Key? = null
+    val itemKey: Key? = null,
+    val permission: String?
 ) : CitadelInitializer {
+    // Keep the original constructor and its Kotlin default-argument entry point for compiled addons.
+    @JvmOverloads
+    constructor(key: Key, initializers: List<CitadelInitializer>, level: Int? = null, itemKey: Key? = null) :
+        this(key, initializers, level, itemKey, null)
+
     val initializers: List<CitadelInitializer> = Collections.unmodifiableList(ArrayList(initializers))
 
     init {
         requireFullKey(key)
         itemKey?.let(::requireFullKey)
         require(level == null || level > 0) { "Citadel level must be positive" }
+        require(permission == null || permission.isNotBlank()) { "Citadel permission must be a non-blank string" }
     }
 
     override fun initialize(draft: CitadelDraft) {

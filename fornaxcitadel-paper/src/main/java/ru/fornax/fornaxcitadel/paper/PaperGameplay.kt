@@ -69,7 +69,7 @@ class PaperGameplay(
             settings.placement, messages, actionRegistration
         )
         PaperDamageValidator.register(actionRegistration, creativeModeEnabled)
-        PaperPermissionValidator.register(actions, health, messages)
+        PaperPermissionValidator.register(actions, definitions, messages)
         dismantle = PaperDismantleService.register(
             plugin, citadels, health, definitions, materials, blockFinder, settings.dismantle, messages, actionRegistration
         )

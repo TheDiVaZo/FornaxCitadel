@@ -19,6 +19,7 @@ import ru.fornax.fornaxcitadel.modules.health.DamageAction
 import ru.fornax.fornaxcitadel.modules.health.Health
 import ru.fornax.fornaxcitadel.modules.health.Maturing
 import ru.fornax.fornaxcitadel.modules.place.PlaceAction
+import ru.fornax.fornaxcitadel.modules.upgrade.UpgradeAction
 import ru.fornax.fornaxcitadel.paper.material.MaterialAdapter
 import ru.fornax.fornaxcitadel.paper.material.MaterialRegistry
 import ru.fornax.fornaxcitadel.paper.config.ConfigPlugin
@@ -192,25 +193,20 @@ class ConfiguredCitadelTypesTest {
     }
 
     @Test
-    fun `a configured type without health requires admin installation and resists damage`() {
+    fun `ordinary players can place or upgrade to a type without health or permission and its protection resists damage`() {
         val config = YamlConfiguration().apply {
             loadFromString("""
                 citadel-types:
                   sanctuary: {item: nether_star, lvl: 999}
-                  clay_guard: {item: clay_ball, health: 13}
+                  clay_guard: {item: clay_ball, lvl: 1, health: 13}
             """.trimIndent())
         }
         val fixture = PaperTestFixture(citadelSettings = ConfigPlugin.read(config).settings.citadelTypes)
         val sanctuary = Key("fornaxcitadel", "sanctuary")
+        val clayGuard = Key("fornaxcitadel", "clay_guard")
         assertTrue(fixture.coreGameplay.health.isInvulnerable(sanctuary))
-        assertFalse(fixture.coreGameplay.health.isInvulnerable(Key("fornaxcitadel", "clay_guard")))
-        assertFalse(fixture.actions.runAction(fixture.installer.player, PlaceAction(fixture.position, sanctuary)).isSuccess)
+        assertFalse(fixture.coreGameplay.health.isInvulnerable(clayGuard))
         fixture.installer.held = fixture.reinforcementStack(sanctuary)
-        dispatch(fixture.placementListener, fixture.interact(), fixture.plugin)
-        assertNull(fixture.manager.findCitadel(fixture.worldId, 1, 64, 2))
-        assertEquals(2, fixture.installer.held.amount)
-
-        fixture.installer.permissions.add("fornaxcitadel.admin")
         dispatch(fixture.placementListener, fixture.interact(), fixture.plugin)
         val placed = assertNotNull(fixture.manager.findCitadel(fixture.worldId, 1, 64, 2))
         assertEquals(sanctuary, placed.getComponent(CitadelKind::class.java)?.definitionKey)
@@ -222,6 +218,11 @@ class ConfiguredCitadelTypesTest {
         assertFalse(fixture.actions.runAction(fixture.stranger.player, DamageAction(fixture.position, Double.MAX_VALUE)).isSuccess)
         assertTrue(placed.isCurrent)
         assertEquals(0, fixture.vanillaBlockChanges)
+
+        val adjacent = fixture.block().getRelative(BlockFace.EAST).testPosition()
+        assertTrue(fixture.actions.runAction(fixture.installer.player, PlaceAction(adjacent, clayGuard)).isSuccess)
+        assertTrue(fixture.actions.runAction(fixture.installer.player, UpgradeAction(adjacent, sanctuary)).isSuccess)
+        assertEquals(sanctuary, fixture.citadels.findExact(adjacent)?.getComponent(CitadelKind::class.java)?.definitionKey)
     }
 
     @Test

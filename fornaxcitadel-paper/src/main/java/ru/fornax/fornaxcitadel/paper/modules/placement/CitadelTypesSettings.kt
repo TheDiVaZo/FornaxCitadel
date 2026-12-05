@@ -31,7 +31,8 @@ data class CitadelTypesSettings(val types: Map<String, CitadelTypeSettings> = DE
             "maturing_strong" to CitadelTypeSettings(Key("minecraft", "netherite_ingot"), lvl = 5,
                 health = HealthDefinition(80.0), maturingSeconds = 1800),
             "invulnerable" to CitadelTypeSettings(Key("minecraft", "nether_star"), lvl = 999,
-                health = HealthDefinition(maxHealth = null, invulnerable = true))
+                health = HealthDefinition(maxHealth = null, invulnerable = true),
+                permission = "fornaxcitadel.place.invulnerable")
         )
         private val ID_PATTERN = Regex("[a-z0-9_-]+")
 
@@ -47,7 +48,8 @@ data class CitadelTypeSettings(
     val item: Key? = null,
     val lvl: Int? = null,
     val health: HealthDefinition,
-    val maturingSeconds: Long? = null
+    val maturingSeconds: Long? = null,
+    val permission: String? = null
 ) {
     init {
         require(lvl == null || lvl > 0) { "Citadel type lvl must be positive" }
@@ -56,5 +58,6 @@ data class CitadelTypeSettings(
         }
         require(maturingSeconds == null || maturingSeconds >= 0) { "maturing must be non-negative" }
         require(maturingSeconds == null || health.maxHealth != null) { "Maturing settings require maximum HP" }
+        require(permission == null || permission.isNotBlank()) { "Citadel type permission must be a non-blank string" }
     }
 }

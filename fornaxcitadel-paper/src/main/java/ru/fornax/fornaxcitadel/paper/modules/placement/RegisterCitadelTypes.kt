@@ -13,7 +13,8 @@ fun CitadelTypesSettings.register(coreGameplay: CoreGameplay) {
     val initializers = listOf(HealthInitializer(health), MaturingInitializer())
     for ((name, settings) in types) {
         val key = Key("fornaxcitadel", name)
-        coreGameplay.registerDefinition(CitadelDefinition(key, initializers, level = settings.lvl, itemKey = settings.item))
+        coreGameplay.registerDefinition(CitadelDefinition(key, initializers, level = settings.lvl,
+            itemKey = settings.item, permission = settings.permission))
         health.registerDefinition(key, settings.health)
         val duration = Duration.ofSeconds(settings.maturingSeconds ?: 0)
         coreGameplay.maturationFacade.registerDefinition(key, MaturationDefinition(duration))

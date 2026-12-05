@@ -9,6 +9,16 @@ import kotlin.test.assertSame
 
 class CitadelDefinitionRegistryTest {
     @Test
+    fun `addon definitions can specify a permission`() {
+        val key = Key("addon", "guard")
+        assertNull(CitadelDefinition(key, emptyList()).permission)
+        val definition = CitadelDefinition(key, emptyList(), permission = "addon.place.guard")
+        val types = CitadelDefinitionRegistry().apply { register(definition) }
+        assertEquals("addon.place.guard", types.require(key).permission)
+        assertFailsWith<IllegalArgumentException> { CitadelDefinition(key, emptyList(), permission = " ") }
+    }
+
+    @Test
     fun `definition and installation keys require a namespace and value`() {
         val definition = CitadelDefinition(Key("addon", "guard"), emptyList(), itemKey = Key("minecraft", "iron_ingot"))
         val types = CitadelDefinitionRegistry().apply { register(definition) }

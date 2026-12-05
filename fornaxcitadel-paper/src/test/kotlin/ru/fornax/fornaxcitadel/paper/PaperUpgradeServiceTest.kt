@@ -429,9 +429,13 @@ class PaperUpgradeServiceTest {
     }
 
     @Test
-    fun `invulnerable destination needs admin and a higher level may restore damageable health`() {
+    fun `upgrades between restricted types require the destination permission and may restore damageable health`() {
         val types = CitadelTypesSettings.DEFAULT_TYPES.toMutableMap()
-        types[HEAVY.key] = types.getValue(HEAVY.key).copy(lvl = 1000, health = HealthDefinition(1000.0))
+        val heavyPermission = "example.upgrade.heavy"
+        val invulnerablePermission = "fornaxcitadel.place.invulnerable"
+        types[HEAVY.key] = types.getValue(HEAVY.key).copy(
+            lvl = 1000, health = HealthDefinition(1000.0), permission = heavyPermission
+        )
         PaperTestFixture(citadelSettings = CitadelTypesSettings(types)).use { f ->
             f.place()
             val original = f.citadel()
@@ -446,14 +450,20 @@ class PaperUpgradeServiceTest {
             assertEquals(2, f.installer.held.amount)
             assertTrue(f.droppedItems.isEmpty())
 
-            f.installer.permissions.add("fornaxcitadel.admin")
-            assertTrue(f.actions.runAction(f.installer.player, f.action(PaperCitadelTypes.INVULNERABLE)).isSuccess)
+            f.installer.permissions.removeAll(setOf("fornaxcitadel.place", "fornaxcitadel.repair"))
+            f.installer.permissions.add(invulnerablePermission)
+            f.installer.sneaking = true
+            dispatch(f.placementListener, f.click(), f.plugin)
             assertNull(original.getComponent(Health::class.java))
             assertEquals(PaperCitadelTypes.INVULNERABLE, original.getComponent(CitadelKind::class.java)?.definitionKey)
             assertEquals(1, f.droppedItems.size)
 
-            f.installer.permissions.remove("fornaxcitadel.admin")
             f.installer.held = f.reinforcementStack(HEAVY)
+            assertFalse(f.actions.runAction(f.installer.player, f.action()).isSuccess)
+            assertEquals(PaperCitadelTypes.INVULNERABLE, original.getComponent(CitadelKind::class.java)?.definitionKey)
+            assertEquals(2, f.installer.held.amount)
+            f.installer.permissions.remove(invulnerablePermission)
+            f.installer.permissions.add(heavyPermission)
             assertTrue(f.actions.runAction(f.installer.player, f.action()).isSuccess)
             assertTrue(original.isCurrent)
             assertEquals(HEAVY, original.getComponent(CitadelKind::class.java)?.definitionKey)

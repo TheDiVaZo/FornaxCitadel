@@ -91,6 +91,9 @@ explosions:
 # Upgrades require levels on both types and a strictly higher destination level.
 # item is optional and enables placement by item, repair and reinforcement refunds.
 # Types without an item can still be placed by command.
+# permission grants access to place this type or upgrade an existing reinforcement to it.
+# When permission is omitted, placement requires fornaxcitadel.place and upgrades also require fornaxcitadel.repair.
+# fornaxcitadel.admin passes either permission check. Other placement and upgrade rules still apply.
 # health sets maximum HP and must be a positive, finite number.
 # Omit health to make the type immune to ordinary damage from all sources.
 # A type with maturing requires a numeric health value.
@@ -134,7 +137,8 @@ citadel-types:
   invulnerable:
     item: minecraft:nether_star
     lvl: 999
-    # Omitting health makes this type invulnerable. Placement requires administrator permission.
+    permission: fornaxcitadel.place.invulnerable
+    # Omitting health makes this type immune to ordinary damage.
 
 placement:
   # Solid blocks only; pistons and piston parts are always rejected.

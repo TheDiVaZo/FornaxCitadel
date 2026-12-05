@@ -26,6 +26,9 @@ permissions:
   fornaxcitadel.place:
     description: Установка укрепления предметом
     default: true
+  fornaxcitadel.place.invulnerable:
+    description: Установка укрепления типа invulnerable и улучшение укреплений до этого типа
+    default: op
   fornaxcitadel.damage:
     description: Нанесение урона укреплению
     default: true
@@ -39,5 +42,5 @@ permissions:
     description: Просмотр укрепления под прицелом
     default: true
   fornaxcitadel.admin:
-    description: Выдача предметов, установка неуязвимых укреплений и административное удаление
+    description: Доступ к административным командам управления укреплениями
     default: op

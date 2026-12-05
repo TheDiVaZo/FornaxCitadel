@@ -216,10 +216,7 @@ class LiveCitadelSettingsTest {
                 val leveledTarget = f.block().getRelative(BlockFace.NORTH)
                 assertTrue(placeAt(ordinaryTarget, ordinary))
                 assertTrue(placeAt(leveledTarget, PaperCitadelTypes.REINFORCED))
-                assertFalse(placeAt(protectedTarget, protected))
-                f.installer.permissions.add("fornaxcitadel.admin")
                 assertTrue(placeAt(protectedTarget, protected))
-                f.installer.permissions.remove("fornaxcitadel.admin")
                 assertContains(info(f, protectedTarget).last(), f.messages.plainText("commands.info-invulnerable"))
 
                 val acid = assertNotNull(f.acidService)

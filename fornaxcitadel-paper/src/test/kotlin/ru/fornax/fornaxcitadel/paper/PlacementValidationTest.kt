@@ -99,7 +99,7 @@ class PlacementValidationTest {
             val fixture = PaperTestFixture(placementSettings = settings)
             fixture.material(rejectedMaterial)
             val action = fixture.placeAction()
-            assertEquals(Vote.GRANT, PaperPermissionValidator(fixture.coreGameplay.healthFacade).handle(fixture.installer.player, action))
+            assertEquals(Vote.GRANT, PaperPermissionValidator(fixture.coreGameplay.definitions).handle(fixture.installer.player, action))
             val expected = if (rejectedMaterial == Material.PISTON) DispatchResult.Failed.EXECUTOR_FAILED else DispatchResult.Failed.DENY
             assertEquals(expected, fixture.actions.runAction(fixture.installer.player, action))
 
