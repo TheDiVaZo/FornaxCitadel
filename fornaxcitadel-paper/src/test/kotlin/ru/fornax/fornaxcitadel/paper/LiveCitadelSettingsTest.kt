@@ -198,7 +198,7 @@ class LiveCitadelSettingsTest {
     }
 
     @Test
-    fun `acid dissolves addon reinforcements with and without a level or invulnerability`() {
+    fun `unranked addon targets dissolve regardless of invulnerability and ranked targets require sufficient acid level`() {
         val ordinary = Key("addon", "ordinary")
         val protected = Key("addon", "protected")
         for (sourceType in listOf(ordinary, PaperCitadelTypes.REINFORCED)) {
@@ -227,20 +227,23 @@ class LiveCitadelSettingsTest {
                 val sourceHasLevel = sourceType == PaperCitadelTypes.REINFORCED
                 assertEquals(if (sourceHasLevel) 2 else null, inspected.tier)
                 assertEquals(f.installer.id, inspected.owner)
-                assertEquals(3, inspected.availableTargets)
-                assertEquals(3, inspected.selectedTargets)
+                val expectedTargets = if (sourceHasLevel) 3 else 2
+                assertEquals(expectedTargets, inspected.availableTargets)
+                assertEquals(expectedTargets, inspected.selectedTargets)
                 assertFalse(f.actions.runAction(f.stranger.player, AcidAction(f.position)).isSuccess)
                 assertTrue(f.actions.runAction(f.installer.player, AcidAction(f.position)).isSuccess)
-                for (target in listOf(ordinaryTarget, protectedTarget, leveledTarget)) {
+                for (target in listOf(ordinaryTarget, protectedTarget)) {
                     assertNull(f.citadels.findProtecting(target.testPosition()))
                     assertTrue(target.isEmpty)
                 }
+                assertEquals(sourceHasLevel, f.citadels.findProtecting(leveledTarget.testPosition()) == null)
+                assertEquals(sourceHasLevel, leveledTarget.isEmpty)
             }
         }
     }
 
     @Test
-    fun `known and unknown definitions allow all source and target combinations`() {
+    fun `acid treats missing definitions as unranked`() {
         for (sourceKnown in listOf(false, true)) for (targetKnown in listOf(false, true)) {
             PaperTestFixture(acidSettings = AcidSettings()).use { f ->
                 f.material(Material.GOLD_BLOCK)
@@ -253,10 +256,13 @@ class LiveCitadelSettingsTest {
                 if (!targetKnown) target.editComponent(CitadelKind::class.java) { it.definitionKey = Key("test", "missing_target") }
                 val info = assertIs<AcidResult.Information>(f.acidService!!.inspect(f.installer.player, f.block()))
                 assertEquals(if (sourceKnown) 2 else null, info.tier)
-                assertEquals(1, info.selectedTargets)
+                val expectedTargets = if (targetKnown) 0 else 1
+                assertEquals(expectedTargets, info.availableTargets)
+                assertEquals(expectedTargets, info.selectedTargets)
                 assertTrue(f.actions.runAction(f.installer.player, AcidAction(f.position)).isSuccess)
-                assertFalse(target.isCurrent)
-                assertTrue(adjacent.isEmpty)
+                assertFalse(source.isCurrent)
+                assertEquals(targetKnown, target.isCurrent)
+                assertEquals(!targetKnown, adjacent.isEmpty)
             }
         }
     }

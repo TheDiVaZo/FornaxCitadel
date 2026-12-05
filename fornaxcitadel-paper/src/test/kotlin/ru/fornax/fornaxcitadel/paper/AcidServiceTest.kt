@@ -76,14 +76,14 @@ class AcidServiceTest {
         }
 
     @Test
-    fun `ordinary acid destroys an invulnerable target`() = fixture().use { f ->
+    fun `ordinary acid cannot dissolve the higher tier invulnerable reinforcement`() = fixture().use { f ->
         f.installer.permissions.add("fornaxcitadel.admin")
         val block = f.block().getRelative(BlockFace.UP)
         val target = reinforce(f, block, PaperCitadelTypes.INVULNERABLE)
         f.installer.permissions.remove("fornaxcitadel.admin")
         assertTrue(activate(f).isSuccess)
-        assertFalse(target.isCurrent)
-        assertTrue(block.isEmpty)
+        assertTrue(target.isCurrent)
+        assertEquals(Material.STONE, block.type)
         consumed(f)
     }
 
@@ -183,7 +183,7 @@ class AcidServiceTest {
     }
 
     @Test
-    fun `higher tier reinforcement is removed even when its physical provider is missing`() = fixture(settings = null).use { f ->
+    fun `higher tier reinforcement survives even when its physical provider is missing`() = fixture(settings = null).use { f ->
         val targetBlock = f.block().getRelative(BlockFace.UP)
         val target = reinforce(f, targetBlock, Key("fornaxcitadel", "reinforced_heavy"))
         val materials = object : MaterialRegistry by f.dismantleMaterials {
@@ -194,7 +194,7 @@ class AcidServiceTest {
             assertTrue(actions.runAction(f.installer.player, AcidAction(f.position)).isSuccess)
         }
         consumed(f)
-        assertFalse(target.isCurrent)
+        assertTrue(target.isCurrent)
         assertEquals(Material.STONE, targetBlock.type)
         assertEquals(listOf(f.block() to true), f.naturalBreaks)
         assertEquals(listOf(Material.GOLD_BLOCK), f.droppedItems.map { it.second.type })
@@ -268,23 +268,28 @@ class AcidServiceTest {
     }
 
     @Test
-    fun `higher tier and invulnerable targets take the first two slots while air is skipped`() = fixture(Material.DIAMOND_BLOCK).use { f ->
-        val high = reinforce(f, f.block().getRelative(BlockFace.UP), Key("fornaxcitadel", "reinforced_heavy"))
+    fun `iron reinforced acid skips diamond and dissolves iron and copper within its target limit`() = fixture(Material.DIAMOND_BLOCK).use { f ->
+        val diamondBlock = f.block().getRelative(BlockFace.UP)
+        val diamond = reinforce(f, diamondBlock, Key("fornaxcitadel", "reinforced_heavy"))
         f.installer.permissions.add("fornaxcitadel.admin")
         val protected = reinforce(f, f.block().getRelative(BlockFace.NORTH), PaperCitadelTypes.INVULNERABLE)
         val air = f.block().getRelative(BlockFace.SOUTH)
         val stale = reinforce(f, air)
         f.material(Material.AIR, air.testPosition())
-        val last = reinforce(f, f.block().getRelative(BlockFace.WEST))
+        val iron = reinforce(f, f.block().getRelative(BlockFace.EAST))
+        val copper = reinforce(f, f.block().getRelative(BlockFace.WEST), Key("fornaxcitadel", "reinforced_light"))
         val info = assertIs<AcidResult.Information>(f.acidService!!.inspect(f.installer.player, f.block()))
-        assertEquals(3, info.availableTargets)
+        assertEquals(2, info.tier)
+        assertEquals(2, info.availableTargets)
         assertEquals(2, info.selectedTargets)
         assertTrue(activate(f).isSuccess)
-        assertFalse(high.isCurrent)
-        assertFalse(protected.isCurrent)
+        assertTrue(diamond.isCurrent)
+        assertEquals(Material.STONE, diamondBlock.type)
+        assertTrue(protected.isCurrent)
         assertTrue(stale.isCurrent)
-        assertTrue(last.isCurrent)
-        assertEquals(listOf(f.position, high.position, protected.position), f.naturalBreaks.map { it.first.testPosition() })
+        assertFalse(iron.isCurrent)
+        assertFalse(copper.isCurrent)
+        assertEquals(listOf(f.position, iron.position, copper.position), f.naturalBreaks.map { it.first.testPosition() })
     }
 
     @Test
@@ -299,11 +304,10 @@ class AcidServiceTest {
             } else {
                 assertTrue(activate(f).isSuccess)
                 consumed(f)
-                val expectedDrops = if (high) listOf(Material.GOLD_BLOCK, Material.COBBLESTONE) else listOf(Material.GOLD_BLOCK)
-                assertEquals(expectedDrops, f.droppedItems.map { it.second.type })
+                assertEquals(listOf(Material.GOLD_BLOCK), f.droppedItems.map { it.second.type })
             }
             assertTrue(f.calledEvents.all { it is CitadelActionExecutedEvent })
-            if (target != null) assertEquals(vetoed, target.isCurrent)
+            if (target != null) assertTrue(target.isCurrent)
         }
     }
 
@@ -374,7 +378,7 @@ class AcidServiceTest {
         }
 
     @Test
-    fun `selected target becoming invulnerable is still destroyed in order`() =
+    fun `target upgraded beyond acid tier is skipped while other selected targets are destroyed in order`() =
         fixture(Material.DIAMOND_BLOCK).use { f ->
             val first = reinforce(f, f.block().getRelative(BlockFace.UP))
             val second = reinforce(f, f.block().getRelative(BlockFace.DOWN))
@@ -386,10 +390,10 @@ class AcidServiceTest {
             }
             assertTrue(activate(f).isSuccess)
             consumed(f)
-            assertFalse(first.isCurrent)
+            assertTrue(first.isCurrent)
             assertFalse(second.isCurrent)
             assertTrue(extra.isCurrent)
-            assertEquals(listOf(f.position, first.position, second.position), f.naturalBreaks.map { it.first.testPosition() })
+            assertEquals(listOf(f.position, second.position), f.naturalBreaks.map { it.first.testPosition() })
         }
 
     @Test
@@ -493,17 +497,18 @@ class AcidServiceTest {
     }
 
     @Test
-    fun `raising a selected target's tier while consuming the source leaves it selected`() = fixture().use { f ->
+    fun `a target upgraded from iron to diamond while consuming the source keeps its block and reinforcement`() = fixture().use { f ->
         val block = f.block().getRelative(BlockFace.UP)
         val target = reinforce(f, block)
         f.afterNaturalBreak = { if (it === f.block()) {
             target.editComponent(CitadelKind::class.java) { kind -> kind.definitionKey = Key("fornaxcitadel", "reinforced_heavy") }
         } }
         assertTrue(activate(f).isSuccess)
-        assertFalse(target.isCurrent)
+        assertTrue(target.isCurrent)
+        assertEquals(Material.STONE, block.type)
         consumed(f)
-        assertEquals(listOf(f.block() to true, block to true), f.naturalBreaks)
-        assertEquals(listOf(Material.GOLD_BLOCK, Material.COBBLESTONE), f.droppedItems.map { it.second.type })
+        assertEquals(listOf(f.block() to true), f.naturalBreaks)
+        assertEquals(listOf(Material.GOLD_BLOCK), f.droppedItems.map { it.second.type })
     }
 
     @Test

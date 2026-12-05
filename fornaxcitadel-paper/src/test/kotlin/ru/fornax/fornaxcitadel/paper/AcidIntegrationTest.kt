@@ -224,20 +224,30 @@ class AcidIntegrationTest {
     }
 
     @Test
-    fun `acid consumes both reinforced parts of a door or bed regardless of tier and invulnerability`() {
-        val types = listOf(PaperCitadelTypes.MATURING, PaperCitadelTypes.INVULNERABLE)
-        for (door in listOf(false, true)) for (secondType in types) fixture().use { f ->
+    fun `acid consumes a door or bed only when neither reinforcement exceeds its level`() {
+        val iron = PaperCitadelTypes.REINFORCED
+        val stronger = PaperCitadelTypes.MATURING
+        val partTypes = listOf(iron to iron, iron to stronger, stronger to iron)
+        for (door in listOf(false, true)) for ((firstType, secondType) in partTypes) fixture().use { f ->
             acid(f)
             val (first, second) = if (door) f.door(2, 64, 2) else f.bed(2, 64, 2)
-            val firstCitadel = f.placeExact(first)
+            val firstCitadel = f.placeExact(first, firstType)
             val secondCitadel = f.placeExact(second, secondType)
+            val eligible = firstType == iron && secondType == iron
+            val info = assertIs<AcidResult.Information>(f.acidService!!.inspect(f.installer.player, f.block()))
+            assertEquals(if (eligible) 1 else 0, info.availableTargets)
+            assertEquals(info.availableTargets, info.selectedTargets)
 
             assertTrue(activate(f).isSuccess)
 
-            assertFalse(firstCitadel.isCurrent || secondCitadel.isCurrent)
-            assertTrue(f.block().isEmpty && first.isEmpty && second.isEmpty)
-            assertEquals(listOf(f.block() to true, first to true), f.naturalBreaks)
-            assertEquals(1, f.droppedItems.count { it.second.type == if (door) Material.OAK_DOOR else Material.RED_BED })
+            assertTrue(f.block().isEmpty)
+            assertEquals(!eligible, firstCitadel.isCurrent)
+            assertEquals(!eligible, secondCitadel.isCurrent)
+            assertEquals(eligible, first.isEmpty)
+            assertEquals(eligible, second.isEmpty)
+            assertEquals(if (eligible) listOf(f.block() to true, first to true) else listOf(f.block() to true), f.naturalBreaks)
+            assertEquals(if (eligible) 1 else 0,
+                f.droppedItems.count { it.second.type == if (door) Material.OAK_DOOR else Material.RED_BED })
             assertTrue(f.calledEvents.all { it is CitadelActionExecutedEvent })
         }
     }
@@ -484,6 +494,8 @@ class AcidIntegrationTest {
             val target = f.block(2, 64, 2)
             reinforce(f, target)
             reinforce(f, f.block(0, 64, 2))
+            val stronger = f.block(1, 65, 2)
+            val strongerCitadel = f.placeExact(stronger, PaperCitadelTypes.MATURING)
             f.installer.target = f.block()
             f.installer.permissions.clear()
             f.installer.permissions.add("fornaxcitadel.info")
@@ -538,6 +550,8 @@ class AcidIntegrationTest {
             assertEquals<Any?>(f.messages.render("commands.acid.activated"), f.installer.chatMessages.last())
             assertTrue(f.block().isEmpty)
             assertNull(f.citadels.findProtecting(target.testPosition()))
+            assertTrue(strongerCitadel.isCurrent)
+            assertFalse(stronger.isEmpty)
         }
 
     private fun PaperTestFixture.completedActions(): List<Action> {

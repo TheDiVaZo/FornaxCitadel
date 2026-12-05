@@ -1,10 +1,12 @@
-# Manual acid activation; see docs/acid-blocks.md for configuration and integration rules.
+# Manual acid activation
 acid:
   enabled: true
   activation:
     max-distance: 5
-  # Types are determined by the reinforced block's material, not reinforcement item.
-  # max-targets caps the first reinforced neighbors in up, down, north, south, east, west order.
+  # The source block material sets the acid type. Its reinforcement sets the source lvl.
+  # Every reinforced part of a target must have no lvl or a lvl at or below the source lvl.
+  # A source without a lvl can dissolve only reinforcements without a lvl.
+  # Acid takes the first max-targets eligible neighbors in up, down, north, south, east, west order.
   # After restart these values also apply to existing blocks. Activation consumes acid even without targets.
   # Material adapters handle natural block drops; acid never refunds reinforcement materials.
   types:
@@ -92,7 +94,8 @@ explosions:
 # health sets maximum HP and must be a positive, finite number.
 # Omit health to make the type immune to ordinary damage from all sources.
 # A type with maturing requires a numeric health value.
-# Acid, authorized creative destruction and administrative removal can remove invulnerable types.
+# Acid follows the same lvl rules for invulnerable types. Authorized creative destruction and
+# administrative removal can also remove them.
 # The maximum comes from current settings. Only actual HP is stored in a citadel.
 # Reducing max keeps saved HP: saved 80 with max 50 displays 50/50; taking 1 damage saves 49.
 # Increasing the maximum preserves saved HP.

@@ -59,7 +59,7 @@ class AcidService(
         val acid = resolve(block?.let(::position))
         val candidates = candidates(acid)
         val owner = acid.citadel.getComponent(CitadelOwner::class.java)?.playerId
-        AcidResult.Information(acid.type, acid.citadel, owner, definitions.level(acid.citadel),
+        AcidResult.Information(acid.type, acid.citadel, owner, acid.level,
             maturation.isMature(acid.citadel), candidates.size,
             minOf(candidates.size, acid.type.maxTargets))
     }
@@ -70,10 +70,10 @@ class AcidService(
         if (!maturation.isMature(acid.citadel)) fail(AcidFailure.IMMATURE)
         val selected = candidates(acid).take(acid.type.maxTargets)
         val source = Target(acid.block, mapOf(acid.citadel.runtimeId to acid.citadel))
-        if (!destroy(source)) return@operation AcidFailure.INVALID_REINFORCEMENT
+        if (!destroy(source, acid.level)) return@operation AcidFailure.INVALID_REINFORCEMENT
         for (target in selected) {
             try {
-                destroy(target)
+                destroy(target, acid.level)
             } catch (_: CitadelResolutionUnavailableException) {
                 continue
             }
@@ -81,8 +81,9 @@ class AcidService(
         null
     }
 
-    private fun destroy(target: Target): Boolean {
+    private fun destroy(target: Target, sourceLevel: Int?): Boolean {
         if (!enabled || reinforcementsAt(target.block).keys != target.reinforcements.keys) return false
+        if (!canDissolve(sourceLevel, target.reinforcements.values)) return false
         try {
             val material = materials.getTypeOrNull(target.block)
             for (citadel in target.reinforcements.values) {
@@ -105,7 +106,7 @@ class AcidService(
         }
         val anchor = if (position == citadel.position) block else blockFinder.findLoadedBlock(citadel.position)
         val type = registry.find(anchor.type) ?: fail(if (registry.isDisabled(anchor.type)) AcidFailure.DISABLED else AcidFailure.NOT_FOUND)
-        return AcidBlock(anchor, citadel, type)
+        return AcidBlock(anchor, citadel, type, definitions.level(citadel))
     }
 
     private fun candidates(acid: AcidBlock): List<Target> {
@@ -116,11 +117,18 @@ class AcidService(
             if (block.isEmpty) continue
             val reinforcements = reinforcementsAt(block)
             if (reinforcements.isEmpty() || reinforcements.keys.any { it in seen }) continue
+            if (!canDissolve(acid.level, reinforcements.values)) continue
             seen.addAll(reinforcements.keys)
             targets.add(Target(block, reinforcements))
         }
         return targets
     }
+
+    private fun canDissolve(sourceLevel: Int?, reinforcements: Collection<CitadelHandle>): Boolean =
+        reinforcements.all { citadel ->
+            val targetLevel = definitions.level(citadel)
+            targetLevel == null || (sourceLevel != null && targetLevel <= sourceLevel)
+        }
 
     private fun reinforcementsAt(block: Block): Map<Int, CitadelHandle> {
         val primary = citadels.findProtecting(position(block)) ?: return emptyMap()
@@ -150,7 +158,7 @@ class AcidService(
     private fun fail(reason: AcidFailure): Nothing = throw Refused(reason)
     private class Refused(val reason: AcidFailure) : RuntimeException()
 
-    private data class AcidBlock(val block: Block, val citadel: CitadelHandle, val type: AcidType)
+    private data class AcidBlock(val block: Block, val citadel: CitadelHandle, val type: AcidType, val level: Int?)
     private data class Target(val block: Block, val reinforcements: Map<Int, CitadelHandle>)
 
     companion object {
