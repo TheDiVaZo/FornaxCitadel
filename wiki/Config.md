@@ -4,15 +4,17 @@
 <summary>Конфигурация</summary>
 
 ```yaml
-# Manual acid activation; see docs/acid-blocks.md for configuration and integration rules.
+# Ручная активация кислоты
 acid:
   enabled: true
   activation:
     max-distance: 5
-  # Types are determined by the reinforced block's material, not reinforcement item.
-  # max-targets caps the first reinforced neighbors in up, down, north, south, east, west order.
-  # After restart these values also apply to existing blocks. Activation consumes acid even without targets.
-  # Material adapters handle natural block drops; acid never refunds reinforcement materials.
+  # Материал кислотного блока задаёт тип кислоты, а уровень его укрепления (lvl) определяет её силу.
+  # Кислота действует на цель, если у каждой её укреплённой части lvl отсутствует или не превышает lvl источника.
+  # Кислота без lvl разрушает только укрепления без lvl.
+  # Кислота выбирает до max-targets подходящих соседей по порядку: сверху, снизу, с севера, юга, востока и запада.
+  # После перезапуска эти настройки действуют и для уже установленных блоков. При активации кислота расходуется даже без целей.
+  # За выпадение предметов при разрушении блока отвечает адаптер материала. Кислота не возвращает материалы укрепления.
   types:
     gold:
       enabled: true
@@ -30,44 +32,44 @@ acid:
       max-targets: 6
       maturation-multiplier: 4.0
 
-# Copies dirty core data into loaded chunks' PDC. Minecraft saves PDC to disk
-# with the chunk; this interval is not a disk durability guarantee.
+# Плагин копирует изменённые данные укреплений в PDC загруженных чанков. Minecraft записывает PDC на диск
+# вместе с чанком, поэтому этот интервал не гарантирует, что данные уже сохранены на диске.
 storage:
   save-interval-ticks: 1200
-  # Maximum number of chunk candidates processed per autosave tick across all worlds.
+  # Сколько чанков суммарно по всем мирам можно проверить за один тик автосохранения.
   max-chunks-per-tick: 8
 
-# Systems process all observed citadels at this interval. Discovery updates after cell/data changes.
+# С этим интервалом системы обрабатывают все наблюдаемые укрепления. Их список обновляется при смене ячейки или изменении данных.
 observation:
   interval-ticks: 1
   full-3d:
-    # Inclusive radii around the player's 16x16x16 cell: 3 includes seven cells per axis.
+    # Радиус отсчитывается от ячейки игрока размером 16×16×16 блоков. При радиусе 3 область охватывает 7 ячеек по каждой оси.
     horizontal-radius-chunks: 3
     vertical-radius-sections: 3
 
-# Ordinary player hits start at 1 damage before applying player-specific modifiers.
+# Базовый урон от обычного удара игрока равен 1. Затем применяются модификаторы урона этого игрока.
 player-damage:
-  # Creative hits remove any reinforcement, including invulnerable types, and break the block.
-  # Permissions and protection validators still apply. False uses ordinary damage rules.
+  # В творческом режиме удар снимает любое укрепление, в том числе неуязвимое, и разрушает блок.
+  # Проверки прав игрока и защиты блока по-прежнему действуют. При false урон рассчитывается по обычным правилам.
   creative-mode: true
   newcomers:
     enabled: false
-    # Damage grows from 10% to 100%; reaching either threshold restores full damage.
+    # Урон растёт с 10% до 100%. Для полного урона достаточно достичь любого из двух порогов.
     first-join-hours: 48
     play-time-hours: 12
 
-# Dismantling removes the owner's reinforcement and preserves the targeted block.
+# При демонтаже владелец снимает укрепление, а сам блок остаётся на месте.
 dismantle:
-  # Chance to return one stored reinforcement item when dismantling a damaged citadel.
-  # Full health or no Health component always returns the item, even when this chance is 0.
-  # Applies to survival, creative and command placements alike.
+  # Вероятность вернуть один предмет укрепления при демонтаже повреждённого укрепления.
+  # При полной прочности или отсутствии компонента Health предмет возвращается всегда, даже если вероятность равна 0.
+  # Правило действует для укреплений, установленных в режиме выживания, в творческом режиме или командой.
   refund-chance: 0.5
 
-# Entity power comes from ExplosionPrimeEvent; this value is its fallback.
+# Сила взрыва сущности берётся из ExplosionPrimeEvent. Если данных о событии нет, используется default-entity-power.
 explosions:
   default-entity-power: 4.0
   default-block-power: 4.0
-  # Defaults for beds and respawn anchors. Other materials can be added.
+  # Значения по умолчанию для кроватей и якорей возрождения. В список можно добавить другие материалы.
   block-powers:
     RESPAWN_ANCHOR: 5.0
     STRAW_BED: 5.0
@@ -88,24 +90,28 @@ explosions:
     RED_BED: 5.0
     BLACK_BED: 5.0
 
-# Item keys default to the minecraft namespace when omitted.
-# External providers register their own namespace (e.g. otherplugin:reinforcement).
-# Materials are resolved on use; providers may register after FornaxCitadel enables.
-# lvl is optional. A configured level must be a positive integer and applies to existing citadels.
-# Upgrades require levels on both types and a strictly higher destination level.
-# item is optional and enables placement by item, repair and reinforcement refunds.
-# Types without an item can still be placed by command.
-# health sets maximum HP and must be a positive, finite number.
-# Omit health to make the type immune to ordinary damage from all sources.
-# A type with maturing requires a numeric health value.
-# Acid, authorized creative destruction and administrative removal can remove invulnerable types.
-# The maximum comes from current settings. Only actual HP is stored in a citadel.
-# Reducing max keeps saved HP: saved 80 with max 50 displays 50/50; taking 1 damage saves 49.
-# Increasing the maximum preserves saved HP.
-# maturing sets the time in whole seconds for an undamaged block to reach full strength.
-# On a hit, available HP = maximum HP times maturation progress minus damage already taken.
-# Omit maturing or set it to 0 for instant maturity, including acid blocks.
-# Current settings apply to existing reinforcements after restart.
+# Если в ключе предмета пропущено пространство имён, используется minecraft.
+# Внешние плагины регистрируют свои пространства имён, например otherplugin:reinforcement.
+# Поиск материала в реестре выполняется при использовании. Плагины могут регистрировать материалы после запуска FornaxCitadel.
+# Параметр lvl необязателен. Уровень задаётся целым положительным числом и действует также для существующих укреплений.
+# Для улучшения нужен lvl у обоих типов укрепления. У нового типа он должен быть выше.
+# Необязательный параметр item задаёт предмет для установки и ремонта укрепления, а также для возврата при демонтаже.
+# Тип укрепления без item можно установить командой.
+# Параметр permission задаёт право на установку этого типа и на улучшение существующего укрепления до него.
+# Без этого параметра для установки нужно право fornaxcitadel.place, а для улучшения дополнительно нужно fornaxcitadel.repair.
+# При наличии fornaxcitadel.admin обе проверки прав пройдены. Остальные условия установки и улучшения действуют.
+# Параметр health задаёт максимальную прочность в HP. Значение должно быть положительным конечным числом.
+# Если пропустить health, укрепление будет неуязвимо к обычному урону из любого источника.
+# Для типа с параметром maturing нужно указать числовое значение health.
+# Кислота действует на неуязвимые укрепления по тем же правилам сравнения lvl.
+# Их также можно разрушить в творческом режиме при наличии прав или удалить командой администратора.
+# Максимальная прочность берётся из текущих настроек. У укрепления сохраняется только текущее количество HP.
+# При снижении максимума сохранённые HP остаются прежними. Если сохранено 80 HP, а максимум снижен до 50, игрок увидит 50/50. После 1 единицы урона сохранится 49 HP.
+# При повышении максимума сохранённые HP тоже остаются прежними.
+# Параметр maturing задаёт время в целых секундах, за которое неповреждённое укрепление набирает полную прочность.
+# При ударе доступная прочность равна максимуму HP, умноженному на долю прошедшего времени созревания, за вычетом уже полученного урона.
+# Если пропустить maturing или указать 0, укрепление созреет мгновенно. Это относится и к кислотным блокам.
+# После перезапуска текущие настройки применяются и к уже установленным укреплениям.
 citadel-types:
   reinforced_light:
     item: minecraft:copper_ingot
@@ -137,14 +143,15 @@ citadel-types:
   invulnerable:
     item: minecraft:nether_star
     lvl: 999
-    # Omitting health makes this type invulnerable. Placement requires administrator permission.
+    permission: fornaxcitadel.place.invulnerable
+    # Без health укрепление неуязвимо к обычному урону.
 
 placement:
-  # Solid blocks only; pistons and piston parts are always rejected.
+  # Укреплять можно только твёрдые блоки. Поршни и их части укреплять нельзя.
   block-list:
-    # WHITELIST permits only listed materials; BLACKLIST permits everything except them.
+    # WHITELIST разрешает только материалы из списка. BLACKLIST разрешает все материалы, кроме перечисленных.
     type: BLACKLIST
-    # Uses material registry identities. Plugin materials use their own namespace, e.g. otherplugin:stone.
+    # Указывайте идентификаторы из реестра материалов. Материалы плагинов используют собственные пространства имён, например otherplugin:stone.
     blocks: []
 ```
 </details>
@@ -160,11 +167,11 @@ placement:
 В параметр `type` указывается тип списка, а в параметр `blocks` указывается блоки из [Bukkit Material](https://hub.spigotmc.org/javadocs/bukkit/org/bukkit/Material.html)
 ```yaml
 placement:
-  # Solid blocks only; pistons and piston parts are always rejected.
+  # Укреплять можно только твёрдые блоки. Поршни и их части укреплять нельзя.
   block-list:
-    # WHITELIST permits only listed materials; BLACKLIST permits everything except them.
+    # WHITELIST разрешает только материалы из списка. BLACKLIST разрешает все материалы, кроме перечисленных.
     type: BLACKLIST
-    # Uses material registry identities. Plugin materials use their own namespace, e.g. otherplugin:stone.
+    # Указывайте идентификаторы из реестра материалов. Материалы плагинов используют собственные пространства имён, например otherplugin:stone.
     blocks: ["BAMBOO_STAIRS"] 
 ```
 
@@ -174,11 +181,23 @@ placement:
 
 Каждый тип укрепления имеет:
 * `item` - предмет, которым можно укрепить блок этим типом
-* `lvl` - уровень укрепления. Нужен только для введения иерархии укреплений. Укрепление с уровнем 2 считается лучше, чем укрепление с уровнем 1.
+* `lvl` — уровень укрепления. Он учитывается при улучшении укрепления и при выборе целей для кислоты.
+* `permission` — необязательное право на установку укрепления этого типа и на улучшение до него.
 * `health` — прочность укрепления. Если не указать поле `health`, укрепление будет неуязвимо к урону игроков и взрывов.
 * `maturing` — время созревания в целых секундах. Для этого поля требуется `health`. Если пропустить `maturing` или указать `0`, укрепление сразу получает полную прочность.
 
-Например, у этого типа 10 HP, а созревание занимает 100 секунд. Само укрепление созревает линейно.
+При улучшении права проверяются по типу, который игрок хочет получить.
+
+| Настройка целевого типа | Установка предметом | Улучшение до этого типа |
+|---|---|---|
+| Задано `permission` | Достаточно указанного права | Достаточно указанного права |
+| Поле `permission` отсутствует | `fornaxcitadel.place` | Оба права — `fornaxcitadel.place` и `fornaxcitadel.repair` |
+
+Право `fornaxcitadel.admin` позволяет пройти проверку прав в обоих случаях. Остальные условия установки и улучшения действуют. Для команды `/citadel place` требуется `fornaxcitadel.admin`.
+
+В конфигурации плагина для типа `invulnerable` задано право `fornaxcitadel.place.invulnerable`, которое по умолчанию есть у операторов сервера. Если этот тип уже описан в вашем `config.yml` без поля `permission`, после перезапуска для него действуют общие права из второй строки таблицы. Чтобы ограничить доступ к этому типу, добавьте в его настройки `permission: fornaxcitadel.place.invulnerable` и перезапустите сервер.
+
+В примере ниже укрепление имеет 10 HP и созревает линейно за 100 секунд.
 
 ```yaml
 citadel-types:
@@ -196,7 +215,7 @@ citadel-types:
 explosions:
   default-entity-power: 4.0 # урон от всяких криперов по умолчанию
   default-block-power: 4.0 # урон от взрывных блоков по умолчанию (якоря, динамит, кровать)
-  # Defaults for beds and respawn anchors. Other materials can be added.
+  # Значения по умолчанию для кроватей и якорей возрождения. В список можно добавить другие материалы.
   block-powers: ## установка конкретного урона от конкретных взрывных блоков
     RESPAWN_ANCHOR: 5.0
     STRAW_BED: 5.0
@@ -219,12 +238,12 @@ explosions:
 
 ```yaml
 player-damage:
-  # Creative hits remove any reinforcement, including invulnerable types, and break the block.
-  # Permissions and protection validators still apply. False uses ordinary damage rules.
+  # В творческом режиме удар снимает любое укрепление, в том числе неуязвимое, и разрушает блок.
+  # Проверки прав игрока и защиты блока по-прежнему действуют. При false урон рассчитывается по обычным правилам.
   creative-mode: true
   newcomers:
     enabled: false
-    # Damage grows from 10% to 100%; reaching either threshold restores full damage.
+    # Урон растёт с 10% до 100%. Для полного урона достаточно достичь любого из двух порогов.
     first-join-hours: 48
     play-time-hours: 12
 ```
@@ -247,7 +266,7 @@ player-damage:
 ```yaml
 storage:
   save-interval-ticks: 1200
-  # Maximum number of chunk candidates processed per autosave tick across all worlds.
+  # Сколько чанков суммарно по всем мирам можно проверить за один тик автосохранения.
   max-chunks-per-tick: 8
 ```
 
@@ -289,7 +308,9 @@ acid:
 | Алмазный | `DIAMOND_BLOCK` | 2 | 3.0 |
 | Незеритовый | `NETHERITE_BLOCK` | 6 | 4.0 |
 
-`max-targets` задаёт, сколько соседних укреплений кислота может разрушить за одну активацию, от 1 до 6. Сам кислотный блок расходуется при активации.
+Сила кислоты определяется уровнем укрепления кислотного блока (`citadel-types.<тип>.lvl`). Кислота разрушает укрепления своего уровня и ниже. По умолчанию железо даёт уровень 2, а алмаз — 3, поэтому укреплённый алмазом блок выдерживает кислоту, укреплённую железом. Укрепление без `lvl` доступно любой кислоте. Кислота без `lvl` действует только на укрепления без уровня.
+
+`max-targets` задаёт максимальное число целей за одну активацию, от 1 до 6. Кислота проверяет блоки сверху, снизу, с севера, юга, востока и запада в этом порядке. Она пропускает слишком сильное укрепление и продолжает поиск. Дверь или кровать считается одной целью, если кислота может разрушить все её укреплённые части. При активации кислотный блок расходуется даже при отсутствии подходящих целей.
 
 `maturation-multiplier` умножает базовое время созревания укрепления. Например, при `maturing: 600` и множителе `2.0` золотой блок созреет за **20 минут**. Если поле `maturing` пропущено или равно `0`, ждать не нужно.
 
